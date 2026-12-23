@@ -106,6 +106,46 @@ def test_the_last_builder_works_once_no_wall_is_left(settings, started):
     assert names(game) == started and game.builders == free - len(started) and len(game.upgraded) == settings["walls"]
 
 
+@pytest.mark.parametrize("first, started", [
+    ("", ["Spell Factory", "Hero Hall", "Inferno Tower x 2"]), ("Cannon, mortar", ["Mortar x 4", "Cannon", "Spell Factory"]),
+    ("X-bow,,spring  trap", ["X-Bow x 2", "Spring Trap x 8", "Spell Factory"]), ("town hall, walls", ["Spell Factory", "Hero Hall", "Inferno Tower x 2"])])
+def test_starts_what_the_player_wants_first(first, started):
+    game = FakeGame([RICH], menu=menu(), builders=4, storages=(30_000_000, 30_000_000))
+    play(game, max_attacks=1, first=first, **{**ALL, "heroes": False, "lab": False, "pets": False, "equipment": False})
+    assert names(game) == started
+
+
+def test_waits_for_what_the_player_wants_first(capsys):
+    """And nothing else takes the loot or the builder in the meantime, not the walls either."""
+    page = [Item("Cannon", {GOLD: 1_000_000}), Item("Archer Tower", {GOLD: 3_000_000}), Item("Wall x 9", {GOLD: 1_000_000})]
+    army = [Item("Giant", {ELIXIR: 500_000}), Item("Archer", {DARK: 80_000})]
+    game = FakeGame([RICH], menu={VILLAGE: page, ARMY: army}, builders=2, lab=1, walls=[(1_000_000, 9)], storages=(1_500_000, 900_000),
+                    dark_elixir=60_000)
+    play(game, max_attacks=3, first="archer tower, archer", walls_with="gold", walls_keep=0,
+         **{**ALL, "heroes": False, "walls": True})
+    said = capsys.readouterr().out
+    assert names(game) == ["Archer Tower"] and game.lab == 1
+    assert "Buildings: Archer Tower comes first, as you wish. It costs 3,000,000 gold, and I wait until there is enough." in said
+    assert "Laboratory: Archer comes first, as you wish. It costs 80,000 dark elixir, and I wait until there is enough." in said
+
+
+def test_does_not_wait_forever_for_what_the_player_wants_first():
+    """The storage is full, and too small for it."""
+    page = [Item("Eagle Artillery", {GOLD: 9_000_000}), Item("Cannon", {GOLD: 1_000_000})]
+    game = FakeGame([RICH], menu={VILLAGE: page}, builders=2, storages=(3_900_000, 3_900_000), most=4_000_000)
+    play(game, max_attacks=9, first="eagle artillery", **ALL)
+    assert names(game) == ["Cannon"] and len(game.attacked) == 9
+
+
+def test_ores_wait_for_the_equipment_that_the_player_wants_first():
+    game = FakeGame([RICH], menu=menu(), ores=(2_600, 150, 0))
+    play(game, max_attacks=1, first="fireball", **{**ALL, "heroes": False, "lab": False, "buildings": False, "pets": False})
+    assert not game.started
+    game = FakeGame([RICH], menu=menu(), ores=(2_600, 150, 0))
+    play(game, max_attacks=1, first="flame blower", **{**ALL, "heroes": False, "lab": False, "buildings": False, "pets": False})
+    assert names(game) == ["Flame Blower", "Flame Blower"]      # and the third level costs too much now
+
+
 def test_sees_what_the_builders_are_working_on(reader):
     page = [Item("Monolith", busy=True), Item("Archer Tower", {GOLD: 1_500_000})]
     game = FakeGame([RICH], menu={VILLAGE: page, ARMY: [Item("Bat Spell", busy=True)]}, builders=1, storages=(900_000, 900_000))

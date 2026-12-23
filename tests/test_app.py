@@ -411,6 +411,23 @@ def line(hours_ago, text):
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - hours_ago * 3600)) + f"  {text}\n"
 
 
+def test_the_player_says_which_upgrades_come_first(several, folder):
+    one, two = several.farms
+    page = several.villages[one].fields["first"]
+    page.setText(" Archer,, army camp , ")
+    page.editingFinished.emit()
+    assert one.cfg.first == "Archer, army camp" == page.text() == saved(folder, one.account.number).first and two.cfg.first == ""
+    several.go(ui.EVERY)
+    table = several.table
+    assert table.cells[one, "first"].text() == "Archer, army camp" and table.all["first"].text() == ""
+    assert table.all["first"].placeholderText() == fields.MIXED
+    table.all["first"].editingFinished.emit()               # the player only went through it
+    assert (one.cfg.first, two.cfg.first) == ("Archer, army camp", "")
+    table.all["first"].setText("rage spell")
+    table.all["first"].editingFinished.emit()
+    assert one.cfg.first == two.cfg.first == "rage spell" == page.text()
+
+
 def test_the_history_page(window, folder):
     (folder / "log.txt").write_text(
         line(80, "Started, version 1.8.0.") + line(79.9, "Attacking: 900,000 gold, 900,000 elixir.")

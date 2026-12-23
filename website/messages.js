@@ -66,6 +66,7 @@ const Messages = (() => {
       ["No more reports: Discord does not know this address any more.", "Somebody has deleted the webhook in Discord. Make a new one there and paste its address on the page Reports of the app. The bot goes on farming without it."],
       ["Heroes: the next one costs 80,000 dark elixir. There is not enough yet.", "The app farms on and looks again when there is enough. It also leaves alone what your settings always keep."],
       ["Heroes: the next one costs 9,000,000 elixir. There is enough, but it is kept for what comes first, or because of your settings.", "Something that is higher in your list needs the same loot, or you want to keep that much in your storages. Change the order or that amount on the page Upgrades."],
+      ["Buildings: Eagle Artillery comes first, as you wish. It costs 9,000,000 gold, and I wait until there is enough.", "You have named it under “In each of these, start with” on the page Upgrades, so no other building is started before it, and its loot is kept. When a storage is full and still holds less than that, the app goes on with the others."],
       ["Walls: the loot is kept for an upgrade that comes first.", "Something that is higher in your list is close, so walls wait and leave the loot for it. If walls should come first, move them up on the page Upgrades."],
       ["Equipment: not enough ores for the next one yet.", "Ores come from star bonuses, wars and events. The app looks again later."],
       ["Buildings: I stopped here, because the window to upgrade Cannon looks different.", "Something looked different than expected, so it pressed nothing more and spent nothing there. upgrades_problem.png in the log folder shows what it saw. After three such times in a row it leaves upgrades alone for ten battles."],
@@ -92,8 +93,8 @@ const Messages = (() => {
       ["Your phone says: stop now.", "It stops as if you had pressed Stop. If you did not write that, press “New link” on the page Phone: then the old link does nothing any more."],
     ]],
     ["New versions", [
-      ["2.3.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
-      ["2.3.0 did not work here, so 2.2.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
+      ["2.4.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
+      ["2.4.0 did not work here, so 2.3.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
     ]],
     ["When it stops", [
       ["Stopped by you.", "You pressed Stop or F8."],

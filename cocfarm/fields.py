@@ -17,7 +17,7 @@ MINUTES = " min"
 class Setting:
     name: str               # as in config.py
     title: str
-    kind: str = "number"    # or "switch", "choice", "time", "order"
+    kind: str = "number"    # or "switch", "choice", "time", "order", "names"
     step: int = 1
     high: int = 0
     low: int = 0
@@ -50,6 +50,7 @@ GROUPS = {
         Setting("walls", "Walls", "switch"),
         Setting("pets", "Pets", "switch"),
         Setting("order", "What comes first", "order"),
+        Setting("first", "In each of these, start with", "names", zero="archer, army camp, clan castle", short="Upgrades to start with"),
         Setting("equipment", "Hero equipment, with ores", "switch"),
         Setting("builders_free", "Builders always free", high=6, zero="None"),
         Setting("last_builder", "When no wall is left, use all builders", "switch"),
@@ -169,6 +170,36 @@ class Number(QLineEdit):
         super().focusInEvent(event)
         if event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
             self.selectAll()
+
+
+class Names(QLineEdit):
+    """Names with commas between them, as the player has typed them."""
+    edited = Signal()
+
+    def __init__(self, setting: Setting):
+        super().__init__(maxLength=300)
+        self.setting, self.before = setting, ""
+        self.setAccessibleName(setting.short or setting.title)
+        self.editingFinished.connect(self._done)
+        self.put("")
+
+    def put(self, value: str) -> None:
+        self.before = value
+        self.setText(value)
+        self.setPlaceholderText(f"For example: {self.setting.zero}")
+
+    def put_mixed(self) -> None:
+        self.before = None
+        self.clear()
+        self.setPlaceholderText(MIXED)
+
+    def get(self) -> str:
+        return ", ".join(name for name in map(str.strip, self.text().split(",")) if name)
+
+    def _done(self) -> None:
+        if self.get() != (self.before or ""):
+            self.put(self.get())
+            self.edited.emit()
 
 
 class OnOff(Switch):
@@ -361,7 +392,7 @@ def field(name: str, small: bool = False):
         return OnOff(setting, words=not small)
     if setting.kind == "choice" and not small:
         return Segments(setting.options, setting.title)
-    made = {"number": Number, "time": Clock, "choice": Pick}[setting.kind](setting)
+    made = {"number": Number, "time": Clock, "choice": Pick, "names": Names}[setting.kind](setting)
     if small:
         made.setProperty("small", True)
         made.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)

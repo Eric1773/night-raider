@@ -28,6 +28,7 @@ class Look:
     free: int                       # how many there were to do the work
     prices: dict[str, int]          # the lowest one in each kind of loot
     budget: dict[str, int]          # and what there was to spend
+    waits: bool = False             # for what the player wants first, so nobody has looked at the rest
 
 
 def letters(name: str) -> str:
@@ -182,7 +183,7 @@ class Upgrades:
 
     def _find(self, step) -> buildlist.Card | None:
         """The first card on this page that can be paid, from its top. The game puts what it suggests first, and then what
-        costs the most."""
+        costs the most. If one of those that the player wants first is there, nothing else is started until it is paid."""
         at_top = self.list.show(PAGES[step])
         if at_top is None:
             self.missing.add(step)
@@ -192,11 +193,37 @@ class Upgrades:
             self.looks[step] = Look(self.visits, 0, {}, {})
             self._busy(step)
             return None
+        if names := [name for name in map(str.strip, self.cfg.first.lower().split(",")) if name]:
+            card, seen = self._search(step, free, at_top, names)
+            if card or seen is None:
+                return card
+            at_top, kind = False, self._next(self.looks[step])
+            if seen and (step == "equipment" or self.still[kind] < FULL):       # there will never be enough in a full storage
+                self.looks[step].waits = step != "equipment"
+                first = min(seen, key=lambda card: card.costs.get(kind, 0))
+                return self._tell(step, f"{nice(first.name)} comes first, as you wish. It costs {in_words(first.costs)}, and I wait "
+                                        "until there is enough.")
+        card, seen = self._search(step, free, at_top)
+        if card or seen is None:
+            return card
+        if not seen:
+            return self._tell(step, "there is nothing to upgrade now.")
+        if step == "equipment":
+            return self._tell(step, "not enough ores for the next one yet.")
+        kind = self._next(self.looks[step])
+        price = self.looks[step].prices[kind]
+        return self._tell(step, f"the next one costs {price:,} {kind}. " + (
+            "There is not enough yet." if self.have[kind] < price else
+            "There is enough, but it is kept for what comes first, or because of your settings."))
+
+    def _search(self, step, free, at_top, names=()) -> tuple[buildlist.Card | None, list[buildlist.Card] | None]:
+        """(the first card that can be paid, all that there were), from the top of the page to its end. With `names`, only those
+        cards count. No list if none is wanted now, and the player knows why."""
         for _ in range(0 if at_top else SCROLLS):
             if not self.list.scroll(-STEP):
                 break
         self._count()
-        budget, least, there = self._budget(), {}, 0
+        budget, least, there = self._budget(), {}, []
         for number in range(SCROLLS):
             if not screen.list_open(self.bot.frame):
                 raise Unsure("the Build menu closed while I looked through it.")
@@ -205,17 +232,18 @@ class Upgrades:
                 busy = sum(self._is_hero(name) for name in buildlist.running(words))
                 if busy >= self.cfg.heroes_at_once > 0:
                     self.looks[step] = Look(self.visits, free or 0, {}, {})
-                    return self._tell(step, f"{busy} of them {"is" if busy == 1 else "are"} being upgraded. Your settings "
-                                            f"allow no more at the same time.")
+                    self._tell(step, f"{busy} of them {"is" if busy == 1 else "are"} being upgraded. Your settings allow no more "
+                                     "at the same time.")
+                    return None, None
             cards = [card for card in buildlist.cards(self.bot.reader, self.bot.frame, words, step == "equipment")
-                     if self._wanted(step, card)]
+                     if self._wanted(step, card) and (not names or any(same_name(card.name, name, 0.82) for name in names))]
             self.bot.trace(f"{NAMES[step]}: " + ("; ".join(f"{c.name} {in_words(c.costs)}{"" if c.enough else " (too much)"}"
                                                            for c in cards) or "nothing for this here"))
             for card in cards:
-                there += 1
+                there.append(card)
                 if card.enough and all(price <= budget.get(kind, price) for kind, price in card.costs.items()):
                     if self.list.settle():
-                        return card
+                        return card, there
                     break                                   # the list has moved since it was read
                 for kind, price in card.costs.items():
                     least[kind] = min(price, least.get(kind, price))
@@ -223,14 +251,7 @@ class Upgrades:
                 if not self.list.scroll(STEP) and not self.list.scroll(STEP):       # one drag can get lost
                     break
         self.looks[step] = Look(self.visits, free or 0, least if step != "equipment" else {}, budget)
-        if not there:
-            return self._tell(step, "there is nothing to upgrade now.")
-        if step == "equipment":
-            return self._tell(step, "not enough ores for the next one yet.")
-        kind = self._next(self.looks[step])
-        return self._tell(step, f"the next one costs {least[kind]:,} {kind}. " + (
-            "There is not enough yet." if self.have[kind] < least[kind] else
-            "There is enough, but it is kept for what comes first, or because of your settings."))
+        return None, there
 
     def _wanted(self, step, card) -> bool:
         if any(self.visits < until and same_name(card.name, name) for name, until in self.avoid.items()):
@@ -267,9 +288,10 @@ class Upgrades:
         return self.same[kind] >= SAME
 
     def _worth_a_look(self, last) -> bool:
-        """There is loot for something now that could not be paid at the last look, or that was a while ago."""
+        """There is loot for something now that could not be paid at the last look, or that was a while ago, or what the player
+        wants first costs more than the storage holds."""
         budget = self._budget()
-        return (self.visits - last.visit >= AGAIN
+        return (self.visits - last.visit >= AGAIN or last.waits and self.still[self._next(last)] >= FULL
                 or any(last.budget[kind] < price <= budget[kind] for kind, price in last.prices.items()))
 
     def _count(self) -> None:
@@ -312,8 +334,8 @@ class Upgrades:
             return True
         if step == "equipment":
             return screen.list_open(self.bot.frame)
-        stored = screen.read_storages(self.bot.reader, self.bot.frame)
-        now = dict(zip(KINDS, (*(stored or (None, None)), screen.read_dark(self.bot.reader, self.bot.frame))))
+        now = {kind: screen.read_one(self.bot.reader, self.bot.frame, kind, screen.rests(price, self.have[kind]))
+               for kind, price in offer.costs.items()}
         less = all(now[kind] is not None and price / 2 < self.have[kind] - now[kind] < price * 3 / 2
                    for kind, price in offer.costs.items())
         working = self._free(step)

@@ -14,7 +14,7 @@ const Copy = (() => {
 
   /* --- the settings, each with its title and its field, as in the app ----------------------------------------------- */
   const STANDARD = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
-    end_when_idle_seconds: 25, end_early: true, collect: true, order: "heroes lab buildings walls pets", heroes: false, lab: false, buildings: false, walls: true,
+    end_when_idle_seconds: 25, end_early: true, collect: true, order: "heroes lab buildings walls pets", first: "", heroes: false, lab: false, buildings: false, walls: true,
     pets: false, equipment: false, builders_free: 1, last_builder: false, stop_walls: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
     max_minutes: 60, resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, daily: false, daily_at: 1320, daily_stop: false, daily_until: 420, reports: true };
   const number = (title, step, high, more = {}) => ({ kind: "number", title, step, high, low: 0, zero: "", suffix: "", ...more });
@@ -35,6 +35,7 @@ const Copy = (() => {
     Upgrades: {
       heroes: flag("Heroes"), lab: flag("Laboratory"), buildings: flag("Buildings", "Buildings, never the Town Hall"), walls: flag("Walls"), pets: flag("Pets"),
       order: { kind: "order", title: "What comes first" },
+      first: { kind: "names", title: "In each of these, start with", short: "Upgrades to start with", zero: "archer, army camp, clan castle" },
       equipment: flag("Hero equipment, with ores"),
       builders_free: number("Builders always free", 1, 6, { zero: "None" }),
       last_builder: flag("When no wall is left, use all builders"),
@@ -100,6 +101,12 @@ const Copy = (() => {
       select.addEventListener("change", () => set(select.value));
       add(() => { select.value = same() ?? ""; });
       return select;
+    }
+    if (setting.kind === "names") {
+      const input = named(make("input", { type: "text", autocomplete: "off", spellcheck: false, maxLength: 300, name }), { "aria-label": says });
+      input.addEventListener("change", () => set(input.value.split(",").map(one => one.trim()).filter(Boolean).join(", ")));
+      add(() => { const v = same(); input.value = v ?? ""; input.placeholder = v === undefined ? "mixed" : `For example: ${setting.zero}`; });
+      return input;
     }
     if (setting.kind === "time") {
       const input = named(make("input", { type: "time", name }), { "aria-label": says });
@@ -361,7 +368,7 @@ const Copy = (() => {
         }));
       };
       sort();
-      parts = [make("div", { className: "n-both" }, make("div", {}, plate(CYAN, heading("What the loot goes into"), says("Between two attacks, the bot goes down this list and starts what it can pay for. It never spends gems. In this copy there are only walls to upgrade."), order, make("hr"),
+      parts = [make("div", { className: "n-both" }, make("div", {}, plate(CYAN, heading("What the loot goes into"), says("Between two attacks, the bot goes down this list and starts what it can pay for. It never spends gems. In this copy there are only walls to upgrade."), order, of("first", "In each of these, start with"), make("hr"),
         turn("equipment"), says("It needs no builder and no loot, so it has no place in the list."))),
       make("div", {}, plate("", heading("Builders and storages"), pair(of("builders_free", "Builders always free"), of("heroes_at_once", "Heroes at a time, at most")), turn("last_builder"), says("Heroes, laboratory, buildings and pets leave at least"),
         pair(of("upgrades_keep", "Gold and elixir"), of("dark_keep", "Dark elixir"))),

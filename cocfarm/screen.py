@@ -334,29 +334,50 @@ def winnings(words: list[Word]) -> tuple[int, int, int] | None:
     return (got[0] + bonus[0], got[1] + bonus[1], sum(bonus)) if len(got) >= 2 else None
 
 
-def _white(image):
+def _white(image, light=170):
     """Only what is as white as a number."""
-    mask = cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), (0, 0, 170), (180, 60, 255))
+    mask = cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), (0, 0, light), (180, 60, 255))
     return cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
 
 
-def _stored(reader, image, y) -> int | None:
-    """The amount on this line of your own storages. What is behind the line can add a digit to the left of it: where the
-    number is not the same when less of that is on the picture, the white alone decides."""
+def rests(cost: int, *amounts: int) -> list[int]:
+    """What is left of these amounts when so much has been paid. Not where that would be the end of the same number: with
+    500,000 of 10,500,000 left, the first digits may only be hidden."""
+    return [left for amount in amounts if (left := amount - cost) > 999 and not str(amount).endswith(str(left))]
+
+
+def _begin(line) -> int:
+    """The column where the number on this line begins: from its last digit to the left, as long as something as bright follows
+    closely. What shines through beside it, such as the time of an upgrade in the village, is duller."""
+    light = line.min(axis=2).max(axis=0)                    # a colour is dark in one of its three parts
+    bright = np.flatnonzero(light >= 0.8 * light.max())
+    gaps = np.flatnonzero(np.diff(bright) > 0.7 * len(line))
+    return max(0, bright[gaps[-1] + 1 if len(gaps) else 0] - len(line) // 10)
+
+
+def _stored(reader, image, y, likely=()) -> int | None:
+    """The amount on this line of your own storages. What is behind the line can add digits to the left of it, so it is read
+    from where the number begins, and once as it is. If that is not the same, the white alone decides. A line that ends with
+    one of the `likely` amounts is that one."""
     (left, right), _, half = STORAGES
     aside = LIST_WIDTH * list_open(image)
 
     def line(start) -> np.ndarray:
         return part(image, (start - aside, y - half, right - aside, y + half))
 
-    read = {_number(reader.line(line(start), 0.8)) for start in (left + BORDER, left)} - {None}
+    wide = line(left)
+    number, all_of_it = (_number(reader.line(cut, 0.8)) for cut in (wide[:, _begin(wide):], wide))
+    read = {number, all_of_it} - {None}
     if not read:
         alone = reader.line(line(LAST_DIGIT), 0.5)          # one digit alone, such as 0, gets lost in the wide picture
         return _number(alone) if len(alone) == 1 else None
+    for amount in likely:
+        if any(str(one).endswith(str(amount)) for one in read):
+            return amount
     if len(read) == 1:
         return read.pop()
-    white = _number(reader.line(_white(line(left)), 0.8))
-    return white if white in read else None
+    white = _number(reader.line(_white(wide, 195), 0.8))
+    return white if white in read else number if str(all_of_it).endswith(str(number)) else None
 
 
 def read_storages(reader, image) -> tuple[int, int] | None:
@@ -370,9 +391,9 @@ def read_dark(reader, image) -> int | None:
     return _stored(reader, image, DARK)
 
 
-def read_one(reader, image, kind: str) -> int | None:
-    """Only the "gold" or only the "elixir" there: one of the two can be hidden."""
-    return _stored(reader, image, STORAGES[1][("gold", "elixir").index(kind)])
+def read_one(reader, image, kind: str, likely=()) -> int | None:
+    """Only one kind of loot there, since another one can be hidden. It is `likely` one of these amounts."""
+    return _stored(reader, image, dict(zip(("gold", "elixir", "dark elixir"), (*STORAGES[1], DARK)))[kind], likely)
 
 
 def _digits(star):

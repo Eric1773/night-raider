@@ -246,6 +246,9 @@ class Village(QWidget):
         switches = {name: self._field(name) for name in UPGRADES}
         self.fields["order"] = Order(switches)
         first.box.addWidget(self.fields["order"])
+        first.box.addLayout(self._field("first", "In each of these, start with"))
+        self.fields["first"].setToolTip("The names as the game writes them, with commas between them. The bot waits until it can "
+                                        "pay for them. Walls have no names: the cheapest ones come first.")
         first.box.addWidget(rule())
         first.box.addWidget(self._field("equipment"))
         says = label("It needs no builder and no loot, so it has no place in the list.", "caption", True)

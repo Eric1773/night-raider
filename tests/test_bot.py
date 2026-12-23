@@ -397,11 +397,20 @@ def test_two_pictures_have_to_agree_on_the_account(monkeypatch):
 def test_a_wall_is_paid_although_a_number_was_misread_before(monkeypatch):
     bot = Bot(FakeGame([RICH]), None, Config(), lambda _: None)
     bot.frame = bot.game.grab()
-    monkeypatch.setattr(screen, "read_one", lambda reader, image, kind: {"gold": 61_711}.get(kind))      # nobody can read the other one
+    monkeypatch.setattr(screen, "read_one", lambda reader, image, kind, likely: {"gold": 61_711}.get(kind))     # nobody can read the other one
     for last, had, paid in ((161_711, 161_711, True), (1_161_711, 161_711, True), (161_711, 61_711, True), (61_711, 61_711, False)):
         bot.walls.stored = last, 119_578
         assert bot.walls._paid("gold", 100_000, had) is paid and not bot.walls._paid("elixir", 100_000, 219_578)
         assert bot.walls.stored == ((61_711 if paid else last), 119_578)
+
+
+@pytest.mark.parametrize("line, before, cost, left", [
+    ("10 1 244 877", 5_244_877, 4_000_000, 1_244_877), ("11763 014", 5_763_014, 4_000_000, 1_763_014), ("1 244 877", 5_244_877, 4_000_000, 1_244_877),
+    ("10 5 244 877", 5_244_877, 4_000_000, 105_244_877), ("10 500 000", 10_500_000, 10_000_000, 10_500_000), ("11 000", 5_000_000, 5_000_000, 11_000)])
+def test_knows_what_is_left_although_something_stands_in_front_of_it(line, before, cost, left):
+    """The time of an upgrade in the village shines through beside the number, on a real PC."""
+    reader = SimpleNamespace(line=lambda image, sure: line)
+    assert screen.read_one(reader, np.zeros((483, 859, 3), np.uint8), "elixir", screen.rests(cost, before)) == left
 
 
 def test_a_message_while_it_looks_for_walls_is_not_their_fault():

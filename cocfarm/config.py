@@ -37,6 +37,7 @@ class Config:
     end_early: bool = True             # end it as soon as a new attack would bring more in the same time
     collect: bool = True               # empty the mines, collectors and drills between attacks
     order: str = " ".join(UPGRADES)    # what comes first when there is loot for several of these
+    first: str = ""                    # names of upgrades that come before all others of their kind, with commas between them
     heroes: bool = False               # start these upgrades between attacks
     lab: bool = False
     buildings: bool = False
@@ -72,6 +73,8 @@ class Config:
             raise ValueError('deploy must be "loot_side", "one_side" or "all_sides"')
         if self.walls_with not in ("gold", "elixir", "either"):
             raise ValueError('walls_with must be "gold", "elixir" or "either"')
+        if not isinstance(self.first, str):
+            raise ValueError("first must be a text")
         if sorted(self.order.split()) != sorted(UPGRADES):
             raise ValueError(f"order must have each of these once: {' '.join(UPGRADES)}")
         for f in fields(self):

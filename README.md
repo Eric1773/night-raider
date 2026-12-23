@@ -14,9 +14,9 @@ It changes nothing in the files of the game and never asks for a password.
 - It looks for bases with as much gold and elixir as you ask for and drops your whole army all around the base, or on the
   side closest to the elixir storages. It casts spells where the troops fight, and leaves when a new battle would bring more.
 - Between two attacks it empties the mines, collectors and drills, and puts the loot into upgrades, in the order you choose:
-  heroes, laboratory, buildings, walls and pets, and hero equipment with ores. As many builders stay free as you want, and as
-  much loot. It never spends gems. It says how many walls are left and how long they take, and once none is left, all your
-  builders can work, if you want that.
+  heroes, laboratory, buildings, walls and pets, and hero equipment with ores. You can name the ones to start with, such as
+  Archer or Army Camp. As many builders stay free as you want, and as much loot. It never spends gems. It says how many walls
+  are left and how long they take, and once none is left, all your builders can work, if you want that.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows
   every village live, starts and stops all of them or just one, and counts what they bring. While you play in one of the
   windows, the bot waits in the others.

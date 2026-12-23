@@ -251,7 +251,8 @@ class Walls:
     def _paid(self, kind, cost, had) -> bool:
         """The window is gone, and the storage holds less by about the price: less than as last read, or than it `had` by
         what was spent since. Not to the last digit: one is misread now and then."""
-        now, last = screen.read_one(self.bot.reader, self.bot.frame, kind), dict(zip(KINDS, self.stored))
+        last = dict(zip(KINDS, self.stored))
+        now = screen.read_one(self.bot.reader, self.bot.frame, kind, screen.rests(cost, last[kind], had))
         if screen.window_open(self.bot.frame) or now is None \
                 or not any(cost / 2 < before - now < cost * 3 / 2 for before in (last[kind], had)):
             self.bot.trace(f"Walls: {cost:,} {kind} is not paid yet. Before {self.stored} or {had:,}, now {now}")
