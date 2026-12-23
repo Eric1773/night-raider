@@ -1,7 +1,7 @@
 {
-  "version": "2.3.0",
-  "commit": "2c5d4e70fec6a765a8ab533ca3a59f4fae27e500",
-  "checksum": "407a6522e687a17eccdfc5fe8169ed162034200cfbe4f7c2e5bba4c9fe6ead26",
+  "version": "2.4.0",
+  "commit": "815a1731570c45ed9788fbc3b5d170198de86870",
+  "checksum": "4e122f7ce898583f860918de13eb8e67cd2df8a97c3398cab49441101ba3b033",
   "libraries": 1,
-  "says": "You can name the upgrades that come first, and walls are counted right also when a timer shines through beside your loot."
+  "says": "The control page shows the loot of each battle of the last hour, and dark elixir counts too."
 }
