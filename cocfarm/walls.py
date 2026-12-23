@@ -16,6 +16,8 @@ ALL_OF_IT = 6               # visits: then it reads the whole list again, in cas
 PLENTY = 4                  # times the price of the last wall: with so much loot, a wall that is not in the list is not there
 SURE, LATER = 2, 40         # looks that found none although there was plenty: then none is left, and it looks again after
                             # so many battles
+AT_ONCE = 4                 # looking for a wall takes as long as looking for several of them, so it waits until there is loot
+PATIENCE = 6                # for so many, but not for more than so many battles
 KINDS = "gold", "elixir"
 
 # Parts of the screen that are read on their own. On the whole screen, small text is sometimes missed.
@@ -39,7 +41,10 @@ class Walls:
         self.left = 1                   # how many walls there are at that price
         self.counts = {}                # {price: how many} of every level it has seen in the list
         self.slips = 0                  # times in a row that several at once went wrong
-        self.deep = 0.0                 # how far down in the list they were the last time, in heights of the screen
+        self.deep = {}                  # how far down in the list they were the last time, in heights of the screen, with more
+                                        # elixir than gold in the storages (True), and with more gold (False): see _search
+        self.least = 1                  # so many have to be paid at once
+        self.waited = 0                 # battles that it has waited for that
         self.visits = self.failures = self.pause = 0
         self.none = 0                   # looks in a row that found no wall, although there was plenty of loot
         self.enough = 0                 # it looks again when there is so much loot
@@ -105,10 +110,13 @@ class Walls:
             return self.skip("all your builders are busy.")
         self.stored, self.saved = stored, saved or {}
         budget = {kind: amount - self._keep(kind) for kind, amount in self._payable(stored).items()}
-        if max(budget.values()) < self.price:
-            return self.too_poor()
+        self.least = self._at_once(budget)
+        if not self._can_pay(budget):
+            self.waited += max(budget.values()) >= self.price
+            return False
         if max(budget.values()) < self.enough and not self._full():
             return False                                        # there was none for that much, see _none_there
+        self.waited = 0
         before = self.built
         self.visits += 1
         if self.visits % AGAIN == 0:
@@ -135,6 +143,21 @@ class Walls:
             self.bot.tap(GROUND)
         return True
 
+    def _at_once(self, kinds) -> int:
+        """For how many walls there has to be loot. One is enough if there will not be more, or if it has waited long enough, and
+        after a problem it tries again soon."""
+        if self.price == LEAST or self.failures or self.waited >= PATIENCE or self.bot.over() \
+                or any(map(self.bot.upgrades.full, kinds)):
+            return 1
+        return min(AT_ONCE, self.counts.get(self.price, AT_ONCE))       # there can be fewer at this level
+
+    def _can_pay(self, budget) -> bool:
+        """There is loot for the next walls. If not, the player hears why."""
+        if max(budget.values()) < self.price:
+            return self.too_poor()
+        return max(budget.values()) >= self.least * self.price \
+            or self.skip(f"I wait until there is enough loot for {self.least} at once, because that saves time.")
+
     def _full(self) -> bool:
         """There will never be more of the loot that pays for walls."""
         return all(map(self.bot.upgrades.full, self._payable(self.stored)))
@@ -153,9 +176,9 @@ class Walls:
                   "I found none in the Build list, so I look once more after the next battle.")
 
     def _upgrade(self, budget) -> bool:
-        """Upgrade walls of the cheapest level, as many at once as there is loot for. False if it is not enough for one."""
-        if max(budget.values()) < self.price:
-            return self.too_poor()
+        """Upgrade walls of the cheapest level, as many at once as there is loot for. False if there is not enough of it."""
+        if not self._can_pay(budget):
+            return False
         self.price, place, self.left = self._find(max(budget.values()))
         self.stored = screen.read_storages(self.bot.reader, self.bot.frame) or self.stored
         for kind in budget:                                 # a number can be read with a digit too many: the lower one counts
@@ -277,12 +300,13 @@ class Walls:
 
     def _search(self, most: int, from_top: bool) -> tuple | None:
         """Looks through the open list, for _find. () if there is no wall in it, None if it closes meanwhile.
-        The place of a wall in it depends on what the storages can pay for, so after an upgrade it can be anywhere:
-        this looks down to the end of the list, and then up to its start. Mostly they are where they were the last time,
-        so it goes there first without reading what is above."""
-        step, prices, deep = STEP, set(), 0.0
-        if from_top and self.visits % ALL_OF_IT and self.deep >= 2 * STEP:
-            deep, from_top = self.list.skip(int(self.deep / STEP) - 1), False
+        The game shows the price of a wall in the kind of loot of which there is more. What costs elixir comes first in the
+        list, and what costs gold after that. So the walls have two places in it, which can be far apart. Mostly they are where
+        they were the last time with more of that kind, so it goes there first without reading what is above. If they are not
+        there, it looks down to the end of the list, and then up to its start."""
+        step, prices, deep, pink = STEP, set(), 0.0, self.stored[1] > self.stored[0]
+        if from_top and self.visits % ALL_OF_IT and self.deep.get(pink, 0) >= 2 * STEP:
+            deep, from_top = self.list.skip(int(self.deep[pink] / STEP) - 1), False
         for _ in range(SCROLLS):
             if not screen.list_open(self.bot.frame):
                 return None
@@ -291,12 +315,13 @@ class Walls:
             self.bot.trace(f"Walls: in the list {[(price, round(y, 2), many) for price, (_, y), many in rows]}")
             prices.update(price for price, *_ in rows)
             self.counts.update({price: many for price, _, many in rows})
+            if rows:
+                self.deep[pink] = deep
             rows = [row for row in rows if row[0] <= most]
             heights = [y for _, (_, y), _ in rows]
             at_edge = rows and (max(heights) > 0.7 if step > 0 else min(heights) < 0.2)
             if rows and not at_edge:
                 if self.list.settle():
-                    self.deep = deep
                     return min(rows)
                 continue                                    # the list has moved since it was read
             by = step / 2 if at_edge else step              # a cheaper level can be just out of view
@@ -304,10 +329,9 @@ class Walls:
                 deep += by
                 continue
             if rows:                                        # else that was the end of the list
-                self.deep = deep
                 return min(rows)
             if step < 0 or (from_top and prices):
                 break
             step = -step
             deep += step * self.list.scroll(step)
-        return (min(prices), None, 0) if prices else ()
+        return (min(prices), None, self.counts[min(prices)]) if prices else ()

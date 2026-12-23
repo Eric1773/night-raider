@@ -429,7 +429,7 @@ const Copy = (() => {
         turn("equipment"), says("It needs no builder and no loot, so it has no place in the list."))),
       make("div", {}, plate("", heading("Builders and storages"), pair(of("builders_free", "Builders always free"), of("heroes_at_once", "Heroes at a time, at most")), turn("last_builder"), says("Heroes, laboratory, buildings and pets leave at least"),
         pair(of("upgrades_keep", "Gold and elixir"), of("dark_keep", "Dark elixir"))),
-      plate("g", heading("Walls"), picked("walls_with", "Pay for them with"), of("walls_keep", "Leave at least this much gold and elixir"), says("100,000 gold always stay, whatever is set here: the game takes some for each search."))))];
+      plate("g", heading("Walls"), picked("walls_with", "Pay for them with"), of("walls_keep", "Leave at least this much gold and elixir"), says("It waits until it can buy four at once, which saves time. 100,000 gold always stay, whatever is set here: the game takes some for each search."))))];
     }
     if (tab === "Time") parts = [make("div", { className: "n-both" },
       make("div", {}, plate(CYAN, heading("One run"), pair(of("max_minutes", "Stop after"), of("max_attacks", "Or after so many attacks")), says("You can type 6h, or 6h 30m."), turn("stop_walls")),

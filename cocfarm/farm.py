@@ -1,4 +1,5 @@
 """One window of the game with the account in it: its settings, its times of the day, and what goes on there."""
+import math
 import time
 from dataclasses import fields, replace
 
@@ -114,15 +115,19 @@ class Farm:
         self.session.until = next_time(self.cfg.daily_until) if self.cfg.daily_stop else None
 
     def on_time(self) -> None:
-        """Start if it is the time for it. An hour later is too late: the PC was asleep."""
+        """Start if it is the time for it. An hour later is too late: the PC was asleep. If it farms already, it goes on, and
+        its limits count from now on. So a run that was started in the afternoon does not end in the middle of the night."""
         now, s = time.time(), self.session
         if s.until and now >= s.until and not s.busy:
             s.until = next_time(self.cfg.daily_until)   # it has stopped, or there was nothing to stop
-        if self.due is None or now < self.due or s.mode == "checking":
-            return
+        if self.due is None or now < self.due or s.mode in ("checking", "stopping") or s.busy and s.last_one:
+            return                                      # if it is about to end, it starts right after that
         late, self.due = now - self.due > HOUR, next_time(self.cfg.daily_at)
         if not s.busy and not late:
             self.start(on_time=True)
+        elif not late and self.mode == "running":
+            s.log("It is time for the daily run, so I farm on. The limits count from now on.")
+            s.bot.start_over()
 
     def start(self, on_time: bool = False, spent=(0, 0)) -> None:
         if not self.session.busy:
@@ -236,14 +241,16 @@ class Farm:
 
     def ends(self) -> tuple[float, float] | None:
         """(the part of its time that is over, seconds left) if this run has a limit."""
-        s = self.session
+        s, cfg, now = self.session, self.cfg, time.time()
         if not self.farming or not s.bot:
             return None
-        gone, ends = self.spent[1], []
-        if self.cfg.max_minutes:
-            ends.append(self.cfg.max_minutes * 60 - gone)
-        if s.until:
-            ends.append(s.until - time.time())
+        gone, ends = self.spent[1], [s.until - now] if s.until else []
+        if cfg.max_minutes and not cfg.planned(now):
+            whole, anew = cfg.max_minutes * 60, self.due - now if self.due else math.inf    # then the limits count anew
+            if whole - gone < anew:
+                ends.append(whole - gone)
+            elif not cfg.daily_stop:
+                ends.append(anew + whole)
         if not ends:
             return None
         left = max(0, min(ends))

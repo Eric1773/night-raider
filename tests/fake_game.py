@@ -223,13 +223,13 @@ class FakeGame(Menu):
             self.dark_until, self.dark = self.now + self.dark, 0
 
     def rows(self):
-        """(name, price, y) of the Build list, from top to bottom. As in the game, the place of a wall in it depends on
-        what can pay for it."""
-        places = {"elixir": [], "gold": [], None: []}
+        """(name, price, y) of the Build list, from top to bottom. As in the game, a wall is among what costs elixir if there
+        is more of that than gold, and else among what costs gold."""
+        places, payer = {"elixir": [], "gold": [], None: []}, max("gold", "elixir", key=self.have.get)
         for price, n in self.walls:
             if n:
-                payer = "elixir" if self.have["elixir"] >= price else "gold" if self.have["gold"] >= price else None
-                places[payer].append((f"Wall x{n}", price if payer or not self.lost else 0))
+                enough = self.have[payer] >= price
+                places[payer if enough else None].append((f"Wall x{n}", price if enough or not self.lost else 0))
         names = [("Minion Prince", 116_000), ("Hero Hall", 14_500_000), ("Blacksmith", 8_000_000), ("Barracks", 7_000_000),
                  ("Workshop", 7_600_000), ("Clan Castle", 11_000_000), ("Pet House", 9_500_000), ("Gold Mine", 3_360_000)]
         names += places["elixir"] + [("Laboratory", 18_400_000), ("Archer Tower", 3_200_000), ("Mortar", 2_720_000),

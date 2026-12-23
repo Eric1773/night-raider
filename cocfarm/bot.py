@@ -305,7 +305,8 @@ class Bot:
                     last_state, known_at = None, self.clock()
                     self.wait(0.3)
                     continue
-                self._check_limits()
+                if reason := self.over():
+                    raise Stop(reason)
                 if self.cfg.rest_full and self.upgrades.nothing_to_gain:
                     self._take_a_break()
                     last_state, known_at = None, self.clock()
@@ -493,25 +494,33 @@ class Bot:
         self.log("Emptied your mines and collectors" + f": {got[0]:,} gold, {got[1]:,} elixir" * any(got) + ".")
         return True
 
-    def _check_time(self) -> None:
-        if self.cfg.max_minutes and self.clock() - self.started + self.spent[1] >= self.cfg.max_minutes * 60:
-            raise Stop("Reached the time limit.")
-        if self.time_is_up():
-            raise Stop("It is time to stop, as you have set.")
+    def start_over(self) -> None:
+        """From now on, its limits count as if it had just begun."""
+        self.spent = -self.attacks, self.started - self.clock()
 
-    def _check_limits(self) -> None:
-        c = self.cfg
+    def _check_time(self) -> None:
+        if reason := self._late():
+            raise Stop(reason)
+
+    def _late(self) -> str:
+        """Why the run has to end by the clock, if it does."""
+        if self.time_is_up():
+            return "It is time to stop, as you have set."
+        limit = 0 if self.cfg.planned(time.time()) else self.cfg.max_minutes * 60
+        return "Reached the time limit." * bool(limit and self.clock() - self.started + self.spent[1] >= limit)
+
+    def over(self) -> str:
+        """Why no battle comes after this look at the village, if that is so."""
+        c, have = self.cfg, self.stored
         if self.enough:
-            raise Stop(ENOUGH)
+            return ENOUGH
         if c.max_attacks and self.attacks + self.spent[0] >= c.max_attacks:
-            raise Stop("Reached the attack limit.")
+            return "Reached the attack limit."
         if c.stop_walls and c.walls and self.walls.finished:
-            raise Stop("No wall is left to upgrade.")
-        self._check_time()
-        if c.stop_at_gold and c.stop_at_elixir:
-            have = self._read_storages()
-            if have and have[0] >= c.stop_at_gold and have[1] >= c.stop_at_elixir:
-                raise Stop("Storages reached your target.")
+            return "No wall is left to upgrade."
+        if c.stop_at_gold and c.stop_at_elixir and have and have[0] >= c.stop_at_gold and have[1] >= c.stop_at_elixir:
+            return "Storages reached your target."
+        return self._late()
 
     # --- choosing a base ---------------------------------------------------------------------------------------
     def good(self, loot) -> bool:

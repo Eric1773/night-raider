@@ -1,7 +1,7 @@
 /* The app, to try out: a made-up village, a small game, and a bot that plays it with the rules and the words of the real
    app. Six seconds of the game pass in one second here. */
 const Demo = (() => {
-  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.6.0";
+  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.7.0";
   const HP = { hall: 6, gold: 4.5, elixir: 4.5, mine: 2, drop: 2, cannon: 3.2, tower: 2.8, crystal: 3.2, mortar: 3, hut: 1.2, camp: 2 };
   const HITS = { cannon: 0.75, tower: 0.7, crystal: 0.95, mortar: 0.45 };
   const TROOPS = {
@@ -438,7 +438,7 @@ const Demo = (() => {
   /* --- the bot ---------------------------------------------------------------------------------------------------- */
   class Bot {
     constructor(game, cfg, log) {
-      Object.assign(this, { game, cfg, log, gold: 0, elixir: 0, dark: 0, attacks: 0, skipped: 0, walls: 0, skips: 0, earned: 0, fought: 0, seconds: 0, lost: 0, reason: "", collected: [0, 0] });
+      Object.assign(this, { game, cfg, log, gold: 0, elixir: 0, dark: 0, attacks: 0, skipped: 0, walls: 0, waited: 0, told: "", skips: 0, earned: 0, fought: 0, seconds: 0, lost: 0, reason: "", collected: [0, 0] });
       this.work = this.run();
       this.pause = 0;
       game.judge = loot => [loot[0] >= cfg.min_gold, loot[1] >= cfg.min_elixir, this.good(loot)];
@@ -472,7 +472,8 @@ const Demo = (() => {
       if (g.screen === "battle" || g.screen === "scout") yield* this.home();
       while (true) {
         yield* this.village();
-        this.limits();
+        const over = this.over();
+        if (over) throw new Stop(over);
         g.tap("attack"); yield 0.3;
         g.show("menu"); yield 0.5; g.tap("find"); yield 0.25;
         g.show("army"); yield 0.6; g.tap("find"); yield 0.25;
@@ -506,29 +507,33 @@ const Demo = (() => {
         this.log(`Emptied your mines and collectors: ${fmt(got[0])} gold, ${fmt(got[1])} elixir.`);
         yield 0.4;
       }
+      const { walls, levels } = g.home, low = () => { const least = Math.min(...levels); return levels.flatMap((level, n) => level === least ? [n] : []); };
+      const pays = k => Math.floor((g.stored[k] - Math.max(c.walls_keep, k ? 0 : 100_000)) / WALL_PRICE);         // gold for the searches always stays
+      const least = this.waited >= 6 || this.over() ? 1 : Math.min(4, low().length);        // it takes as long to look for one as for several
       while (c.walls) {
-        const kinds = { gold: [0], elixir: [1], either: g.stored[0] >= g.stored[1] ? [0, 1] : [1, 0] }[c.walls_with];
-        const leave = k => Math.max(c.walls_keep, k ? 0 : 100_000), k = kinds.find(k => g.stored[k] >= WALL_PRICE + leave(k));      // gold for the searches always stays
+        const kinds = { gold: [0], elixir: [1], either: g.stored[0] >= g.stored[1] ? [0, 1] : [1, 0] }[c.walls_with], k = kinds.find(k => pays(k) >= least);
         if (k === undefined) {
-          if (!this.told) { this.told = true; this.log(`Walls: not enough loot for the next one yet. It costs ${fmt(WALL_PRICE)}.`); }
+          const some = kinds.some(k => pays(k) > 0), why = some ? `I wait until there is enough loot for ${least} at once, because that saves time.` : `not enough loot for the next one yet. It costs ${fmt(WALL_PRICE)}.`;
+          this.waited += some;
+          if (this.told !== why) this.log(`Walls: ${this.told = why}`);
           break;
         }
-        const { walls, levels } = g.home, low = Math.min(...levels);
-        const some = levels.flatMap((level, n) => level === low ? [n] : []).slice(0, Math.floor((g.stored[k] - leave(k)) / WALL_PRICE)), cost = some.length * WALL_PRICE;
+        this.waited = 0;
+        const some = low().slice(0, pays(k)), cost = some.length * WALL_PRICE;
         for (const n of some) { g.tapAt(walls[n][0] + 0.5, walls[n][1] + 0.5); yield n === some[0] ? 0.35 : 0.12; }
         for (const n of some) { levels[n]++; g.puff(walls[n][0] + 0.5, walls[n][1] + 0.5, 1, "#fff0a8", 12); }
-        g.stored[k] -= cost; g.dirty = true; this.walls += some.length; this.told = false;
+        g.stored[k] -= cost; g.dirty = true; this.walls += some.length; this.told = "";
         g.texts.push({ i: walls[some[0]][0], j: walls[some[0]][1], text: `−${fmt(cost)}`, colour: k ? PINK : GOLD, at: g.now });
         this.log(`Upgraded ${some.length === 1 ? "a wall" : `${some.length} walls`} for ${fmt(cost)} ${k ? "elixir" : "gold"}.`);
         yield 0.7;
       }
     }
-    limits() {
+    over() {
       const c = this.cfg, [gold, elixir] = this.game.stored;
-      if (this.enough) throw new Stop("Stopped after the battle, as you wished.");
-      if (c.max_attacks && this.attacks >= c.max_attacks) throw new Stop("Reached the attack limit.");
-      if (c.max_minutes && this.seconds >= c.max_minutes * 60) throw new Stop("Reached the time limit.");
-      if (c.stop_at_gold && c.stop_at_elixir && gold >= c.stop_at_gold && elixir >= c.stop_at_elixir) throw new Stop("Storages reached your target.");
+      return this.enough ? "Stopped after the battle, as you wished."
+        : c.max_attacks && this.attacks >= c.max_attacks ? "Reached the attack limit."
+          : c.max_minutes && this.seconds >= c.max_minutes * 60 ? "Reached the time limit."
+            : c.stop_at_gold && c.stop_at_elixir && gold >= c.stop_at_gold && elixir >= c.stop_at_elixir ? "Storages reached your target." : "";
     }
     good([gold, elixir]) {
       const c = this.cfg, a = gold >= c.min_gold, b = elixir >= c.min_elixir;

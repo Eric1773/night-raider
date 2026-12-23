@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -83,6 +84,12 @@ class Config:
                 raise ValueError(f"{f.name} cannot be negative")
         if max(self.daily_at, self.daily_until) >= 24 * 60:
             raise ValueError("daily_at and daily_until must be less than 1440, the minutes of a day")
+
+    def planned(self, moment: float) -> bool:
+        """Whether that is between the daily start and the daily stop. It farms all that time, whatever its time limit is."""
+        at = time.localtime(moment)
+        since, whole = ((minute - self.daily_at) % 1440 for minute in (at.tm_hour * 60 + at.tm_min, self.daily_until))
+        return self.daily and self.daily_stop and since < whole
 
 
 @dataclass

@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
-from cocfarm import screen
+from cocfarm import screen, walls
 from cocfarm.accounts import Accounts
 from cocfarm.battle import TILE, Armies, Battle
 from cocfarm.bot import Bot
@@ -281,7 +281,9 @@ def test_finds_the_cheap_walls_above_the_dear_ones():
     assert game.upgraded == [(3_200_000, "gold")] * 2 + [(3_200_000, "elixir")] and bot.walls_built == 3
 
 
-def test_goes_straight_to_where_the_walls_were_the_last_time():
+def test_goes_straight_to_where_the_walls_were_the_last_time(monkeypatch):
+    monkeypatch.setattr(walls, "AT_ONCE", 1)
+
     def farm(**how):
         """There is a lot above them in this list."""
         game = FakeGame([RICH] * 4, walls=[(800_000, 40)], storages=(1_000_000, 0), **how)
@@ -291,8 +293,36 @@ def test_goes_straight_to_where_the_walls_were_the_last_time():
         bot, _ = play(game, max_attacks=4, walls_with="gold")
         assert bot.walls_built == len(game.upgraded) == 5
         return game
-    assert farm().quick >= 4 * 2                        # the first time, it reads the whole way
+    assert farm().quick >= 3 * 2                        # the first time, it reads the whole way
     farm(jumps=True)                                    # after an upgrade, they are somewhere else
+
+
+def test_knows_both_places_of_the_walls_in_the_list():
+    """With more gold than elixir in the storages they are far down, and with more elixir not."""
+    game = FakeGame([RICH] * 9, walls=[(400_000, 400)], storages=(9_000_000, 3_000_000))
+    rows, looks, more = game.rows, [], [("Builder's Hut", 9_000_000)] * 40
+
+    def longer():
+        there = rows()
+        first = next(i for i, (name, *_) in enumerate(there) if name == "Laboratory")
+        return there[:first] + [(name, price, there[first][2] + 0.08 * i) for i, (name, price) in enumerate(more)] \
+            + [(name, price, y + 0.08 * len(more)) for name, price, y in there[first:]]
+    game.rows = longer
+    bot, _ = play(game, max_attacks=9, trace=lambda line: looks.append(line) if line.startswith("Walls: ") else None)
+    visits = "\n".join(looks).split("Walls: stored")
+    seen = [visit.count("in the list") for visit in visits]
+    assert set(bot.walls.deep) == {True, False} and bot.walls.deep[False] - bot.walls.deep[True] > 3
+    assert seen[1] > 6 and max(seen[2:6]) <= 6, seen
+
+
+@pytest.mark.parametrize("price, many, battles, rounds, several", [(400_000, 90, 6, [5, 5, 6], 4), (900_000, 2, 3, [2], 2),
+                                                                  (2_500_000, 90, 12, [3, 2], 4)])
+def test_waits_until_several_walls_can_be_bought(capsys, price, many, battles, rounds, several):
+    """Looking for one takes as long as looking for several. But it does not wait for too long, nor beyond the last battle."""
+    game = FakeGame([(1_000_000, 0)], walls=[(price, many)], storages=(300_000, 0))
+    bot, _ = play(game, walls_with="gold", walls_keep=0, min_gold=100_000, max_attacks=battles)
+    assert game.rounds == rounds and bot.walls_built == len(game.upgraded) == sum(rounds)
+    assert f"Walls: I wait until there is enough loot for {several} at once, because that saves time." in capsys.readouterr().out
 
 
 def test_opens_the_list_again_when_it_closes(reader):
@@ -454,7 +484,9 @@ def test_a_message_while_it_looks_for_walls_is_not_their_fault():
     assert reason == "Reached the attack limit." and bot.walls.failures == 0 and game.rounds == [12, 2]
 
 
-def test_tries_several_walls_at_once_again_after_a_while():
+def test_tries_several_walls_at_once_again_after_a_while(monkeypatch):
+    monkeypatch.setattr(walls, "AT_ONCE", 1)
+
     class Later(FakeGame):
         alone = property(lambda self: len(self.attacked) < 5, lambda self, value: None)     # then "Upgrade More" works
 

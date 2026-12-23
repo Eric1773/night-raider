@@ -6,7 +6,7 @@
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-2.6.0-Web-Setup.exe", SHA256 = "C48A90AC3D8A1FF6B62140172C85DD81F464B67A232B7D48714ED7BF9462E0D7";
+  const SETUP = "NightRaider-2.7.0-Web-Setup.exe", SHA256 = "C48A90AC3D8A1FF6B62140172C85DD81F464B67A232B7D48714ED7BF9462E0D7";
 
   const $ = id => document.getElementById(id), fmt = Demo.fmt, { make } = Copy;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -51,7 +51,7 @@
       ["Walls leave at least this much gold and elixir", "100,000", "It is there for the other upgrades. 100,000 gold always stay, because the game takes some for each search."],
     ]],
     ["Starting, stopping and going on", [
-      ["Start and stop every day at", "Off", "Two times of day for each account. The app and the game must be open then, and the app keeps the PC awake."],
+      ["Start and stop every day at", "Off", "Two times of day for each account. The app and the game must be open then, and the app keeps the PC awake. If you set both, “Stop after” does not count between them."],
       ["Stop after", "1 h", "You can type 6h, or 6h 30m. 0 means no limit. A battle that has begun is finished first."],
       ["Or after so many attacks", "20", "0 means no limit."],
       ["Or when no wall is left to upgrade", "Off", "When all walls are as high as your Town Hall allows."],
@@ -73,7 +73,7 @@
     ["How much loot should I ask for?", "That depends on the bases you meet. On one real night the bot attacked from one million gold or elixir on. One million of both would have brought a little more, and 400,000 clearly less.| Open your own log on this page, and it works this out for your bases."],
     ["Does it play ranked battles, clan wars or the Builder Base?", "No. It plays normal battles from the main village and nothing else."],
     ["Can I control it from my phone?", "Yes, from anywhere, if you turn it on on the page Phone of the app. The app then shows a code that you scan with your phone. It opens a page of ntfy.sh, a free service that passes on short messages, without an account. There you write “status”, “start”, “stop” or “stop 2”, or press a button, and the app answers. Its page Phone in the copy above lets you try that.| Whoever has your link can do the same, so keep it to yourself. The app makes a new one whenever you want. Nothing else can be done through it, apart from installing the newest version: no settings, no upgrades."],
-    ["Can it start and stop by itself?", "Yes, every day at the times that you choose for each account on its page Time. Before it stops, it finishes the battle that is on. Leave the app and the game open. The app keeps the PC from going to sleep until then, and it tells you on Discord if it could not start, provided that you set up the reports."],
+    ["Can it start and stop by itself?", "Yes, every day at the times that you choose for each account on its page Time. If you set both times, it farms from the one to the other, and “Stop after” only counts for what you start during the rest of the day. Before it stops, it finishes the battle that is on. Leave the app and the game open. The app keeps the PC from going to sleep until then, and it tells you on Discord if it could not start, provided that you set up the reports."],
     ["Do I lose trophies, my league or my shield?", "No. Supercell writes about normal battles that nobody can lose trophies in them, that there is no limit to them, and that attacking does not shorten a shield. Trophies and leagues belong to the ranked battles, which the app leaves alone.", "https://supercell.com/en/games/clashofclans/blog/release-notes/get-ready-for-ranked-update", "Supercell’s notes"],
     ["Does it start upgrades?", "Yes, if you want that. Between two attacks it puts the loot into heroes, laboratory, buildings, walls and pets, in the order that you choose for each account on its page Upgrades, and ores into the equipment that your heroes wear. You can also name the ones to start with, such as Archer or Army Camp. One builder always stays free, or as many as you set. It never touches the Town Hall and never spends gems. A hero does not fight while it is being upgraded, so it starts two of them at a time at most. Troops cost nothing in the game, and it uses the army that you have loaded."],
     ["Does it run in BlueStacks, on a Mac or on a phone?", "No. It is made for the window of Google Play Games on a Windows PC, with the game set to English."],
@@ -86,6 +86,7 @@
   ];
   const FIVE = ["Version of Night Raider: ", "What I wanted to do: ", "What the app said last: ", "Size and shape of the game window: ", "Since when it happens: "].join("\n");
   const CHANGES = [
+    ["2.7", "Buys walls four at a time. Looking for a wall in the Build list takes as long as looking for several, so it waits until there is loot for four, for up to six battles, and it remembers where in the list they are. In a village with many upgrades left, that saves half a minute after each battle. If you have set a daily start and a daily stop, no time limit ends the farming between them, and an account that already farms when its daily start comes just goes on."],
     ["2.6", "Can take a break while your storages are full and nothing can be bought, because what a battle brings would be lost. It goes on by itself when the next builder is done, or when you have spent something. These breaks do not count in the loot per hour. The numbers of an account go on after an update, after a short pause and when the app is opened again, so in the morning you see what the whole night has brought, and since when."],
     ["2.5", "Goes on as soon as the game does. The bot knows each page again by its button, so it presses that right when it shows up, instead of reading the whole page first. Windows no longer slows it down to save power while other windows are in front, and it uses more of a strong processor, so it reads about twice as fast. Buys walls and starts upgrades with less waiting, too."],
     ["2.4", "The control page has a chart with the loot of each battle of the last hour, in the color of its account. Counts dark elixir, too: in each battle, on every page and in the reports. When the app is missing in the list of installed programs of Windows, the next update puts it back there."],

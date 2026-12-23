@@ -174,7 +174,7 @@ def test_stops_by_itself_at_its_time(window, monkeypatch):
     assert village.plan.text() == "If it is farming then, it stops after the battle that is on."
     village.start.click()
     until(window, lambda: window.farm.session.mode == "running")
-    assert village.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on."
+    assert village.plan.text() == "Stops on Dec 24, 12:30 AM, after the battle that is on."      # after an hour
     village.fields["daily"].click()
     window.refresh()
     assert village.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on. Next run on Dec 24, 10:00 PM."
@@ -184,7 +184,40 @@ def test_stops_by_itself_at_its_time(window, monkeypatch):
     put(village.fields["max_minutes"], 480)             # an hour less than from the start to the stop
     window.refresh()
     assert village.plan.text() == ("Next run: Dec 24, 10:00 PM to Dec 25, 7:00 AM. Leave the app and the game open. "
-                                   "The time limit ends it earlier.")
+                                   "The time limit does not end it earlier.")
+
+
+def test_a_run_from_the_afternoon_goes_on_as_the_daily_one(window, monkeypatch):
+    clock, real, began = [time.mktime((2026, 12, 23, 21, 30, 0, 0, 0, -1))], time.time, time.time()
+    monkeypatch.setattr(farm.time, "time", lambda: clock[0] + real() - began)
+    one, said = window.farm, window.village.activity.toPlainText
+    left = lambda: round(one.ends()[1] / 60)
+    one.use(daily=True, max_attacks=50, max_minutes=620)
+    one.start(spent=(40, 600 * 60))                     # since half past eleven in the morning
+    until(window, lambda: window.game.taps > 0)
+    assert left() == 20                                 # that is before ten o'clock
+    one.use(max_minutes=720)
+    assert left() == 30 + 720                           # at ten, its limits count anew
+    one.use(daily_stop=True)
+    assert left() == 30 + 9 * 60                        # until seven in the morning
+    first = one.session.bot
+    first.attacks = 3
+    clock[0] += 1801
+    until(window, lambda: "It is time for the daily run, so I farm on." in said())
+    assert one.session.bot is first and one.spent[0] == 0 and first.clock() - first.started + first.spent[1] < 60
+    assert one.due == time.mktime((2026, 12, 24, 22, 0, 0, 0, 0, -1))
+    first.attacks = 5
+    assert one.spent[0] == 2 and one.session.busy
+    one.use(max_minutes=5)
+    first.started -= 3600                               # its limit is over, but not the time until the daily stop
+    taps = window.game.taps
+    until(window, lambda: window.game.taps > taps)
+    assert left() == 9 * 60 and one.session.busy
+    one.use(daily_stop=False, max_minutes=720)
+    clock[0] += 86400 - 1                               # a day later, the player wants it to stop after its battle
+    first.enough = True
+    until(window, lambda: one.session.bot not in (first, None))
+    assert "Stopped after the battle, as you wished." in said() and said().count("It is time, so I start by myself.") == 1
 
 
 def test_says_on_the_phone_that_it_could_not_start_by_itself(window, monkeypatch):

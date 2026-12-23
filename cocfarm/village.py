@@ -269,8 +269,8 @@ class Village(QWidget):
         walls.box.addWidget(label("WALLS", "heading"))
         walls.box.addLayout(self._field("walls_with", "Pay for them with"))
         walls.box.addLayout(self._field("walls_keep", "Leave at least this much gold and elixir"))
-        walls.box.addWidget(label("100,000 gold always stay, whatever is set here: the game takes some for each search.",
-                                  "caption", True))
+        walls.box.addWidget(label("It waits until it can buy four at once, which saves time. 100,000 gold always stay, whatever is "
+                                  "set here: the game takes some for each search.", "caption", True))
         did = Panel(4)
         did.box.addWidget(label("UPGRADES SO FAR", "heading"))
         self.jobs = label("", "caption", True)
@@ -417,13 +417,14 @@ class Village(QWidget):
         if not due and not until:
             return ""
         if farm.session.busy:
-            text = f"Stops on {minute_of(until)}, after the battle that is on." if until else ""
+            ends = farm.ends()
+            text = f"Stops on {minute_of(time.time() + ends[1])}, after the battle that is on." if ends else ""
             return (text + (f" Next run on {minute_of(due)}." if due else "")).strip()
         if not due:
             return "If it is farming then, it stops after the battle that is on."
         until = until and until + DAY * (until < due)               # the run that it ends is still to come
         text = f"Next run: {minute_of(due)}{f" to {minute_of(until)}" if until else ""}. Leave the app and the game open."
-        return text + (" The time limit ends it earlier." if until and 0 < limit < until - due else "")
+        return text + (" The time limit does not end it earlier." if until and 0 < limit < until - due else "")
 
     def show_limits(self, runs) -> None:
         """Whether other limits would bring more, by the bases that the bot has seen lately."""
