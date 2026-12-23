@@ -6,7 +6,7 @@
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-2.8.1-Web-Setup.exe", SHA256 = "6DDFB07E928AAB0809A78C3DF48C0F93F25DE19FB82494A66F1FE5698B6DE580";
+  const SETUP = "NightRaider-2.8.1-Web-Setup.exe", SHA256 = "E7B71A73E9401AF4FEAD4885A5A9A98CE87790991B958F990E14D2BDA433C4C9";
 
   const $ = id => document.getElementById(id), fmt = Demo.fmt, { make } = Copy;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -86,7 +86,7 @@
   ];
   const FIVE = ["Version of Night Raider: ", "What I wanted to do: ", "What the app said last: ", "Size and shape of the game window: ", "Since when it happens: "].join("\n");
   const CHANGES = [
-    ["2.8.1", "Tells the spells on the troop bar from the troops, also when there is only one hero or siege machine between them. Before, the bot tried to drop those spells as troops for three quarters of a minute in each battle, and the heroes came only after that."],
+    ["2.8.1", "Tells the spells on the troop bar from the troops, also when there is only one hero or siege machine between them. Before, the bot tried to drop those spells as troops for three quarters of a minute in each battle, and the heroes came only after that. When the window filled the screen, it does so again after an update."],
     ["2.8", "The page History tells in words what the bot did for each account: how much it brought, what it bought, how much of the loot did not fit into full storages, and how it ended. Write “report” on your phone, and you get the same about the last 24 hours. The page Lifetime shows what all the loot went into. When you use another window of the game in the middle of a battle, the bot goes on with that battle afterwards. Before, it only watched the rest of it. The mines are emptied once an hour now, because the time for that brings more in a battle. After a start, a game that has lost its connection is loaded at once. When the game takes a drag through the Build list for a tap, the bot closes the window that opens, and goes on. If the PC is shut down just while your settings are saved, they stay whole."],
     ["2.7", "Buys walls four at a time. Looking for a wall in the Build list takes as long as looking for several, so it waits until there is loot for four, for up to six battles, and it remembers where in the list they are. In a village with many upgrades left, that saves half a minute after each battle. If you have set a daily start and a daily stop, no time limit ends the farming between them, and an account that already farms when its daily start comes just goes on."],
     ["2.6", "Can take a break while your storages are full and nothing can be bought, because what a battle brings would be lost. It goes on by itself when the next builder is done, or when you have spent something. These breaks do not count in the loot per hour. The numbers of an account go on after an update, after a short pause and when the app is opened again, so in the morning you see what the whole night has brought, and since when."],
