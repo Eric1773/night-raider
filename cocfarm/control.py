@@ -5,15 +5,13 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QMenu, QScrollAr
 
 from .farm import Farm
 from .fields import GROUPS, UPGRADES, field
-from .look import CYAN, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label, rule
+from .look import CYAN, DIM, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label, rule
 from .plots import clock, short
 from .reports import count
 from .village import Feed, View
 
 COLOURS = CYAN, MAGENTA, GOLD, "#7CF29A"       # of the accounts, in the list of what happens
 LIST = 100                                      # the least height of the list of what happens
-
-
 NAMES, CELL, SCROLL = 152, 92, 8                # widths in the table: the names of the settings, a column, the scroll bar
 
 
@@ -201,7 +199,7 @@ class Control(QWidget):
         shown = COLOURS[(farm.number - 1) % len(COLOURS)]
         for at, message in news:
             if not message.startswith("Skipping: "):
-                self.feed.appendHtml(f'<span style="color:#6E639A">{at}</span>&nbsp;&nbsp;<span style="color:{shown}"><b>{plain(farm.name)}'
+                self.feed.appendHtml(f'<span style="color:{DIM}">{at}</span>&nbsp;&nbsp;<span style="color:{shown}"><b>{plain(farm.name)}'
                                      f'</b></span>&nbsp;&nbsp;{plain(message)}')
 
 

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButto
 
 HERE = Path(__file__).parent
 DEEP, NIGHT, FIELD = "#05030B", "#0D0819", "#0A0615"            # behind everything, on a panel, in a field
-INK, MUTED, DIM = "#F0EBFF", "#A79CCB", "#6E639A"               # letters, from what matters to what does not
+INK, MUTED, DIM = "#F0EBFF", "#A79CCB", "#8A7EB9"               # letters, from what matters to what does not
 VIOLET, LILAC, MAGENTA, CYAN = "#8B5CF6", "#B9A2FF", "#FF4FD8", "#2CE6FF"
 GOLD, ELIXIR, AMBER, RED = "#FFC940", "#FF7BEA", "#FFB547", "#FF4470"
 LINE = "#2B2050"                                                 # hairlines
