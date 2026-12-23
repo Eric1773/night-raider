@@ -1,4 +1,5 @@
-"""Runs the bot in the background for the app. The interface only reads the plain attributes here."""
+"""Runs the bot in the background for the app: one session for each window of the game. The interface only reads the plain
+attributes here."""
 import csv
 import sys
 import threading
@@ -13,33 +14,92 @@ from .history import History, total
 
 
 SENDING = "Sending"
+PICTURES = 10                           # in a second, at most: of the live picture in the app
+WRITING = threading.Lock()              # the log and the table of the attacks belong to all sessions
 
 
-def open_window():
+def open_windows() -> dict[int, str]:
+    """The windows of the game, with their titles."""
+    if sys.platform != "win32":
+        return {}
+    from .window import find_windows
+    return find_windows()
+
+
+def open_window(find):
+    """`find()` returns the window of the game to work in."""
     if sys.platform != "win32":
         raise RuntimeError("This bot needs Windows with Google Play Games.")
-    from .window import GameWindow, keep_awake, stop_key_pressed
-    keep_awake()
-    return GameWindow(), stop_key_pressed
+    from .window import GameWindow, stop_key_pressed
+    return GameWindow(find), stop_key_pressed
+
+
+def stay_awake(yes: bool) -> None:
+    """The PC does not go to sleep by itself for as long as the thread that called this runs."""
+    if sys.platform == "win32":
+        from .window import keep_awake
+        keep_awake(yes)
+
+
+def player_in(title: str) -> str:
+    """Who plays in a window: "Clash of Clans - Somebody"."""
+    return title.partition(" - ")[2].strip()
+
+
+def hand_out(sessions, windows: dict[int, str]) -> list[int]:
+    """Each window of the game belongs to one session for as long as it is open. A new one goes to a session whose window is
+    gone. If the bot runs there, it only takes a window with the same player in it. Returns the windows that need a new
+    session."""
+    for session in sessions:
+        if session.window in windows:
+            session.title = windows[session.window]
+        else:
+            session.window = None
+    left = []
+    for window in set(windows) - {session.window for session in sessions}:
+        player = player_in(windows[window])
+        same = {id(s): player_in(s.title) == player for s in sessions}
+        free = [s for s in sessions if s.window is None
+                and (same[id(s)] or not s.busy or not player or not player_in(s.title))]
+        if free:
+            taker = max(free, key=lambda s: (same[id(s)], s.busy))
+            taker.window, taker.title = window, windows[window]
+        else:
+            left.append(window)
+    return sorted(left)
 
 
 class Session:
-    def __init__(self, connect=open_window, make_reader=screen.Reader, bot_options=None):
+    """`number`: 1 is the first one, and the lines of the others in the log begin with their number. `window`: where it works,
+    with its `title`, or None while the game is not open."""
+
+    def __init__(self, connect=open_window, make_reader=screen.Reader, bot_options=None, number=1, accounts=None):
         self._connect, self._make_reader, self._options = connect, make_reader, bot_options or {}
-        self._reader = self._worker = None
-        self._stop = threading.Event()
+        self.number, self.window, self._title = number, None, ""
+        self._reader = self._worker = self._watcher = None
+        self._stop, self._watched = threading.Event(), False
         self.lines: deque = deque()             # (time, message) waiting to be shown
         self.bot, self.frame, self.state = None, None, None
+        self.live = None                        # the game as it looks now, while the app shows it
         self.last = ""                          # what the bot said last
         self.reports = self.ending = None       # the reports of this run, and those of the last one
         self.tested = ""                        # how the test of the reports went
-        self.accounts, self._glance = Accounts(DATA / "accounts.json"), None
+        self.accounts, self._glance = accounts or Accounts(DATA / "accounts.json"), None
         self.mode = "idle"                      # idle, starting, running, checking, stopping
+        self.until = None                       # the moment at which a run ends by itself, after the battle that is on
         self.started = self.ended = 0.0
 
     @property
     def busy(self) -> bool:
         return self._worker is not None and self._worker.is_alive()
+
+    @property
+    def title(self) -> str:
+        return self._title
+
+    @title.setter
+    def title(self, title: str) -> None:
+        self._title, self.accounts.window = title, player_in(title)
 
     def _note(self, message: str) -> None:
         """A line for the player at the PC."""
@@ -54,16 +114,19 @@ class Session:
 
     def trace(self, message: str) -> None:
         """A line for the log file only."""
+        whose = f"[{self.number}] " * (self.number > 1)
         try:
             DATA.mkdir(parents=True, exist_ok=True)
-            with open(DATA / "log.txt", "a", encoding="utf-8") as f:
-                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {message}\n")
+            with WRITING, open(DATA / "log.txt", "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {whose}{message}\n")
         except OSError:
             pass                                # a full or locked disk must not stop the farming
 
     def keep_picture(self, name: str, frame) -> None:
         """Save the screen the bot could not handle, so that the cause can be found."""
         import cv2
+        if self.number > 1:
+            name = name.replace(".", f"_{self.number}.")
         try:
             DATA.mkdir(parents=True, exist_ok=True)
             cv2.imencode(".png", frame)[1].tofile(str(DATA / name))   # imwrite fails on non-English paths
@@ -76,7 +139,7 @@ class Session:
         row = {"time": time.strftime("%Y-%m-%d %H:%M"), **row}
         try:
             DATA.mkdir(parents=True, exist_ok=True)
-            with open(DATA / "attacks.csv", "a", encoding="utf-8", newline="") as f:
+            with WRITING, open(DATA / "attacks.csv", "a", encoding="utf-8", newline="") as f:
                 table = csv.DictWriter(f, row)
                 if not f.tell():
                     table.writeheader()
@@ -110,13 +173,26 @@ class Session:
             self._reader = self._make_reader()
         return self._reader
 
+    def _find(self):
+        """The window of the game, which the app has given to this session: see hand_out()."""
+        if self.window is None:
+            raise RuntimeError("Clash of Clans is not open in Google Play Games. Open it and try again.")
+        return self.window
+
+    def another(self, number: int, window: int, title: str) -> "Session":
+        """A session for one more window of the game."""
+        made = Session(self._connect, self._make_reader, self._options, number, self.accounts.beside())
+        made.window, made.title, made.until = window, title, self.until
+        return made
+
     def start(self, cfg: Config, on_time: bool = False) -> None:
         """`on_time`: nobody has pressed Start, it is the time of day for it. So nobody may see that the game is not open."""
         def job():
+            stay_awake(True)
             if on_time:
                 self.log("It is time, so I start by myself.")
             try:
-                game, key_pressed = self._connect()
+                game, key_pressed = self._connect(self._find)
             except RuntimeError as error:
                 if on_time and cfg.discord:
                     missed = reports.Reports(cfg.discord, self._note)
@@ -127,7 +203,7 @@ class Session:
             reader = self.reader()
             self.bot = Bot(game, reader, cfg, self.log, lambda: self._stop.is_set() or key_pressed(),
                            trace=self.trace, keep_picture=self.keep_picture, keep_record=self.keep_record,
-                           call=self._call, accounts=self.accounts, **self._options)
+                           call=self._call, accounts=self.accounts, time_is_up=self._time_is_up, **self._options)
             if self.mode == "starting":
                 self.mode = "running"
             self.report_to(cfg.discord)
@@ -141,6 +217,9 @@ class Session:
             if self.bot.problem:
                 self.keep_picture("last_problem.png", self.bot.frame)
         self._launch("starting", job)
+
+    def _time_is_up(self) -> bool:
+        return self.until is not None and time.time() >= self.until
 
     # --- reports -----------------------------------------------------------------------------------------------
     def report_to(self, address: str) -> None:
@@ -157,12 +236,12 @@ class Session:
 
     def _call(self, message: str) -> None:
         if self.reports:
-            self.reports.call(message)
+            self.reports.call(reports.whose(self.bot, after=": ").capitalize() + message)
 
     def _report_end(self, message: str, call: bool) -> None:
         """The last words of a run. The player hears about it, unless they stopped it themselves."""
         if self.reports:
-            past = History(DATA / "log.txt")
+            past = History(DATA / "log.txt", self.accounts.same)
             while past.read():
                 pass
             self.reports.show(reports.card(self.bot, self.started, message, time.time(), reports.STOPPED, total(past.runs)))
@@ -190,7 +269,7 @@ class Session:
     def check(self) -> None:
         """Look at the game once and click nothing."""
         def job():
-            game, _ = self._connect()
+            game, _ = self._connect(self._find)
             image = game.grab()
             seen = screen.classify(self.reader().words(image))
             self.bot, self.frame, self.state = None, image, seen.state
@@ -207,7 +286,7 @@ class Session:
         """Find out whose village the game shows, if it shows one, for the settings of that account. Clicks nothing."""
         def job():
             try:
-                game, reader = self._connect()[0], self.reader()
+                game, reader = self._connect(self._find)[0], self.reader()
                 if screen.classify(reader.words(game.grab())).state == screen.HOME:
                     if player := screen.read_player(reader, game.grab, time.sleep):
                         self.accounts.meet(player)
@@ -231,6 +310,28 @@ class Session:
         if self.bot:
             self.bot.enough = yes
 
+    def watch(self, yes: bool) -> None:
+        """Whether the app shows this window of the game now. While it does, it gets pictures of its own, PICTURES in a
+        second: the bot takes one only when it has to look at something."""
+        self._watched = yes
+        if yes and not (self._watcher and self._watcher.is_alive()):
+            self._watcher = threading.Thread(target=self._watch, daemon=True)
+            self._watcher.start()
+
+    def _watch(self) -> None:
+        game = None
+        while self._watched:
+            began = time.monotonic()
+            try:
+                game = game or self._connect(self._find)[0]
+                self.live = game.grab()
+            except RuntimeError:
+                game = self.live = None         # it is not open, or its window is minimized
+            took = time.monotonic() - began
+            time.sleep(max(1 / PICTURES - took, took))      # a slow PC has something else to do, too
+        self.live = None
+
     def view(self) -> tuple:
-        """(picture, screen) as last seen."""
-        return (self.bot.frame, self.bot.state) if self.bot else (self.frame, self.state)
+        """(picture, screen): the game now, or as the bot has last seen it, and which screen the bot has last seen."""
+        frame, state = (self.bot.frame, self.bot.state) if self.bot else (self.frame, self.state)
+        return frame if self.live is None else self.live, state

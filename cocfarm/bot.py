@@ -4,8 +4,10 @@ import time
 from . import screen
 from .accounts import Accounts
 from .battle import Battle
-from .screen import ARMY, AWAY, BATTLE, BLOCKED, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
-from .stop import Problem, Stop, Unseen
+from .buildlist import BuildList
+from .screen import ARMY, AWAY, BATTLE, BLOCKED, BUILDER_BASE, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
+from .stop import NotItsTurn, Problem, Stop, Unseen
+from .upgrades import Upgrades
 from .walls import Walls
 
 STOPPED = "Stopped by you."
@@ -18,9 +20,10 @@ HANGING = 5                 # presses that do nothing before it uses the back ke
 VILLAGE_LOOKS = 8           # looks at the village, back from a battle, until its numbers can be read
 UNREADABLE_LIMIT = 5        # bases in a row whose loot cannot be read before it attacks without knowing it
 LANDING_LIMIT = 3           # tries to drop troops on one base before it stops
-RETRY_MINUTES = 3           # after a problem it waits this long, then starts again with what is on the screen
-RETRY_LIMIT = 5             # problems without a battle in between before it stops
+RETRY_MINUTES, SOON = 3, 5  # after a problem it waits this long, then starts again with what is on the screen. After so many
+RETRY_LATER, LATER = 15, 40     # without a battle in between it calls the player and waits longer, and after so many it stops
 PASSING_LIMIT = 40          # looks at a message that should go away by itself before it stops
+BOAT, BOAT_LIMIT = (0.787, 0.365), 3        # in the Builder Base, when it shows its upper end. Tries to take it before it stops
 BETWEEN = 20                # seconds from one battle to the next, about
 PATIENCE = 30               # seconds without a game window before it calls the player
 LOST_WAITS = (15, 60, 300)  # seconds it waits before it loads the game again, each time the connection is lost
@@ -33,35 +36,43 @@ class Bot:
 
     def __init__(self, game, reader, cfg, log=print, should_stop=lambda: False, clock=time.monotonic,
                  sleep=time.sleep, trace=lambda message: None, keep_picture=lambda name, image: None,
-                 keep_record=lambda row: None, call=lambda message: None, accounts=None):
+                 keep_record=lambda row: None, call=lambda message: None, accounts=None, time_is_up=lambda: False):
         self.game, self.reader, self.cfg, self.log = game, reader, cfg, log
         self.accounts = accounts or Accounts()
         self.account = None             # whose village it is
         self.stranger = False           # it cannot tell, or this account was opened while it farms and has no settings yet
         self.trace, self.keep_picture, self.keep_record, self.call = trace, keep_picture, keep_record, call
         self.should_stop, self.clock, self._sleep = should_stop, clock, sleep
+        self.time_is_up = time_is_up    # the time of day has come at which the player wants it to stop
         self.attacks = self.gold = self.elixir = 0
         self.fought = self.earned = 0.0         # seconds in battles so far, and what they brought. An event can triple
         self.times, self.bonus = 1.0, 0.0       # the loot: this and the last bonus count as on the screen of the battle
         self.skips = self.unreadable = self.not_landed = 0
         self.lost = 0                   # times in a row that the game lost its connection
         self.passing = 0                # looks in a row at a message that goes away by itself
+        self.boats = 0                  # tries in a row to leave the Builder Base
         self.troubles = 0               # problems since the last battle
         self.normal = False             # this search was started by the bot, so it is not a ranked battle
         self.started = 0.0
         self.problem = False
         self.enough = False             # the player wants it to stop after the next battle
+        self.resting = ""               # why it does nothing for a while
         self.last_loot = self.league = None     # of the last base
         self.skipped = 0                # all bases skipped this run
         self.state = UNKNOWN            # the last screen it recognised, and its picture: shown by the app
         self.frame = self.shape = None
-        self.walls, self.looks = Walls(self), VILLAGE_LOOKS
+        self.list = BuildList(self)
+        self.walls, self.upgrades, self.looks = Walls(self), Upgrades(self), VILLAGE_LOOKS
         self.uncollected, self.collected = True, [0, 0]     # gold and elixir from the mines and collectors
         self.stored = None              # gold and elixir in the storages, as last read
 
     @property
     def walls_built(self) -> int:
         return self.walls.built
+
+    @property
+    def upgrades_started(self) -> int:
+        return self.upgrades.started
 
     # --- basics -------------------------------------------------------------------------------------------------
     def check(self) -> None:
@@ -74,6 +85,11 @@ class Bot:
             self.check()
             self._sleep(min(left, 0.1))
         self.check()
+
+    def rest(self, minutes: float, why: str) -> None:
+        self.resting = why
+        self.wait(minutes * 60)
+        self.resting = ""
 
     def look(self) -> screen.Seen:
         self.check()
@@ -96,6 +112,12 @@ class Bot:
     def tap(self, point) -> None:
         self.check()
         self.game.tap(*point)
+
+    def taps(self, points) -> None:
+        """One after the other, before another window of the game has its turn."""
+        with self.game.turn:
+            for point in points:
+                self.tap(point)
 
     def press(self, key) -> None:
         self.check()
@@ -121,33 +143,42 @@ class Bot:
             reason, self.problem = str(stop), isinstance(stop, Problem)
         self.log(f"{reason} Attacks: {self.attacks}. Loot taken: about {self.gold:,} gold, {self.elixir:,} elixir."
                  + " From your mines and collectors: {:,} gold, {:,} elixir.".format(*self.collected) * any(self.collected)
-                 + f" Walls upgraded: {self.walls_built}." * bool(self.walls_built))
+                 + f" Walls upgraded: {self.walls_built}." * bool(self.walls_built)
+                 + f" Other upgrades: {self.upgrades_started}." * bool(self.upgrades_started))
         return reason
 
     def _try_again(self, problem: Problem) -> None:
         """Nobody may be there to press Start again: wait a little, then go on with what is on the screen."""
         self.troubles += 1
-        if problem.lasting or not self.cfg.keep_trying or self.troubles > RETRY_LIMIT:
+        if problem.lasting or not self.cfg.keep_trying or self.troubles > SOON + LATER:
             raise problem
-        self.log(f"{problem} I try again in {RETRY_MINUTES} minutes.")
+        minutes = RETRY_MINUTES if self.troubles <= SOON else RETRY_LATER
+        message = f"{problem} I try again in {minutes} minutes."
+        self.log(message)
+        if self.troubles == SOON + 1:
+            self.call(message)
         self.keep_picture("last_problem.png", self.frame)
-        self.skips = self.unreadable = self.not_landed = self.lost = 0
+        self.skips = self.unreadable = self.not_landed = self.lost = self.boats = 0
         if self.state in (HOME, MENU, RESULTS, DIALOG, BLOCKED):
             self.normal = False                 # from here a new search begins; one the player opens is not the bot's own
-        self.wait(RETRY_MINUTES * 60)
+        self.rest(minutes, "Tries again soon")
+        self._check_time()
 
     def _wait_for_game(self, unseen: Unseen) -> None:
-        """Only the player can open the window again. Until then there is nothing to see and nothing to press."""
-        message, since = f"{unseen} Open it again and I go on by myself. It can stay behind other windows.", self.clock()
+        """Only the player can open the window again. Until then there is nothing to see and nothing to press. When it is only
+        not its turn, the player is at the PC, so there is no need to call them."""
+        message, since, turn = f"{unseen} {unseen.advice}", self.clock(), isinstance(unseen, NotItsTurn)
         self.log(message)
-        self.state, called = AWAY, False
+        self.state, called = self.state if turn else AWAY, turn
+        self.resting = "Waits for its turn" if turn else "Waits for the game window"
         while not self.game.back():
             self._check_time()
             self.wait(1)
             if not called and self.clock() - since > PATIENCE:
                 called = True
                 self.call(message)
-        self.log("I can see the game again.")
+        self.resting = ""
+        self.log("It is the turn of this window again." if turn else "I can see the game again.")
         self.wait(2)
 
     def _loop(self) -> None:
@@ -195,9 +226,15 @@ class Bot:
                 last_state, self.normal, known_at = None, False, self.clock()
                 continue
             self.passing = 0
+            if seen.state == BUILDER_BASE:
+                self._take_the_boat()
+                last_state, self.normal, known_at = None, False, self.clock()
+                continue
+            self.boats = 0
             if seen.state == LOST:
                 if self.lost == len(LOST_WAITS):
                     raise Problem("The game keeps losing its connection, so I stopped.")
+                self._check_time()
                 seconds, self.lost, self.normal = LOST_WAITS[self.lost], self.lost + 1, False
                 self.log(f"The game lost its connection. I load it again in {seconds} seconds.")
                 self.wait(seconds)
@@ -241,11 +278,27 @@ class Bot:
                          seen.reason == screen.LOGIN else
                          f"The game cannot be played for a while ({seen.reason}). I go on when that is over.")
             self.passing += 1
-        self.wait(minutes * 60)
+        self.rest(minutes, {screen.OTHER_DEVICE: "Open on another device", screen.LOGIN: "Waits for you to log in"}.get(
+            seen.reason, "Waits for the game"))
+        self._check_time()                          # before it takes the game back from the other device
         now = self.look()
         if now.reason == seen.reason and now.button:
             self.tap(now.button)
         self.wait(5)
+
+    def _take_the_boat(self) -> None:
+        """The player left the game in the Builder Base. Zoomed out, the boat to the village is just above the picture."""
+        if self.boats == BOAT_LIMIT:
+            raise Problem("I do not get out of the Builder Base. Take the boat to your village, and I go on there.")
+        if not self.boats:
+            self.log("This is the Builder Base. I take the boat to your village.")
+        self.boats += 1
+        self.game.zoom_out()
+        self.wait(1)
+        self.drag((0.3, 0.25), (0.3, 0.75))
+        self.wait(1)
+        self.tap(BOAT)
+        self.wait(8)
 
     # --- the village -------------------------------------------------------------------------------------------
     def _look_after(self, seen) -> bool:
@@ -259,7 +312,7 @@ class Bot:
             self.uncollected = False
             if self.cfg.collect and self._collect(stored):
                 return True
-        done = self.walls.visit(stored, last_look=not self.looks)
+        done = self.upgrades.visit(stored, last_look=not self.looks)        # with the walls at their place among them
         if done is not None:
             self.looks = 0
         return done is not False
@@ -276,11 +329,14 @@ class Bot:
             return
         if self.account and not self.account.is_another(player):
             return
-        first, self.account = self.account is None, self.accounts.meet(player)
+        before, self.account = self.account, self.accounts.meet(player)
+        if self.account is before:
+            return                              # only its level was misread
         self.trace(f"Account {self.account.number}, level {self.account.level}")
         self.walls.forget()
+        self.upgrades.forget()
         cfg = self.accounts.settings(self.account, self.cfg)
-        self.stranger = cfg is None and not first
+        self.stranger = cfg is None and before is not None
         if self.stranger:
             self.log("An account that is new to me is open. I farm there with the settings of the last one, but I do not "
                      "spend its gold and elixir. Press Stop and Start farming if I may.")
@@ -335,6 +391,8 @@ class Bot:
     def _check_time(self) -> None:
         if self.cfg.max_minutes and self.clock() - self.started >= self.cfg.max_minutes * 60:
             raise Stop("Reached the time limit.")
+        if self.time_is_up():
+            raise Stop("It is time to stop, as you have set.")
 
     def _check_limits(self) -> None:
         c = self.cfg
@@ -430,4 +488,5 @@ class Bot:
                  + (", bonus included." if sure else ", at least."))
         self.keep_record({"league": self.league or "", "gold offered": battle.loot[0], "elixir offered": battle.loot[1],
                           "gold won": won[0], "elixir won": won[1], "destroyed %": battle.destroyed,
-                          "seconds": round(seconds), "side": battle.where, "ended early": battle.ended})
+                          "seconds": round(seconds), "side": battle.where, "ended early": battle.ended,
+                          "level": self.account.level if self.account else ""})

@@ -11,13 +11,13 @@ from difflib import SequenceMatcher
 import cv2
 import numpy as np
 
-HOME, MENU, ARMY, SCOUT, BATTLE, RESULTS, DIALOG, LOST, BLOCKED, UNKNOWN = (
-    "home", "menu", "army", "scout", "battle", "results", "dialog", "lost", "blocked", "unknown")
+HOME, MENU, ARMY, SCOUT, BATTLE, RESULTS, DIALOG, LOST, BLOCKED, BUILDER_BASE, UNKNOWN = (
+    "home", "menu", "army", "scout", "battle", "results", "dialog", "lost", "blocked", "builder base", "unknown")
 AWAY = "away"           # not a screen: the window of the game is minimized or closed
 
 LABELS = {HOME: "Your village", MENU: "Battle menu", ARMY: "Army screen", SCOUT: "Looking at a base",
           BATTLE: "In battle", RESULTS: "Battle results", DIALOG: "A message", LOST: "Connection lost",
-          BLOCKED: "A message for you",
+          BLOCKED: "A message for you", BUILDER_BASE: "The Builder Base",
           UNKNOWN: "Loading, or a screen I do not know", AWAY: "Nothing, the game window is not open"}
 
 # Screens where the right thing to do is stop and leave the decision to the player.
@@ -31,26 +31,35 @@ LOGIN_WORDS = re.compile(r"verification code|login instructions|log ?in (with|to
 LOST_WORDS = ("inactive", "inactivity", "connection lost", "connection error", "out of sync", "try again", "reload")
 # Never press anything on a dialog that talks about spending.
 MONEY_WORDS = ("gem", "buy", "purchase", "price", "missing resources", "not enough")
-CURRENCY = re.compile(r"[$€£¥]|\b(usd|cad|eur|gbp)\b", re.IGNORECASE)
+CURRENCY = re.compile(r"[$€£¥](?! ?[a-z]{3})|\b(usd|cad|eur|gbp)\b", re.IGNORECASE)     # not the "&" of "Buildings & Heroes"
 OFFER = re.compile("youneedmore|buythemissing")     # what it says when something costs more than there is, without spaces
 SEVERAL = "upgradetheselected"      # in the question about several walls, without spaces: only walls.py says yes to it
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
 # Your own gold and elixir, up to their coin and drop, which can look like one more digit: from left to right, the middles
 # of the two lines, and half their height. Then where the last digit begins at the earliest. The open Build list moves them
 # to the left.
-STORAGES, LAST_DIGIT, LIST_WIDTH = ((0.857, 0.963), (0.0443, 0.1006), 0.017), 0.935, 0.27
+STORAGES, BORDER, LAST_DIGIT, LIST_WIDTH = ((0.857, 0.963), (0.0443, 0.1006), 0.017), 0.02, 0.935, 0.27
+DARK = 0.1573                   # the middle of the line below them, with the dark elixir
 # The corner at the top left, up to here: a player and their clan. Their names can hold any word or sign.
 NAMES = (0.25, 0.13)
 BAR, HALF = (0.8, 0.95), 0.54    # where the counters of the troop bar are, and how wide a half of it is
 PLAYER, NAME = (0, 0, 0.3, 0.16), 0.081     # the own level and name in the village, and the line with the name
 BADGE = (0.0083, 0.026, 0.044, 0.066)   # the star with the level
+MOST_LEVEL = 500
 COUNTER = (0.031, 0.007), 0.853, 0.882      # on the troop bar: from its last digit to the left and right, top and bottom
 LINE = 48                   # pixels: how high a line of text is for the reader
+LOOKS_LIKE = str.maketrans("oOdDqQcCiIlsSbB", "000000001115588")     # letters that a digit is taken for in the font of the game
+DIGITS = r"\dodqcilsb"      # what a digit can be in a key
 MOST_LOOT = 5_000_000       # no base offers that much gold or elixir: such a number was read with a digit too many
 MOST_BONUS = 1_000_000      # the same for the bonus after a battle, gold and elixir together
 EVENT = 3                   # an event can bring this many times as much
 LARGE = 996                 # pixels: the height of the game in a large window
 THREADS = 4                 # of the processor for reading, and never more than half of them: the game needs it too
+
+
+def plain(text: str) -> str:
+    """Small letters, digits and spaces only."""
+    return re.sub(r"[^a-z0-9 ]", "", text.lower()).strip()
 
 
 @dataclass(frozen=True)
@@ -62,7 +71,7 @@ class Word:
 
     @property
     def key(self) -> str:
-        return re.sub(r"[^a-z0-9 ]", "", self.text.lower()).strip()
+        return plain(self.text)
 
 
 @dataclass
@@ -105,7 +114,7 @@ def enlarged(image):
     return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
 
 
-def _part(image, box):
+def part(image, box):
     """One part (x0, y0, x1, y1) of the image."""
     (x0, y0, x1, y1), (h, w) = box, image.shape[:2]
     return image[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
@@ -115,7 +124,7 @@ def read_part(reader, image, box: tuple[float, float, float, float]) -> list[Wor
     """The words in one part of the image. On the whole image, small text is sometimes missed."""
     x0, y0, x1, y1 = box
     return [Word(v.text, x0 + v.x * (x1 - x0), y0 + v.y * (y1 - y0), v.w * (x1 - x0))
-            for v in reader.words(_part(image, box))]
+            for v in reader.words(part(image, box))]
 
 
 def _bar_again(h: int, w: int):
@@ -155,7 +164,7 @@ def read_battle(reader, image) -> list[Word]:
 
 def same(image, other, box) -> bool:
     """Nothing moved in this part between two pictures. Small animations and a pressed row do not count."""
-    return image.shape == other.shape and cv2.absdiff(_part(image, box), _part(other, box)).mean() < 8
+    return image.shape == other.shape and cv2.absdiff(part(image, box), part(other, box)).mean() < 8
 
 
 def said(words) -> list[Word]:
@@ -253,12 +262,18 @@ def classify(words: list[Word]) -> Seen:
                    (home and (w.key.startswith("collect") or not 0.35 < w.x < 0.65))), None)
     if prompt and not money:
         return seen(DIALOG, (0.5, 0.5) if prompt.key.startswith("tap") else (prompt.x, prompt.y))
+    # The Builder Base has the same buttons, and above "Battle" it counts the stars of the day, like 0/7.
+    if home and any(re.search(r"\d/\d+$", w.text) and w.x < 0.12 and 0.75 < w.y < 0.87 for w in words):
+        return seen(BUILDER_BASE)
     return seen(HOME, home) if home else seen(UNKNOWN)
 
 
 def _number(text: str) -> int | None:
-    """The number in this word. A snowflake behind it can add a dot or a dash."""
+    """The number in this word. A snowflake behind it can add a dot or a dash, and between digits, a letter is a digit that
+    looks like it."""
     digits = re.sub(r"[^\w/%+]", "", text.replace("O", "0").replace("o", "0")).removeprefix("+")
+    if sum(map(str.isdecimal, digits)) >= max(3, 0.7 * len(digits)):
+        digits = digits.translate(LOOKS_LIKE)
     return int(digits) if digits.isdecimal() else None
 
 
@@ -307,23 +322,72 @@ def winnings(words: list[Word]) -> tuple[int, int, int] | None:
     return (got[0] + bonus[0], got[1] + bonus[1], sum(bonus)) if len(got) >= 2 else None
 
 
-def read_storages(reader, image) -> tuple[int, int] | None:
-    """(gold, elixir) in your own storages."""
-    (left, right), lines, half = STORAGES
+def _white(image):
+    """Only what is as white as a number."""
+    mask = cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), (0, 0, 170), (180, 60, 255))
+    return cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
+
+
+def _stored(reader, image, y) -> int | None:
+    """The amount on this line of your own storages. What is behind the line can add a digit to the left of it: where the
+    number is not the same when less of that is on the picture, the white alone decides."""
+    (left, right), _, half = STORAGES
     aside = LIST_WIDTH * list_open(image)
 
-    def amount(y) -> int | None:
-        for start in (left, LAST_DIGIT):                    # one digit alone, such as 0, is not sure in the wide picture
-            text = reader.line(_part(image, (start - aside, y - half, right - aside, y + half)))
-            if (number := _number(text)) is not None and (start == left or len(text) == 1):
-                return number
-    gold, elixir = map(amount, lines)
+    def line(start) -> np.ndarray:
+        return part(image, (start - aside, y - half, right - aside, y + half))
+
+    read = {_number(reader.line(line(start), 0.8)) for start in (left + BORDER, left)} - {None}
+    if not read:
+        alone = reader.line(line(LAST_DIGIT), 0.5)          # one digit alone, such as 0, gets lost in the wide picture
+        return _number(alone) if len(alone) == 1 else None
+    if len(read) == 1:
+        return read.pop()
+    white = _number(reader.line(_white(line(left)), 0.8))
+    return white if white in read else None
+
+
+def read_storages(reader, image) -> tuple[int, int] | None:
+    """(gold, elixir) in your own storages."""
+    gold, elixir = (_stored(reader, image, y) for y in STORAGES[1])
     return None if gold is None or elixir is None else (gold, elixir)
+
+
+def read_dark(reader, image) -> int | None:
+    """The dark elixir there."""
+    return _stored(reader, image, DARK)
+
+
+def read_one(reader, image, kind: str) -> int | None:
+    """Only the "gold" or only the "elixir" there: one of the two can be hidden."""
+    return _stored(reader, image, STORAGES[1][("gold", "elixir").index(kind)])
+
+
+def _digits(star):
+    """The part of the star that has the number of the level: white pieces as high as digits, side by side."""
+    hsv, (high, wide) = cv2.cvtColor(star, cv2.COLOR_BGR2HSV), star.shape[:2]
+    pieces = cv2.connectedComponentsWithStats(cv2.inRange(hsv, (0, 0, 186), (180, 39, 255)), connectivity=4)[2][1:]
+    groups = [[0, 0]]
+    for x, w in sorted((x, w) for x, _, w, h, _ in pieces.tolist() if h > high / 3 and x + w < wide):
+        if groups[-1][1] and x - groups[-1][1] <= max(3, wide // 8):
+            groups[-1][1] = x + w
+        else:
+            groups.append([x, x + w])
+    left, right = max(groups, key=lambda group: group[1] - group[0])
+    return star[:, max(0, left - 2):right + 2] if right else star
+
+
+def _level(reader, image) -> int:
+    """The level of the player, 0 if it cannot be read. A tip of the star beside a short number can look like one more digit."""
+    star = part(image, BADGE)
+    text = reader.line(star, 0.95) or reader.line(_digits(star), 0.9) or reader.line(star)
+    level = int(re.sub(r"\D", "", text) or 0)
+    return level if level <= MOST_LEVEL else level // 10
 
 
 def player(reader, image) -> tuple[int, str] | None:
     """The level and the name at the top left of the village. The name can be "": some cannot be read."""
-    level = int(re.sub(r"\D", "", reader.line(_part(image, BADGE))) or 0)       # the tip of the star can look like a letter
+    level = _level(reader, image)
     names = [w for w in read_part(reader, image, PLAYER) if w.x - w.w / 2 > 0.05] if level else []
     # the clan is on the line below, and the timers of buildings can shine through on the lines above
     return (level, " ".join(w.text for w in names if abs(w.y - NAME) < 0.013)) if level else None
@@ -341,10 +405,20 @@ def read_player(reader, grab, wait) -> tuple[int, str] | None:
     return None
 
 
+def _letters(name: str) -> str:
+    return re.sub(r"[\W_]", "", name.lower())
+
+
+def alike(one: str, other: str) -> bool:
+    """Whether these are probably two readings of the same name."""
+    names = _letters(one), _letters(other)
+    return bool(names[0]) and names[0] == names[1] or min(map(len, names)) > 2 and SequenceMatcher(None, *names).ratio() > 0.6
+
+
 def another_player(one, other) -> bool:
     """Whether these two are different accounts. Many people give all their accounts nearly the same name, and some names
     can hardly be read, so the levels have to fit, too."""
-    names = [re.sub(r"[\W_]", "", name.lower()) for _, name in (one, other)]
+    names = [_letters(name) for _, name in (one, other)]
     apart = abs(one[0] - other[0])
     if all(len(name) > 2 and name.isascii() for name in names):
         if SequenceMatcher(None, *names).ratio() <= 0.35:
@@ -366,7 +440,7 @@ def counters(reader, image, places=()) -> dict[float, int]:
     new = [float(group[-1]) for group in groups if 0.009 < group[-1] - group[0] < 0.045]
     found = {}
     for at in [*places, *(at for at in new if all(abs(at - known) > 0.02 for known in places))]:
-        text = reader.line(_part(image, (at - left, top, at + right, bottom)), sure=0.7).lower()
+        text = reader.line(part(image, (at - left, top, at + right, bottom)), sure=0.7).lower()
         if counter := re.fullmatch(r"[x×]([\dil|]{1,3})", text):
             if n := int(re.sub(r"\D", "1", counter[1])):               # a 1 can look like a letter
                 found[at] = n
@@ -507,17 +581,23 @@ def wall_rows(words: list[Word]) -> list[tuple[int, tuple[float, float], int]]:
     """(price, place, how many) of every wall level in the Build list: "Wall x 137", or just "Wall" for one."""
     rows = []
     for name in list_rows(words):
-        if one := re.fullmatch(r"walls?( ?x? ?([\dilo][\dilo ]*))?", name.key):
+        if one := re.fullmatch(rf"walls?( ?x? ?([{DIGITS}][{DIGITS} ]*))?", name.key):
             beside = [w for w in list_rows(words) if w.x > name.x and -0.02 < w.y - name.y < 0.05]
-            prices = [p for p in (_number(w.text) for w in _prices(beside)) if p >= 1000]
+            prices = [p for p in (_number(w.text) for w in _prices([_clear(w) for w in beside])) if p >= 1000]
             if prices:
                 rows.append((prices[0], (name.x, name.y), _count(one[2]) if one[2] else 1))
     return rows
 
 
+def _clear(word: Word) -> Word:
+    """The same word, but if it is a long number, without the letters that some of its digits look like: "4 0D0 000"."""
+    text = word.text.translate(LOOKS_LIKE)
+    return replace(word, text=text) if len(re.findall(r"\d", word.text)) > 3 and re.fullmatch(r"[\d .,']+", text) else word
+
+
 def _count(text: str) -> int:
-    """A small number in which a 1 can look like an l or an I, and a 0 like an O."""
-    return int(text.translate(str.maketrans("ilo", "110", " ")))
+    """A small number in which some digits can look like letters."""
+    return int(text.translate(LOOKS_LIKE).replace(" ", ""))
 
 
 def selected_walls(words: list[Word], price: int = 0) -> int | None:
@@ -528,7 +608,7 @@ def selected_walls(words: list[Word], price: int = 0) -> int | None:
         if title.key.startswith("wall") and title.y < 0.75:
             line = sorted((w for w in words if abs(w.y - title.y) < 0.015), key=lambda w: w.x)
             text = re.sub(r"[^a-z\d]", "", "".join(w.text for w in line).lower().replace("×", "x"))
-            if found := re.search(r"level.{1,3}x([\dilo]+)$", text):
+            if found := re.search(rf"level.{{1,3}}x([{DIGITS}]+)$", text):
                 many = _count(found[1])
     if many is None and not add_wall(words) and not find(words, "remove", "remove wall", y=(0.75, 0.9)):
         return None                                         # the buttons of a single wall
@@ -558,21 +638,21 @@ def walls_question(words: list[Word], price: int, kind: str) -> tuple[float, flo
     return find(words, "okay", x=(0.5, 0.7), y=(0.5, 0.75))
 
 
-def _share(image, box, *hues, saturation=140, value=130) -> float:
+def share(image, box, *hues, saturation=140, value=130, most=255) -> float:
     """How much of a box (x0, y0, x1, y1) has one of these hues, 0..1."""
     h, w = image.shape[:2]
     x0, y0, x1, y1 = (max(0.0, min(1.0, v)) for v in box)
-    part = image[int(y0 * h):int(y1 * h) + 1, int(x0 * w):int(x1 * w) + 1]
-    hsv = cv2.cvtColor(part, cv2.COLOR_BGR2HSV)
-    masks = [cv2.inRange(hsv, (low, saturation, value), (high, 255, 255)) for low, high in hues]
-    return sum(int(cv2.countNonZero(m)) for m in masks) / (part.shape[0] * part.shape[1])
+    area = image[int(y0 * h):int(y1 * h) + 1, int(x0 * w):int(x1 * w) + 1]
+    hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
+    masks = [cv2.inRange(hsv, (low, saturation, value), (high, 255, most)) for low, high in hues]
+    return sum(int(cv2.countNonZero(m)) for m in masks) / (area.shape[0] * area.shape[1])
 
 
 def _money(image, x0: float, x1: float, y: float, high=0.018) -> str | None:
     """What is drawn on this line: a gold coin, an elixir drop, or neither (a gem, an item, nothing)."""
     box = (x0, y - high, x1, y + high)
-    gold = _share(image, box, (18, 34), saturation=150, value=170)
-    elixir = _share(image, box, (135, 168), saturation=110)
+    gold = share(image, box, (18, 34), saturation=150, value=170)
+    elixir = share(image, box, (135, 168), saturation=110)
     return "gold" if gold > 0.03 > elixir else "elixir" if elixir > 0.03 > gold else None
 
 
@@ -606,7 +686,7 @@ def wall_window(image, words: list[Word], price: int, kind: str) -> tuple[float,
 
 
 def _red_x(image, x: float, y: float) -> bool:
-    return _share(image, (x - 0.012, y - 0.02, x + 0.012, y + 0.02), (0, 8), (172, 180), saturation=70) > 0.25
+    return share(image, (x - 0.012, y - 0.02, x + 0.012, y + 0.02), (0, 8), (172, 180), saturation=70) > 0.25
 
 
 def list_open(image) -> bool:

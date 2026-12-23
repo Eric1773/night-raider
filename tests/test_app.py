@@ -1,5 +1,7 @@
 import os
 import time
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -8,12 +10,13 @@ import pytest
 
 from cocfarm import config, session, ui, web
 from cocfarm.screen import Word
+from cocfarm.stop import Unseen
 from cocfarm.ui import Window, create_app
 
 
 class StillGame:
     """Always the village; only counts taps."""
-    taps = 0
+    taps, turn = 0, nullcontext()
 
     def grab(self):
         return np.zeros((90, 160, 3), np.uint8)
@@ -51,7 +54,7 @@ def window(app, tmp_path, monkeypatch):
     monkeypatch.setattr(session, "DATA", tmp_path)
     monkeypatch.setattr(ui, "DATA", tmp_path)
     game = StillGame()
-    made = Window(session.Session(lambda: (game, lambda: False), HomeReader), config.Config(walls=False, collect=False, keep_trying=False))
+    made = Window(session.Session(lambda find: (game, lambda: False), HomeReader), config.Config(walls=False, collect=False, keep_trying=False))
     made.game = game
     yield made
     made.close()
@@ -105,19 +108,19 @@ def test_starts_by_itself_at_its_time(window, tmp_path, monkeypatch):
     day, clock, real = 86400, [time.mktime((2026, 12, 23, 21, 30, 0, 0, 0, -1))], time.time
     monkeypatch.setattr(ui.time, "time", lambda: clock[0] + real() - began)
     began = real()
-    assert window.due is None and window.next_start.isHidden()
+    assert window.due is None and window.plan.isHidden()
     window.fields["daily"].click()
     window.refresh()
-    assert window.next_start.text().startswith("Next on Dec 23, 10:00 PM.")
+    assert window.plan.text() == "Next run: Dec 23, 10:00 PM. Leave the app and the game open."
     window.fields["daily_at"].setTime(ui.QTime(21, 0))
     window.fields["daily_at"].editingFinished.emit()    # that is over for today
     window.refresh()
-    assert window.next_start.text().startswith("Next on Dec 24, 9:00 PM.") and not window.session.busy
+    assert window.plan.text().startswith("Next run: Dec 24, 9:00 PM.") and not window.session.busy
     assert config.Config.load(tmp_path / "config.json").daily_at == 21 * 60
     clock[0] += day                                     # half past nine: the PC was asleep for a while
     until(window, lambda: window.game.taps > 0)
     assert "It is time, so I start by myself." in window.activity.toPlainText()
-    assert window.next_start.text().startswith("Next on Dec 25, 9:00 PM.")
+    assert window.plan.text().endswith("Next run on Dec 25, 9:00 PM.")
     clock[0] += day                                     # it still farms: nothing new begins
     window.refresh()
     window.start.click()
@@ -125,14 +128,37 @@ def test_starts_by_itself_at_its_time(window, tmp_path, monkeypatch):
     clock[0] += day + 3600                              # too late for that day
     window.refresh()
     assert window.activity.toPlainText().count("I start by myself") == 1
-    assert window.next_start.text().startswith("Next on Dec 27, 9:00 PM.")
+    assert window.plan.text().startswith("Next run: Dec 27, 9:00 PM.")
+
+
+def test_stops_by_itself_at_its_time(window, monkeypatch):
+    clock, real, began = [time.mktime((2026, 12, 23, 23, 30, 0, 0, 0, -1))], time.time, time.time()
+    monkeypatch.setattr(ui.time, "time", lambda: clock[0] + real() - began)
+    window.fields["daily_stop"].click()
+    window.refresh()
+    assert window.plan.text() == "If it is farming then, it stops after the battle that is on."
+    window.start.click()
+    until(window, lambda: window.session.mode == "running")
+    assert window.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on."
+    window.fields["daily"].click()
+    window.refresh()
+    assert window.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on. Next run on Dec 24, 10:00 PM."
+    clock[0] += 7.6 * 3600
+    until(window, lambda: not window.session.busy)
+    window.refresh()
+    assert "It is time to stop, as you have set. Attacks: 0." in window.activity.toPlainText()
+    window.fields["max_minutes"].setValue(480)          # an hour less than from the start to the stop
+    window.fields["max_minutes"].editingFinished.emit()
+    window.refresh()
+    assert window.plan.text() == ("Next run: Dec 24, 10:00 PM to Dec 25, 7:00 AM. Leave the app and the game open. "
+                                  "The time limit above ends it earlier.")
 
 
 def test_says_on_the_phone_that_it_could_not_start_by_itself(window, monkeypatch):
     sent, webhook = [], "https://discord.com/api/webhooks/123456789012345678/" + "aB3_-" * 13
     monkeypatch.setattr(web, "request", lambda method, address, data: (sent.append(data["content"]), (200, {"id": "7"}))[1])
 
-    def missing():
+    def missing(find):
         raise RuntimeError("Clash of Clans is not open.")
     window.session._connect = missing
     window.session.start(config.Config(discord=webhook), on_time=True)
@@ -190,7 +216,7 @@ def test_each_account_has_its_own_settings(window, tmp_path, monkeypatch):
     assert "The account with level 187 is open. I use its own settings." in window.activity.toPlainText()
     assert "body" not in (tmp_path / "log.txt").read_text(encoding="utf-8")
     window.save()                                       # as when the app closes
-    again = session.Session(lambda: (window.game, lambda: False), HomeReader)
+    again = session.Session(lambda find: (window.game, lambda: False), HomeReader)
     assert [(a.number, a.level, a.name, a.settings["walls_keep"]) for a in again.accounts.all] == \
         [(2, 187, "Some<b>body", 17_000_000), (1, 42, "Night Raider", 0)] and again.accounts.open is again.accounts.all[0]
 
@@ -212,7 +238,7 @@ def test_a_problem_leaves_a_picture(window, tmp_path):
 
 
 def test_problem_is_shown_to_the_player(window):
-    def missing():
+    def missing(find):
         raise RuntimeError("Clash of Clans is not open")
     window.session._connect = missing
     window.start.click()
@@ -246,7 +272,7 @@ def test_reports_in_discord(window, tmp_path, monkeypatch):
     until(window, lambda: sent)
     assert sent[0][:2] == ("POST", "?wait=true") and sent[0][2]["embeds"][0]["title"] == "Farming"
     window.start.click()
-    until(window, lambda: sent[-1][2].get("embeds", [{}])[0].get("title") == "Stopped")
+    until(window, lambda: sent[-1][2].get("embeds", [{}])[0].get("title", "").startswith("Stopped"))
     assert sent[-1][:2] == ("PATCH", "/messages/7")             # no new message: the player stopped it, and knows
 
 
@@ -280,7 +306,7 @@ def test_the_history_page(window, tmp_path):
     def rows():
         return [[window.runs.item(r, c).text() for c in range(window.runs.columnCount())] for r in range(window.runs.rowCount())]
 
-    assert [row[1:] for row in rows()] == [["2:00:00", "1", "1,000,000", "500,000", "12", "750,000", "Reached the time limit."]]
+    assert [row[1:] for row in rows()] == [["", "2:00:00", "1", "1,000,000", "500,000", "12", "750,000", "Reached the time limit."]]
     assert window.sums["gold"].text() == "1,000,000" and window.sums["walls"].text() == "12"
     assert len(window.chart.bars) == 24 and "1,000,000 gold" in "".join(map(window.chart.says, range(24)))
     window.period.buttons()[1].click()
@@ -371,3 +397,227 @@ def test_amounts_and_the_grid_of_the_chart(app):
     for most, grid in ((0, (1e6, 2e5)), (59_000_000, (60_000_000, 20_000_000)), (640_000_000, (800_000_000, 200_000_000))):
         chart.show_bars([("", "", ui.history.Sum(gold=most))])
         assert chart.scale() == pytest.approx(grid)
+
+
+def test_the_player_says_what_comes_first(window, tmp_path):
+    order, rows = window.fields["order"], window.fields["order"].rows
+    assert window.settings().order == "heroes lab buildings walls pets" and not rows["heroes"][2][0].isEnabled()
+    window.fields["heroes"].click()
+    rows["walls"][2][0].click()                         # one up
+    rows["pets"][2][0].click()
+    rows["heroes"][2][1].click()                        # one down
+    saved = config.Config.load(tmp_path / "config.json")
+    assert saved.order == order.value() == "lab heroes walls pets buildings" and saved.heroes and not saved.lab
+    assert not rows["lab"][2][0].isEnabled() and not rows["buildings"][2][1].isEnabled()
+
+
+def test_lists_the_upgrades_so_far(window, tmp_path):
+    window.pages.setCurrentIndex(1)
+    window.refresh()
+    assert window.upgraded.isHidden() and not window.none_yet.isHidden()
+    (tmp_path / "log.txt").write_text(
+        "2026-12-23 22:00:00  Started, version 1.11.0.\n"
+        "2026-12-23 22:10:00  Started the upgrade of Archer Queen for 112,000 dark elixir.\n"
+        "2026-12-23 22:20:00  Upgraded the equipment Fire Heart for 840 shiny ore and 100 glowy ore.\n", encoding="utf-8")
+    window.refresh()
+    shown = [[window.upgraded.item(row, column).text() for column in range(3)] for row in range(window.upgraded.rowCount())]
+    assert shown == [["Dec 23, 10:20 PM", "Fire Heart", "840 shiny ore and 100 glowy ore"],
+                     ["Dec 23, 10:10 PM", "Archer Queen", "112,000 dark elixir"]] and window.none_yet.isHidden()
+
+
+# --- several windows of the game ---------------------------------------------------------------------------------------
+class GameIn(StillGame):
+    """The village in one of several windows. Its picture has only the number of the window, so that a reader knows it."""
+    open = {}                                               # window -> title
+
+    def __init__(self, find):
+        self.find, self.window, self.taps = find, find(), []
+
+    def grab(self):
+        if self.window not in self.open:
+            raise Unseen("The game window was closed.")
+        return np.full((90, 160, 3), self.window, np.uint8)
+
+    def back(self):
+        try:
+            self.window = self.find()
+        except RuntimeError:
+            return False
+        return True
+
+    def tap(self, x, y):
+        self.taps.append(self.window)
+
+
+class ReaderOfTwo(HomeReader):
+    PLAYERS = {1: ("42", "Night Raider"), 2: ("187", "Somebody"), 3: ("42", "Night Raider")}
+
+    def words(self, image):
+        self.player = self.PLAYERS[int(image[0, 0, 0])]
+        return super().words(image)
+
+
+@pytest.fixture
+def two(app, tmp_path, monkeypatch):
+    """The app with two windows of the game, with another account in each."""
+    monkeypatch.setattr(config.Config.save, "__defaults__", (tmp_path / "config.json",))
+    monkeypatch.setattr(session, "DATA", tmp_path)
+    monkeypatch.setattr(ui, "DATA", tmp_path)
+    monkeypatch.setattr(ui, "SEARCH", 0)
+    monkeypatch.setattr(GameIn, "open", {1: "Clash of Clans - First", 2: "Clash of Clans - Second"})
+    games = []
+
+    def connect(find):
+        games.append(GameIn(find))
+        return games[-1], lambda: False
+    made = Window(session.Session(connect, ReaderOfTwo), config.Config(walls=False, collect=False, keep_trying=False),
+                  windows=lambda: dict(GameIn.open))
+    made.games = games
+    until(made, lambda: all(farm.account for farm in made.farms))
+    yield made
+    made.close()
+
+
+def farming(window, farm):
+    return lambda: farm.session.bot and farm.session.busy and any(
+        game.taps and game.window == farm.session.window for game in window.games)
+
+
+def test_each_window_of_the_game_has_its_own_settings_start_and_stop(two, tmp_path):
+    first, second = two.farms
+    assert not two.tabs.isHidden() and two.farm is first and [farm.tab.text() for farm in two.farms] == \
+        ["Night Raider, level 42\nNot farming", "Somebody, level 187\nNot farming"]
+    gold = two.fields["min_gold"]
+    gold.setValue(500_000)
+    gold.editingFinished.emit()
+    second.tab.click()
+    assert "level 187" in two.whose.text() and second.tab.isChecked() and not first.tab.isChecked()
+    gold.setValue(2_000_000)
+    two.start.click()
+    until(two, farming(two, second))
+    assert two.start.text() == "Stop" and second.tab.text() == "Somebody, level 187\nFarming" and not first.session.busy
+    first.tab.click()
+    assert gold.value() == 500_000 and two.start.text() == "Start farming" and two.status.text() == "Not running"
+    assert "Started" not in two.activity.toPlainText() and "Started" in second.activity.toPlainText()
+    two.start.click()
+    until(two, farming(two, first))
+    assert [farm.session.bot.cfg.min_gold for farm in two.farms] == [500_000, 2_000_000]
+    gold.setValue(750_000)
+    gold.editingFinished.emit()                             # it only counts for this one,
+    two.fields["daily"].click()                             # but the time of day for all
+    assert [farm.session.bot.cfg.min_gold for farm in two.farms] == [750_000, 2_000_000]
+    assert first.cfg.daily and second.cfg.daily and second.cfg.min_gold == 2_000_000
+    two.start.click()
+    until(two, lambda: not first.session.busy)
+    assert second.session.busy and second.session.mode == "running" and "Stopped by you" not in second.activity.toPlainText()
+    second.tab.click()
+    assert two.fields["daily"].isChecked() and gold.value() == 2_000_000 and two.start.text() == "Stop"
+    two.header.buttons()[ui.PAGES.index("History")].click()
+    until(two, lambda: two.runs.rowCount() == 2)
+    assert [[two.runs.item(row, column).text() for column in (1, 8)] for row in (0, 1)] == \
+        [["42", "Stopped by you."], ["187", "It is still farming."]]
+    two.start.click()
+    until(two, lambda: not second.session.busy)
+    lines = (tmp_path / "log.txt").read_text(encoding="utf-8").splitlines()
+    assert sum(" Started, version" in line for line in lines) == 2 and sum("  [2] Started" in line for line in lines) == 1
+    assert not any("First" in line or "Somebody" in line for line in lines)
+
+
+def test_says_on_the_tab_why_it_waits(two):
+    first = two.farms[0]
+    two.start.click()
+    until(two, farming(two, first))
+    first.session.bot.resting = "Open on another device"
+    two.refresh()
+    assert first.tab.text() == "Night Raider, level 42\nOpen on another device"
+    first.session.bot.attacks, first.session.bot.gold = 2, 3_000_000
+    two.refresh()
+    assert first.tab.text().endswith("Open on another device, 2 attacks, 3.0 million loot")
+    two.start.click()
+    until(two, lambda: first.tab.text().endswith("Not farming"))
+
+
+def test_a_window_that_is_closed_and_opened_again(two):
+    first, second = two.farms
+    second.tab.click()
+    two.start.click()
+    until(two, farming(two, second))
+    del GameIn.open[2]                                      # the bot waits for it, and takes no other one
+    until(two, lambda: "The game window was closed." in second.activity.toPlainText())
+    assert two.farms == [first, second] and second.session.window is None and second.session.busy
+    GameIn.open[3] = "Clash of Clans - Third"
+    until(two, lambda: len(two.farms) == 3)
+    assert two.farms[2].session.number == 3 and two.farms[2].name in ("Third", "Night Raider, level 42")
+    del GameIn.open[3]                                      # nothing goes on there, so its tab goes away
+    until(two, lambda: two.farms == [first, second])
+    GameIn.open[2] = "Clash of Clans - Second"
+    until(two, lambda: "I can see the game again." in second.activity.toPlainText())
+    assert second.session.window == 2
+    two.start.click()
+    until(two, lambda: not second.session.busy)
+    del GameIn.open[2]                                      # the chosen one goes away: the other one is shown
+    until(two, lambda: two.farms == [first])
+    assert two.farm is first and two.tabs.isHidden() and first.tab.isChecked() and "level 42" in two.whose.text()
+    GameIn.open.clear()                                     # the last one stays, and takes the next window
+    two.refresh()
+    assert two.farms == [first] and first.session.window is None
+    two.start.click()
+    until(two, lambda: "Clash of Clans is not open" in two.activity.toPlainText())
+    GameIn.open[2] = "Clash of Clans"
+    until(two, lambda: first.session.window == 2)
+
+
+def test_starts_in_all_windows_at_the_time_of_day(two, monkeypatch):
+    clock, real, began = [time.mktime((2026, 12, 23, 21, 59, 58, 0, 0, -1))], time.time, time.time()
+    monkeypatch.setattr(ui.time, "time", lambda: clock[0] + real() - began)
+    two.fields["daily"].click()
+    two.fields["daily_stop"].click()
+    first, second = two.farms
+    assert not first.session.busy and not second.session.busy
+    clock[0] += 5
+    until(two, lambda: farming(two, first)() and farming(two, second)())
+    assert all("It is time, so I start by myself." in farm.activity.toPlainText() for farm in two.farms)
+    clock[0] += 9 * 3600                                    # past seven in the morning
+    for farm in two.farms:
+        farm.session.bot.attacks = 1                        # as when a battle is over
+    until(two, lambda: not first.session.busy and not second.session.busy)
+    assert all("It is time to stop, as you have set." in farm.activity.toPlainText() for farm in two.farms)
+    assert first.session.until == second.session.until > time.time() and two.due > time.time()
+
+
+def test_shows_the_game_live(two):
+    def shown():
+        two.refresh()
+        return two.view.image and two.view.image.pixelColor(5, 5).red()
+
+    assert two.session.live is None and shown() is None
+    two.show()
+    until(two, lambda: shown() == 1)                        # nobody has pressed Start or Check
+    two.farms[1].tab.click()
+    until(two, lambda: shown() == 2)
+    assert two.farms[0].session.live is None or not two.farms[0].session._watched
+    del GameIn.open[2], GameIn.open[1]
+    until(two, lambda: shown() is None)
+    GameIn.open[2] = "Clash of Clans"
+    until(two, lambda: shown() == 2)
+    two.header.buttons()[ui.PAGES.index("History")].click()
+    until(two, lambda: not any(farm.session._watcher and farm.session._watcher.is_alive() for farm in two.farms))
+    assert all(farm.session.live is None for farm in two.farms)
+
+
+def test_whose_window_is_whose():
+    def farm(window=None, title="", busy=False):
+        return SimpleNamespace(window=window, title=title, busy=busy)
+
+    one = farm()
+    assert session.hand_out([one], {7: "Clash of Clans"}) == [] and (one.window, one.title) == (7, "Clash of Clans")
+    assert session.hand_out([one], {7: "Clash of Clans - A", 9: "Clash of Clans - B"}) == [9]
+    assert (one.window, one.title) == (7, "Clash of Clans - A")
+    a, b = farm(7, "Clash of Clans - A", busy=True), farm(9, "Clash of Clans - B")
+    assert session.hand_out([a, b], {4: "Clash of Clans - B", 5: "Clash of Clans - A"}) == []    # both opened again
+    assert (a.window, b.window) == (5, 4)
+    assert session.hand_out([a], {8: "Clash of Clans - C"}) == [8] and a.window is None         # somebody else
+    assert session.hand_out([a], {8: "Clash of Clans"}) == [] and a.window == 8                 # it cannot tell
+    idle = farm(3, "Clash of Clans - A")
+    assert session.hand_out([idle], {8: "Clash of Clans - C"}) == [] and idle.window == 8
+    assert session.hand_out([idle], {}) == [] and idle.window is None

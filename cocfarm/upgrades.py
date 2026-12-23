@@ -1,0 +1,331 @@
+"""Starts upgrades between two attacks: heroes, the laboratory, buildings, pets, and the equipment of the heroes. The player says
+what comes first when there is loot for several of them, and walls have their place in that order too, see walls.py.
+
+Gems and hammers are never spent. A card is only tapped if a coin, a drop or an ore stands behind its price, and Confirm is
+only pressed in the window of that same upgrade, for the same kind of loot.
+"""
+import re
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+from . import buildlist, screen
+from .buildlist import ARMY, EQUIPMENT, KINDS, PETS, SCROLLS, SIDE, STEP, VILLAGE, Unsure
+
+PAGES = {"heroes": VILLAGE, "lab": ARMY, "buildings": VILLAGE, "pets": PETS, "equipment": EQUIPMENT}
+NAMES = {"heroes": "Heroes", "lab": "Laboratory", "buildings": "Buildings", "pets": "Pets", "equipment": "Equipment"}
+WORKERS = {"heroes": "builders", "lab": "laboratory", "buildings": "builders", "pets": "pet house"}
+HEROES = "barbarian king", "archer queen", "minion prince", "grand warden", "royal champion", "dragon duke"
+AGAIN = 20                  # battles until it looks through a page again, although nothing that it knows of has changed
+FULL = 5                    # battles that bring no more of a kind of loot: its storage is full
+TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
+
+
+@dataclass
+class Look:
+    """What there was on a page when nothing there could be started."""
+    visit: int
+    free: int                       # how many there were to do the work
+    prices: dict[str, int]          # the lowest one in each kind of loot
+    budget: dict[str, int]          # and what there was to spend
+
+
+def letters(name: str) -> str:
+    """The name on a card or a window without its spaces, and without how many there are: "Air Bomb x 4". In the game's font a
+    letter can look like a digit or like another letter."""
+    return re.sub(r" ?x ?\d+$|[^a-z0-9]", "", name).translate(str.maketrans("5081l", "sobii"))
+
+
+def same_name(one: str, other: str, alike: float = 0.75) -> bool:
+    return SequenceMatcher(None, letters(one), letters(other), autojunk=False).ratio() > alike
+
+
+def is_town_hall(name: str) -> bool:
+    """The Town Hall, also if two of its letters are misread, or something that belongs to it, such as its weapon."""
+    return same_name(name, "town hall", 0.7) or letters("town hall") in letters(name)
+
+
+def nice(name: str) -> str:
+    """With capital letters: "Builder's Hut", "L.A.S.S.I"."""
+    return re.sub(r"(?<![a-z'’])[a-z]", lambda first: first[0].upper(), name)
+
+
+def in_words(costs: dict[str, int]) -> str:
+    return " and ".join(f"{amount:,} {kind}" for kind, amount in costs.items())
+
+
+class Upgrades:
+    def __init__(self, bot):
+        self.bot, self.list, self.started = bot, bot.list, 0
+        self.forget()
+
+    def forget(self) -> None:
+        """This is another village than before, or the first one."""
+        self.looks: dict[str, Look] = {}
+        self.missing = set()                # pages that this village does not have yet
+        self.avoid: dict[str, int] = {}     # upgrades that went wrong, and the visit from which on it tries them again
+        self.trying = ""                    # the one that it is about to start
+        self.visits = self.failures = self.pause = 0
+        self.told = {}
+        self.have = dict.fromkeys(KINDS, 0)
+        self.still = dict.fromkeys(KINDS, 0)        # battles in a row that brought no more of it
+        self.saved = dict.fromkeys(KINDS, 0)        # for upgrades that come first and cannot be paid yet
+
+    @property
+    def cfg(self):
+        return self.bot.cfg
+
+    def visit(self, stored, last_look: bool) -> bool | None:
+        """Called on the village screen with (gold, elixir) in the storages. Starts what can be paid, in the player's order.
+        True if it did anything, None if it has to look at the village again: see walls.py."""
+        steps = [step for step in [*self.cfg.order.split(), "equipment"] if getattr(self.cfg, step)]
+        ready = stored is not None and not self.bot.stranger and not self.pause
+        self.pause, self.visits = max(0, self.pause - 1), self.visits + 1
+        if stored:
+            before, dark = self.have, screen.read_dark(self.bot.reader, self.bot.frame)
+            self.have = dict(zip(KINDS, (*stored, dark or 0)))
+            self.still = {kind: (self.still[kind] + 1) * (self.have[kind] <= before[kind]) for kind in KINDS}
+        self.saved, done = dict.fromkeys(KINDS, 0), False
+        try:
+            for step in steps:
+                if step == "walls":
+                    self._close()
+                    walls = self.bot.walls.visit(self.bot.stored if done else stored, last_look, self._left_by_walls())
+                    if walls is None:
+                        return None
+                    done = done or walls
+                elif ready and step not in self.missing:
+                    done = self._visit(step) or done
+        except Unsure as problem:                           # the rest has time until after the next battle
+            self._leave(step, problem)
+            return True
+        self._close()
+        return done
+
+    def _leave(self, step, problem) -> None:
+        """Something is not as it should be. Go back to the village."""
+        seen = screen.classify(self.list.read())
+        if seen.state in (screen.LOST, screen.BLOCKED) and seen.reason != screen.MONEY:
+            return                                          # a message came up, for example that it is open on another device
+        self.failures += 1
+        if self.trying:
+            self.avoid[self.trying] = self.visits + AGAIN
+        self.bot.keep_picture("upgrades_problem.png", self.bot.frame)
+        if self.failures == TRIES:
+            self.failures, self.pause = 0, PAUSE
+        self.bot.log(f"{NAMES[step]}: I stopped here, because {problem}"
+                     + f" I will look at upgrades again after {PAUSE} more battles." * bool(self.pause))
+        if not self._close() and seen.state == screen.UNKNOWN:
+            self.bot.press("back")                          # a new building waits for its place, for example
+
+    def _visit(self, step) -> bool:
+        """Start what can be paid of this kind, one after the other. True if it looked through its page."""
+        free, last = self._free(step), self.looks.get(step)
+        if step != "pets" and free is None:
+            self.bot.trace(f"{NAMES[step]}: I cannot read how many are free to do the work.")
+            return False
+        finished = last and free is not None and free > last.free
+        if last and free is not None:
+            last.free = free
+        if free is not None and free < 1:
+            self._busy(step)
+            return False
+        if last and not finished and not self._worth_a_look(last):
+            self._save_for(step)
+            return False
+        self.bot.log(f"Looking for upgrades: {NAMES[step].lower()}.")
+        while self._start(step):
+            pass
+        self._save_for(step)
+        return True
+
+    def _start(self, step) -> bool:
+        """Start one upgrade. False if none can be paid, or if nobody is free to do it."""
+        self.trying = ""
+        card = self._find(step)
+        if card is None:
+            return False
+        self.bot.trace(f"{NAMES[step]}: tapping {card}")
+        self.trying = card.name
+        free, budget = self._free(step), self._budget()
+        self.bot.tap(card.at)
+        offer = self.list.until(lambda _: buildlist.offer(self.bot.reader, self.bot.frame), None, looks=5)
+        if not offer:
+            raise Unsure(f"the window to upgrade {nice(card.name)} looks different.")
+        self.bot.trace(f"{NAMES[step]}: the window says {offer}")
+        if is_town_hall(offer.name) or not same_name(card.name, offer.name) or set(card.costs) != set(offer.costs):
+            raise Unsure(f"I tapped {nice(card.name)}, and the window is about something else.")
+        if any(price > budget.get(kind, price) for kind, price in offer.costs.items()):
+            self.avoid[card.name] = self.visits + AGAIN     # its price was read wrong on the card
+            self._close()
+            return True
+        self.bot.tap(offer.at)
+        if not self.list.until(lambda _: self._paid(step, offer, free), None, looks=6):
+            words = self.list.read()
+            raise Unsure(f"the game says that there is not enough for {nice(offer.name)}." if screen.offers_gems(words)
+                         else f"Confirm did nothing for {nice(offer.name)}.")
+        self.trying = ""
+        self.started, self.failures = self.started + 1, 0
+        self.bot.log(f"{"Upgraded the equipment" if step == "equipment" else "Started the upgrade of"} "
+                     f"{nice(offer.name)} for {in_words(offer.costs)}.")
+        self.told.pop(step, None)
+        if screen.window_open(self.bot.frame):
+            self._close()
+        return True
+
+    def _find(self, step) -> buildlist.Card | None:
+        """The first card on this page that can be paid, from its top. The game puts what it suggests first, and then what
+        costs the most."""
+        at_top = self.list.show(PAGES[step])
+        if at_top is None:
+            self.missing.add(step)
+            return self._tell(step, "the Build menu has no page for this yet.")
+        free = self._free(step)
+        if free is not None and free < 1:
+            self.looks[step] = Look(self.visits, 0, {}, {})
+            self._busy(step)
+            return None
+        for _ in range(0 if at_top else SCROLLS):
+            if not self.list.scroll(-STEP):
+                break
+        self._count()
+        budget, least, there = self._budget(), {}, 0
+        for number in range(SCROLLS):
+            if not screen.list_open(self.bot.frame):
+                raise Unsure("the Build menu closed while I looked through it.")
+            words = self.list.read(SIDE)
+            if step == "heroes" and not number:
+                busy = sum(self._is_hero(name) for name in buildlist.running(words))
+                if busy >= self.cfg.heroes_at_once > 0:
+                    self.looks[step] = Look(self.visits, free or 0, {}, {})
+                    return self._tell(step, f"{busy} of them {"is" if busy == 1 else "are"} being upgraded. Your settings "
+                                            f"allow no more at the same time.")
+            cards = [card for card in buildlist.cards(self.bot.reader, self.bot.frame, words, step == "equipment")
+                     if self._wanted(step, card)]
+            self.bot.trace(f"{NAMES[step]}: " + ("; ".join(f"{c.name} {in_words(c.costs)}{"" if c.enough else " (too much)"}"
+                                                           for c in cards) or "nothing for this here"))
+            for card in cards:
+                there += 1
+                if card.enough and all(price <= budget.get(kind, price) for kind, price in card.costs.items()):
+                    if self.list.settle():
+                        return card
+                    break                                   # the list has moved since it was read
+                for kind, price in card.costs.items():
+                    least[kind] = min(price, least.get(kind, price))
+            else:
+                if not self.list.scroll(STEP) and not self.list.scroll(STEP):       # one drag can get lost
+                    break
+        self.looks[step] = Look(self.visits, free or 0, least if step != "equipment" else {}, budget)
+        if not there:
+            return self._tell(step, "there is nothing to upgrade now.")
+        if step == "equipment":
+            return self._tell(step, "not enough ores for the next one yet.")
+        kind = self._next(self.looks[step])
+        return self._tell(step, f"the next one costs {least[kind]:,} {kind}. " + (
+            "There is not enough yet." if self.have[kind] < least[kind] else
+            "There is enough, but it is kept for what comes first, or because of your settings."))
+
+    def _wanted(self, step, card) -> bool:
+        if any(self.visits < until and same_name(card.name, name) for name, until in self.avoid.items()):
+            return False
+        if step == "equipment":
+            return card.worn
+        if step == "heroes":
+            return self._is_hero(card.name)
+        # A new Town Hall changes who you fight against, and nobody can undo it: that stays with the player. Walls are for
+        # walls.py.
+        return step != "buildings" or not (self._is_hero(card.name) or is_town_hall(card.name)
+                                           or letters(card.name) in (letters("wall"), letters("walls")))
+
+    @staticmethod
+    def _is_hero(name: str) -> bool:
+        return any(same_name(name, hero) for hero in HEROES)
+
+    # --- who does the work, and what there is to spend --------------------------------------------------------------
+    def _free(self, step) -> int | None:
+        """How many are free to do this work now, without the builders that stay free. None if it cannot tell: the pet house
+        has its counter in the menu only."""
+        if step == "equipment":
+            return 1                                        # it takes nobody, and no time
+        free = buildlist.crew(self.bot.reader, self.bot.frame).get(WORKERS[step])
+        return free - self.cfg.builders_free if free is not None and WORKERS[step] == "builders" else free
+
+    def _worth_a_look(self, last) -> bool:
+        """There is loot for something now that could not be paid at the last look, or that was a while ago."""
+        budget = self._budget()
+        return (self.visits - last.visit >= AGAIN
+                or any(last.budget[kind] < price <= budget[kind] for kind, price in last.prices.items()))
+
+    def _count(self) -> None:
+        """What is in the storages now. A number can be read with a digit too many: the lower one counts."""
+        gold_and_elixir = screen.read_storages(self.bot.reader, self.bot.frame)
+        dark = screen.read_dark(self.bot.reader, self.bot.frame)
+        for kind, amount in zip(KINDS, (*(gold_and_elixir or (None, None)), dark if gold_and_elixir else None)):
+            if amount is not None:
+                self.have[kind] = min(self.have[kind], amount)
+
+    def _budget(self) -> dict[str, int]:
+        """What may be spent now of each kind of loot."""
+        keep = self.cfg.upgrades_keep, self.cfg.upgrades_keep, self.cfg.dark_keep
+        return {kind: self.have[kind] - left - self.saved[kind] for kind, left in zip(KINDS, keep)}
+
+    def _next(self, look) -> str | None:
+        """The kind of loot in which the next upgrade is the closest."""
+        return max(look.prices, key=lambda kind: look.budget[kind] / look.prices[kind], default=None)
+
+    def _save_for(self, step) -> None:
+        """Somebody is free, but there is too little loot. What comes later in the player's order must not take it away, but
+        for a storage that is full: there will never be enough in it."""
+        look = self.looks.get(step)
+        kind = self._next(look) if look and look.free else None
+        if kind and self.still[kind] < FULL:
+            self.saved[kind] += look.prices[kind]
+
+    def _left_by_walls(self) -> dict[str, int]:
+        return {kind: self.saved[kind] + self.cfg.upgrades_keep for kind in KINDS[:2] if self.saved[kind]}
+
+    def _paid(self, step, offer, free) -> bool:
+        """It has started: the window says so, or it is gone, and there is less loot, or somebody less to do the work."""
+        if screen.window_open(self.bot.frame):
+            begun = buildlist.begun(self.bot.reader, self.bot.frame)
+            if not begun or not same_name(begun[0], offer.name) or (begun[1] or offer.level) < offer.level:
+                return False
+            for kind, price in offer.costs.items():
+                self.have[kind] = max(0, self.have.get(kind, 0) - price)
+            self.bot.stored = self.have["gold"], self.have["elixir"]
+            return True
+        if step == "equipment":
+            return screen.list_open(self.bot.frame)
+        stored = screen.read_storages(self.bot.reader, self.bot.frame)
+        now = dict(zip(KINDS, (*(stored or (None, None)), screen.read_dark(self.bot.reader, self.bot.frame))))
+        less = all(now[kind] is not None and price / 2 < self.have[kind] - now[kind] < price * 3 / 2
+                   for kind, price in offer.costs.items())
+        working = self._free(step)
+        self.bot.trace(f"{NAMES[step]}: before {self.have}, {free} free, now {now}, {working} free")
+        if not less and (working is None or free is None or working >= free):
+            return False
+        for kind, price in offer.costs.items():
+            self.have[kind] = now[kind] if less else max(0, self.have[kind] - price)
+        self.bot.stored = self.have["gold"], self.have["elixir"]
+        return True
+
+    # --- what it says -------------------------------------------------------------------------------------------
+    def _tell(self, step, reason: str) -> None:
+        """Tell the player why there is no upgrade of this kind now, once until the reason changes."""
+        if self.told.get(step) != reason:
+            self.told[step] = reason
+            self.bot.log(f"{NAMES.get(step, step)}: {reason}")
+
+    def _busy(self, step) -> None:
+        if WORKERS[step] == "builders":
+            keep = self.cfg.builders_free
+            self._tell("Builders", f"none is free for upgrades now. Your settings always keep {keep} free." if keep
+                       else "all of them are busy.")
+        else:
+            self._tell(step, "the pet house is busy." if step == "pets" else "it is busy.")
+
+    def _close(self) -> bool:
+        """Close the menu or a window. False if none was open."""
+        there = screen.window_open(self.bot.frame) or screen.list_open(self.bot.frame)
+        if there:
+            self.list.close()
+        return there

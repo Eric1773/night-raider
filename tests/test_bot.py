@@ -1,12 +1,9 @@
-import hashlib
-import os
-import pickle
 import random
 import re
-from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
+import numpy as np
 import pytest
 
 from cocfarm import screen
@@ -15,49 +12,10 @@ from cocfarm.battle import Battle
 from cocfarm.bot import Bot
 from cocfarm.config import Config
 from cocfarm.screen import (
-    BLOCKED, MENU, RESULTS, SCOUT, Reader, Word, bar_counts, classify, loot, reward, wall_rows)
+    BLOCKED, MENU, RESULTS, SCOUT, Word, bar_counts, classify, loot, reward, wall_rows)
 from cocfarm.stop import Problem
 from tests.fake_game import BONUS, IN_MINE, FakeGame, H, QuickReader
-
-POOR, RICH = (100_000, 90_000), (900_000, 650_000)
-
-
-class CachedReader(Reader):
-    """The real OCR, but a picture it has already read is not read again: only the test's speed changes. With
-    OCR_CACHE set to a folder, it also remembers them between runs."""
-
-    def __init__(self):
-        super().__init__()
-        self.seen, self.folder = {}, os.environ.get("OCR_CACHE")
-
-    def words(self, image):
-        key = hashlib.sha1(image.tobytes()).hexdigest()
-        file = self.folder and Path(self.folder, key)
-        if key not in self.seen:
-            self.seen[key] = pickle.loads(file.read_bytes()) if file and file.exists() else super().words(image)
-            if file:                                    # tests can run side by side: never leave half a file
-                half = file.with_suffix(f".{os.getpid()}")
-                half.write_bytes(pickle.dumps(self.seen[key]))
-                half.replace(file)
-        return self.seen[key]
-
-
-@pytest.fixture(scope="session")
-def reader():
-    return CachedReader()
-
-
-def play(game, reader=None, keep_picture=lambda name, image: None, keep_record=lambda row: None, accounts=None, **settings):
-    random.seed(1)
-    log = []
-    bot = Bot(game, reader or QuickReader(game), Config(**settings), log.append, clock=game.clock, sleep=game.sleep,
-              keep_picture=keep_picture, keep_record=keep_record, accounts=accounts)
-    reason = bot.run()
-    print("\n".join(log))
-    assert not game.ranked, "pressed the ranked button"
-    assert not game.cancelled, "cancelled its own search"
-    assert not game.spent_gems, "spent gems"
-    return bot, reason
+from tests.playing import POOR, RICH, play
 
 
 def test_full_cycle_skips_poor_and_attacks_rich(reader):
@@ -86,7 +44,7 @@ def test_starts_from_a_random_side(monkeypatch):
 
 
 def test_stops_when_troops_never_land():
-    bot, reason = play(FakeGame([RICH], blocked="all"))
+    bot, reason = play(FakeGame([RICH], blocked="all"), keep_trying=False)
     assert "do not land" in reason and bot.problem and bot.attacks == 0
 
 
@@ -319,6 +277,8 @@ def test_what_accounts_share_and_what_they_do_not(tmp_path):
     assert again is ours is accounts.open and [a.number for a in accounts.all] == [1, 2] and ours.level == 43
     assert accounts.settings(ours, Config()) == Config(min_gold=5) and accounts.settings(other, Config()) is None
     assert hook not in (tmp_path / "a.json").read_text() and Accounts(tmp_path / "a.json").all == accounts.all
+    del ours.settings["max_minutes"]                        # as if this version was the first one that has it
+    assert accounts.settings(ours, Config(max_minutes=7, discord=hook)) == Config(min_gold=5, discord=hook)
     ours.settings["from_a_later_version"] = 1
     assert accounts.settings(ours, Config()) is None
     (tmp_path / "a.json").write_text("{", encoding="utf-8")
@@ -357,10 +317,11 @@ def test_two_pictures_have_to_agree_on_the_account(monkeypatch):
 def test_a_wall_is_paid_although_a_number_was_misread_before(monkeypatch):
     bot = Bot(FakeGame([RICH]), None, Config(), lambda _: None)
     bot.frame = bot.game.grab()
-    monkeypatch.setattr(screen, "read_storages", lambda reader, image: (61_711, 119_578))
+    monkeypatch.setattr(screen, "read_one", lambda reader, image, kind: {"gold": 61_711}.get(kind))      # nobody can read the other one
     for last, had, paid in ((161_711, 161_711, True), (1_161_711, 161_711, True), (161_711, 61_711, True), (61_711, 61_711, False)):
         bot.walls.stored = last, 119_578
-        assert bot.walls._paid("gold", 100_000, had) is paid
+        assert bot.walls._paid("gold", 100_000, had) is paid and not bot.walls._paid("elixir", 100_000, 219_578)
+        assert bot.walls.stored == ((61_711 if paid else last), 119_578)
 
 
 def test_a_message_while_it_looks_for_walls_is_not_their_fault():
@@ -393,6 +354,8 @@ def test_reads_what_the_game_says_about_several_walls():
     assert screen.selected_walls([Word("Wall (Level 9)", .502, .716), *costs], 3_200_000) is None
     row = [Word("II", .746, .557), Word("Wall x Il", .808, .605), Word("10", .746, .637), Word("100 000", .952, .63)]
     assert wall_rows(row) == [(100_000, (.808, .605), 11)]
+    small = [Word("Wall x 3D7", .81, .4), Word("4 0D0 0O0", .94, .42), Word("7d 14H", .95, .39), Word("Wall x lB", .81, .5), Word("B00 000", .95, .52)]
+    assert wall_rows(small) == [(4_000_000, (.81, .4), 307), (800_000, (.81, .5), 18)]
     question = [Word("UpgRade Walls", .502, .34), Word("Do you really want to upgrade the selected", .501, .442),
                 Word("Walls For 300000 Elixir?", .501, .476), Word("Cancel", .409, .617), Word("Okay", .593, .619),
                 Word("Battle", .056, .959)]
@@ -427,6 +390,47 @@ def test_reads_the_storages_in_a_small_window(reader):
             for high in (1080, 720, 541, 480):
                 small = cv2.resize(picture, (round(high * 1.777), high), interpolation=cv2.INTER_AREA)
                 assert screen.read_storages(reader, small) == stored, (stored, listed, high)
+
+
+def test_reads_an_empty_storage_in_front_of_the_village(reader):
+    """Nothing is behind the only digit but what the player has built."""
+    shapes = np.random.default_rng(3)
+    for high in (1080, 720, 541, 483):
+        game = FakeGame([RICH], storages=(0, 462_000))
+        picture = game.grab()
+        x0, x1, y0, y1 = 1050, 1206, 19, 46
+        for _ in range(14):
+            x, y = shapes.integers(x0, x1 - 20), shapes.integers(y0, y1)
+            colour = tuple(map(int, shapes.integers(40, 190, 3)))
+            cv2.rectangle(picture, (int(x), y0), (int(x) + 16, int(y)), colour, -1)
+        small = cv2.resize(picture, (round(high * 1.777), high), interpolation=cv2.INTER_AREA)
+        assert screen.read_storages(reader, small) == (0, 462_000), high
+    # What the reader says to a picture of the real game: nothing to the whole line, and it is not sure of the 0.
+    unsure = SimpleNamespace(line=lambda image, sure: "0" if image.shape[1] < 30 and sure < 0.54 else "")
+    assert screen.read_one(unsure, np.zeros((483, 859, 3), np.uint8), "gold") == 0
+
+
+def test_the_tip_of_the_star_is_not_a_digit(monkeypatch):
+    """On a small window, "62" and the edge of the star beside it were read as 623, and that as another account."""
+    star = np.full((19, 30, 3), (225, 190, 30), np.uint8)               # blue, with a light sign on its right
+    star[:, 25:] = (152, 187, 196)
+    for left, right in ((7, 14), (16, 19)):
+        star[5:14, left:right] = 245
+
+    class Reader:
+        """It is sure of the number only without the edge."""
+        def line(self, image, sure=0.8):
+            text, how = ("62", 0.99) if image.shape[1] < 20 else ("623", 0.9)
+            return text if how > sure else ""
+
+        def words(self, image): return []
+
+    picture = np.zeros((483, 859, 3), np.uint8)
+    x0, y0 = int(screen.BADGE[0] * 859), int(screen.BADGE[1] * 483)
+    picture[y0:y0 + 19, x0:x0 + 30] = star
+    assert screen.player(Reader(), picture) == (62, "")
+    monkeypatch.setattr(Reader, "line", lambda self, image, sure=0.8: "623")
+    assert screen.player(Reader(), picture)[0] == 62                    # nobody can have more than 500
 
 
 def test_never_pays_the_goblin_builder_for_a_wall(reader):
@@ -511,7 +515,7 @@ def test_closes_harmless_popup_but_never_one_about_gems(reader):
     _, reason = play(FakeGame([RICH], popup="New season started"), reader, max_attacks=1)
     assert reason == "Reached the attack limit."
     game = FakeGame([RICH], popup="Use 50 gems to finish?")
-    bot, reason = play(game, reader, max_attacks=2)
+    bot, reason = play(game, reader, max_attacks=2, keep_trying=False)
     assert "gems" in reason and game.state == "popup" and bot.problem
 
 
@@ -531,7 +535,7 @@ def test_goes_on_after_a_lost_connection(reader):
     game = FakeGame([RICH], offline=2)
     _, reason = play(game, reader, max_attacks=2)
     assert reason == "Reached the attack limit." and len(game.attacked) == 2 and game.now > 75
-    bot, reason = play(FakeGame([RICH], offline=9), reader, max_attacks=2)
+    bot, reason = play(FakeGame([RICH], offline=9), reader, max_attacks=2, keep_trying=False)
     assert "losing its connection" in reason and bot.problem
     _, reason = play(FakeGame([RICH], offline=1, behind="results"), reader, max_attacks=2)
     assert reason == "Reached the attack limit."
@@ -545,6 +549,10 @@ def test_gives_way_to_another_device(reader):
     game = FakeGame([RICH], offline=1, why=why)
     _, reason = play(game, reader, max_attacks=2, resume_minutes=10)
     assert reason == "Reached the attack limit." and len(game.attacked) == 2 and game.now > game.lost_at + 600
+    # the time has come at which it should stop: it leaves the game to the other device
+    game = FakeGame([RICH], offline=1, why=why)
+    bot, reason = play(game, reader, resume_minutes=10, time_is_up=lambda: game.state == "offline")
+    assert reason == "It is time to stop, as you have set." and game.state == "offline" and not bot.problem
 
 
 def test_waits_until_a_break_is_over():
@@ -561,8 +569,26 @@ def test_tries_again_after_a_problem():
     assert reason == "Reached the attack limit." and not bot.problem and pictures == ["last_problem.png"]
     bot, reason = play(FakeGame([RICH], dark=200), max_attacks=2, keep_trying=False)
     assert "do not recognise" in reason and bot.problem and bot.attacks == 1
-    bot, reason = play(FakeGame([RICH], dark=9000), max_attacks=2)
+
+
+def test_goes_on_trying_through_the_night():
+    calls = []
+    bot, reason = play(FakeGame([RICH], dark=9_000), max_attacks=2, max_minutes=0, call=calls.append)
+    assert reason == "Reached the attack limit." and not bot.problem and not bot.troubles
+    assert calls == ["I do not recognise this screen, so I stopped. I try again in 15 minutes."]
+    bot, reason = play(FakeGame([RICH], dark=9_000), max_attacks=2, max_minutes=90)
+    assert reason == "Reached the time limit." and not bot.problem and bot.attacks == 1
+    bot, reason = play(FakeGame([RICH], dark=90_000), max_attacks=2, max_minutes=0)
     assert "do not recognise" in reason and bot.problem and bot.attacks == 1
+
+
+def test_tells_the_app_why_it_waits():
+    bot, said = Bot(FakeGame([RICH]), None, Config(resume_minutes=1), lambda _: None), []
+    bot.wait, bot.look = lambda seconds: said.append((bot.resting, seconds)), lambda: screen.Seen(screen.HOME)
+    bot._try_again(Problem("Something went wrong."))
+    bot._give_way(screen.Seen(BLOCKED, reason=screen.OTHER_DEVICE))
+    bot._give_way(screen.Seen(BLOCKED, reason=screen.LOGIN))
+    assert said == [("Tries again soon", 180), ("Open on another device", 60), ("", 5), ("Waits for you to log in", 60), ("", 5)]
 
 
 def test_a_search_the_player_opens_while_it_waits_is_not_its_own():
@@ -632,10 +658,44 @@ def test_waits_while_the_window_is_minimized(when, counted):
     assert game.now > 400 and len(game.attacked) == 4 - counted     # one that was not finished does not count
 
 
+@pytest.mark.parametrize("title", ["Buildings & Heroes", "Buildings € Heroes"])      # as it is read in a small window
+def test_closes_the_build_menu_that_was_open_when_it_was_interrupted(title):
+    game = FakeGame([RICH], walls=[(100_000, 14)], storages=(300_000, 0), away=(lambda game: game.listed, 70))
+    game.menu_title = title
+    bot, reason = play(game, max_attacks=1, walls_keep=0)
+    assert reason == "Reached the attack limit." and not bot.troubles and not game.listed and bot.walls_built > 0
+
+
 def test_the_time_limit_and_stop_also_count_while_the_window_is_minimized():
     game = FakeGame([RICH], away=(FIGHTING, 10_000))
     bot, reason = play(game, max_minutes=10)
     assert reason == "Reached the time limit." and game.now < 700
+
+
+@pytest.mark.parametrize("when, counted", [
+    (DROPPING, 1), (lambda game: game.state == "results", 2), (lambda game: game.state == "home" and game.attacked, 2)])
+def test_waits_while_clicks_go_to_another_window_of_the_game(when, counted, capsys):
+    game = FakeGame([RICH], elsewhere=(when, 400), slow=1)
+    bot, reason = play(game, max_attacks=2)
+    assert reason == "Reached the attack limit." and not bot.problem and bot.attacks == 2
+    assert game.now > 400 and len(game.attacked) == 4 - counted
+    said = capsys.readouterr().out
+    assert said.count("You use another window of the game. I go on here when you use another program, or after a minute") == 1
+    assert said.count("It is the turn of this window again.") == 1 and "see the game" not in said
+
+
+def test_takes_the_boat_when_the_game_was_left_in_the_builder_base(capsys):
+    game = FakeGame([RICH], boat=(0.787, 0.36))
+    bot, reason = play(game, max_attacks=1)
+    assert reason == "Reached the attack limit." and bot.attacks == 1 and not bot.problem
+    assert capsys.readouterr().out.count("This is the Builder Base. I take the boat to your village.") == 1
+
+
+def test_asks_for_help_when_it_does_not_find_the_boat():
+    game = FakeGame([RICH], boat=(0.2, 0.2))
+    bot, reason = play(game, keep_trying=False)
+    assert bot.problem and "Take the boat to your village" in reason and not game.attacked
+    assert sum(state == "builder base" for state, _, _ in game.taps) == 3
 
 
 def test_only_watches_a_battle_the_player_started():
@@ -681,6 +741,11 @@ def test_numbers_split_in_pieces():
     assert loot(tripled) == (2010156, 2110881)
     assert loot([Word("Available Loot:", .08, .1), Word("9549935", .07, .13), Word("833845", .07, .17)]) is None
     assert bar_counts([Word("x5", .6, .9), Word("X106", .2, .9), Word("x0", .3, .9)]) == {.2: 106, .6: 5}
+
+
+def test_real_money_is_not_mistaken_for_an_ampersand():
+    assert all(screen.about_money([Word(text, .5, .5)]) for text in ("CA$ 6.99", "US$", "4,99 €", "€4.99", "£ 3", "6.99 USD", "Buy"))
+    assert not any(screen.about_money([Word(text, .88, .03)]) for text in ("Buildings € Heroes", "Buildings£Heraes", "Buildings & Heroes"))
 
 
 def test_wall_prices_split_in_pieces():

@@ -6,10 +6,12 @@ from dataclasses import dataclass, field, fields
 
 PIECE = 1_000_000           # bytes of the log that are read at once, so that a long one does not hold up the window
 AMOUNTS = r"([\d,]+) gold, ([\d,]+) elixir"
+FARM = re.compile(r"\[(\d+)\] ")              # with several windows of the game: the lines of all but the first one begin so
 STARTED = re.compile(r"Started, version ")
 OFFER = re.compile(rf"(Attacking|Skipping): {AMOUNTS}")
 OVER = re.compile(rf"Battle \d+ over: {AMOUNTS}")
 WALLS = re.compile(r"Upgraded (a|\d+) walls? for ([\d,]+) ")
+UPGRADE = re.compile(r"(?:Started the upgrade of|Upgraded the equipment) (.+?) for (\d[\w, ]+)\.$")
 MINES = re.compile(rf"Emptied your mines and collectors: {AMOUNTS}")
 ACCOUNT = re.compile(r"Account (\d+), level (\d+)")
 END = re.compile(r"(.+?) Attacks: \d+\.(?: Loot taken: |$)")
@@ -19,9 +21,11 @@ END = re.compile(r"(.+?) Attacks: \d+\.(?: Loot taken: |$)")
 class Run:
     start: float
     end: float                                      # so far, while it goes on
+    farm: int = 1                                   # the number of its window: several can farm at the same time
     reason: str = ""                                # why it stopped
     battles: list = field(default_factory=list)     # (time, gold, elixir)
     walls: list = field(default_factory=list)       # (time, how many, what they cost)
+    upgrades: list = field(default_factory=list)    # (time, what, what it cost): all but walls
     mines: list = field(default_factory=list)       # (time, gold, elixir)
     seen: list = field(default_factory=list)        # (time, gold, elixir, whether it attacked) of every base
     fights: list = field(default_factory=list)      # (time, loot the base had, loot it brought)
@@ -46,14 +50,17 @@ def real(won: int, offered: int) -> int:
 
 
 class History:
-    def __init__(self, path):
-        self.path = path
+    """`same`: the numbers that accounts had by mistake, see accounts.py."""
+
+    def __init__(self, path, same=None):
+        self.path, self.same = path, same or {}
         self._begin()
 
     def _begin(self) -> None:
         self.runs: list[Run] = []
         self.read_to, self.rest = 0, b""            # how far the file is read, and the start of its last line
-        self.offer = 0, 0
+        self.now: dict[int, Run] = {}               # the run that goes on in each window
+        self.offer = {}                             # the loot of the base that is attacked there
         self.hour = "", 0.0                         # of the last line: working out the time of each one takes long
 
     def read(self) -> bool:
@@ -84,32 +91,39 @@ class History:
             now, says = self._time(line), line[21:]
         except ValueError:
             return
-        going_on = bool(self.runs) and not self.runs[-1].reason
-        if STARTED.match(says) or not going_on and says.startswith("Attacking: "):
-            self.runs.append(Run(now, now))
-            going_on = True
-        if not going_on:
+        farm = 1
+        if found := FARM.match(says):
+            farm, says = int(found[1]), says[found.end():]
+        if STARTED.match(says) or farm not in self.now and says.startswith("Attacking: "):
+            self.now[farm] = Run(now, now, farm)
+            self.runs.append(self.now[farm])
+        if farm not in self.now:
             return
-        run = self.runs[-1]
+        run = self.now[farm]
         run.end = now
         if found := OFFER.match(says):
             loot, attacks = (number(found[2]), number(found[3])), found[1] == "Attacking"
             run.seen.append((now, *loot, attacks))
-            self.offer = loot if attacks else self.offer
+            if attacks:
+                self.offer[farm] = loot
         elif found := OVER.match(says):
-            won = [real(number(won), offered) for won, offered in zip(found.groups(), self.offer)]
+            offer = self.offer.pop(farm, (0, 0))
+            won = [real(number(won), offered) for won, offered in zip(found.groups(), offer)]
             run.battles.append((now, *won))
-            if any(self.offer):
-                run.fights.append((now, sum(self.offer), sum(won)))
-            self.offer = 0, 0
+            if any(offer):
+                run.fights.append((now, sum(offer), sum(won)))
         elif found := WALLS.match(says):
             run.walls.append((now, 1 if found[1] == "a" else int(found[1]), number(found[2])))
+        elif found := UPGRADE.match(says):
+            run.upgrades.append((now, *found.groups()))
         elif found := MINES.match(says):
             run.mines.append((now, number(found[1]), number(found[2])))
         elif found := ACCOUNT.match(says):
-            run.accounts.append((now, int(found[1]), int(found[2])))
+            whose = int(found[1])
+            run.accounts.append((now, self.same.get(whose, whose), int(found[2])))
         elif found := END.match(says):
             run.reason = found[1]
+            del self.now[farm]
 
 
 @dataclass
@@ -146,7 +160,8 @@ def amount(number: float) -> str:
 
 
 def total(runs, start: float = 0, end: float = float("inf")) -> Sum:
-    made = Sum()
+    """Time in which several of them went on, in different windows of the game, counts once."""
+    made, until = Sum(), start
     for run in runs:
         if run.end < start or run.start >= end:
             continue
@@ -154,7 +169,8 @@ def total(runs, start: float = 0, end: float = float("inf")) -> Sum:
         made += Sum(sum(gold for _, gold, _ in battles), sum(elixir for *_, elixir in battles), len(battles),
                     sum(many for _, many, _ in walls), sum(paid for *_, paid in walls), sum(a + b for _, a, b in mines),
                     sum(start <= at < end and not attacked for at, _, _, attacked in run.seen),
-                    min(run.end, end) - max(run.start, start))
+                    max(0, min(run.end, end) - max(run.start, until)))
+        until = max(until, run.end)
     return made
 
 
@@ -202,8 +218,7 @@ def records(runs) -> Records:
 def growth(runs) -> list[tuple[float, int, int]]:
     """(time, gold, elixir) after each battle: all there was until then."""
     made, gold, elixir = [], 0, 0
-    for run in runs:
-        for at, more_gold, more_elixir in run.battles:
-            gold, elixir = gold + more_gold, elixir + more_elixir
-            made.append((at, gold, elixir))
+    for at, more_gold, more_elixir in sorted(battle for run in runs for battle in run.battles):
+        gold, elixir = gold + more_gold, elixir + more_elixir
+        made.append((at, gold, elixir))
     return made

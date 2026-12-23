@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Night Raider</title>
 <meta name="claude:search" content="Website for Night Raider, a Windows app that farms Clash of Clans in Google Play Games. You can try a working copy of the app on a drawn village, follow an attack step by step, play back one real night or your own log with all its numbers, and find out how much loot a base must have. There is help through Discord tickets that are open 24/7, every option, how to install it, what each message means and the risk of a ban.">
-<meta name="description" content="A Windows app that farms Clash of Clans in Google Play Games: it finds bases with loot, attacks, empties your mines and upgrades your walls.">
+<meta name="description" content="A Windows app that farms Clash of Clans in Google Play Games: it finds bases with loot, attacks, empties your mines and starts your upgrades, on several accounts at once.">
 <meta property="og:title" content="Night Raider">
 <meta property="og:description" content="A Windows app that farms Clash of Clans in Google Play Games while you sleep. Try it on the page.">
 <meta name="theme-color" content="#0b0911">
@@ -66,11 +66,12 @@
     </div>
 
     <div class="window" id="app">
-      <div class="titlebar" aria-hidden="true"><svg width="16" height="16"><use href="#logo"/></svg><span>Night Raider 1.10.0</span><i></i><i></i><i></i></div>
+      <div class="titlebar" aria-hidden="true"><svg width="16" height="16"><use href="#logo"/></svg><span>Night Raider 1.12.1</span><i></i><i></i><i></i></div>
       <div class="appbar">
-        <strong>Night Raider 1.10.0</strong>
+        <strong>Night Raider 1.12.1</strong>
         <div role="tablist" aria-label="Pages of the app">
           <button type="button" role="tab" id="tab-farm" aria-controls="page-farm" aria-selected="true">Farm</button>
+          <button type="button" role="tab" id="tab-upgrades" aria-controls="page-upgrades" aria-selected="false" tabindex="-1">Upgrades</button>
           <button type="button" role="tab" id="tab-history" aria-controls="page-history" aria-selected="false" tabindex="-1">History</button>
           <button type="button" role="tab" id="tab-lifetime" aria-controls="page-lifetime" aria-selected="false" tabindex="-1">Lifetime</button>
           <button type="button" role="tab" id="tab-setup" aria-controls="page-setup" aria-selected="false" tabindex="-1">Settings</button>
@@ -89,6 +90,7 @@
         <form class="panel side" id="side" autocomplete="off"></form>
       </div>
 
+      <div class="page setup" id="page-upgrades" role="tabpanel" aria-labelledby="tab-upgrades" hidden></div>
       <div class="page history" id="page-history" role="tabpanel" aria-labelledby="tab-history" hidden></div>
       <div class="page history lifetime" id="page-lifetime" role="tabpanel" aria-labelledby="tab-lifetime" hidden></div>
       <div class="page setup" id="page-setup" role="tabpanel" aria-labelledby="tab-setup" hidden></div>
@@ -245,7 +247,7 @@
     <div class="get">
       <h2 id="install-title">Install it</h2>
       <div class="card">
-        <p class="file"><svg width="52" height="52" aria-hidden="true"><use href="#logo"/></svg><span><strong>Night Raider 1.10.0</strong>Setup for Windows, 5 MB. It downloads 116 MB more while it installs.</span></p>
+        <p class="file"><svg width="52" height="52" aria-hidden="true"><use href="#logo"/></svg><span><strong>Night Raider 1.12.1</strong>Setup for Windows, 5 MB. It downloads 116 MB more while it installs.</span></p>
         <div id="download"></div>
         <p class="handheld screen">To install it, open this page on your PC.</p>
         <h3>What you need</h3>

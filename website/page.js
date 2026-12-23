@@ -6,7 +6,7 @@
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-1.10.0-Web-Setup.exe", SHA256 = "105DA65D78BBBAC070FE1213C42BC1CB92F2B3EC36475575492731FCDE6621F2";
+  const SETUP = "NightRaider-1.12.1-Web-Setup.exe", SHA256 = "4D63A47DF9D27305C8DBFB1291B298DD2BB0E756319DC7FD5813F2365749B93E";
 
   const $ = id => document.getElementById(id), fmt = Demo.fmt;
   const make = (tag, props = {}, ...children) => {
@@ -22,11 +22,11 @@
     ["drop", "It drops the army on the side with the loot", "Elixir storages glow pink, so the app can find them in the picture. It picks a side close to them and sends in everything that is loaded: troops, siege machine and heroes.", "Dragons, balloons and a hero lined up along the side of a base that is closest to its elixir storages"],
     ["spells", "It casts spells where the troops fight", "Health bars show where your army is being hit. The spells go there in three waves, and the heroes use their abilities.", "Dragons with health bars fight inside glowing rings"],
     ["leave", "It leaves when the loot dries up", "The app knows how much loot your attacks bring per second. When a battle falls below that, it ends the battle and looks for the next base.", "A base in ruins, dragons that fly away, and a small chart of loot per second that falls below a dashed line"],
-    ["home", "It puts the loot into the village", "Back home it empties the mines, collectors and drills, and upgrades as many of the cheapest walls as it can pay for. Then it starts again.", "A village where coins rise from the mines and a wall changes its colour piece by piece"],
+    ["home", "It puts the loot into the village", "Back home it empties the mines, collectors and drills, and starts the upgrades that it can pay for: heroes, laboratory, buildings and walls, in the order you choose. Then it starts again.", "A village where coins rise from the mines and a wall changes its colour piece by piece"],
   ];
   const CARES = [
     ["guard", "In the attack", "A small base with a storage of each kind and its loot as two numbers", ["Uses the army that is loaded in the game, with heroes, siege machine and spells", "Takes gold or elixir when the game offers a reward in the middle of a battle", "Opens the star bonus", "Counts what each attack brought, the bonus included"]],
-    ["village", "In the village", "Mines with rising coins and a wall that is partly upgraded", ["Empties mines, collectors and drills between two attacks", "Upgrades walls with gold or elixir, the cheapest first and several at once", "Always keeps as much in the storages as you want", "Never spends gems and presses nothing in a message about money"]],
+    ["village", "In the village", "Mines with rising coins and a wall that is partly upgraded", ["Empties mines, collectors and drills between two attacks", "Upgrades heroes, laboratory, buildings and walls in your order, and leaves as many builders free as you want", "Always keeps as much in the storages as you want", "Never spends gems and presses nothing in a message about money"]],
     ["through", "Through the night", "A phone shows the village while the monitor counts down the seconds", ["Loads the game again when the connection is lost", "Waits for forced breaks and maintenance to end", "Gives way when you open the game on your phone, and goes on later if you want that", "Tries again after a problem and keeps the PC awake while it farms"]],
     ["hands", "In your hands", "A large F8 key", ["F8 stops it from anywhere, your mouse stays free", "Stops after a number of attacks, after a time or at full storages", "Sends reports to your phone through your own Discord server, if you want them", "Shows what every hour, day and run brought, and all of it together since the first one"]],
   ];
@@ -46,12 +46,15 @@
     ]],
     ["Between attacks", [
       ["Empty the mines, collectors and drills", "On", "One tap for each kind of loot that is ready."],
-      ["Upgrade walls", "On", "The cheapest walls first, several at once. It needs a free builder."],
+      ["What the loot goes into", "Walls", "Heroes, laboratory, buildings, walls and pets, in any order, and hero equipment with ores. Only walls are switched on at first."],
+      ["Builders always free", "1", "Heroes and buildings never take these. Walls need one, but only for a moment."],
+      ["Heroes at a time, at most", "2", "A hero does not fight while it is being upgraded."],
+      ["Heroes, laboratory, buildings and pets leave at least", "0", "An amount of gold and elixir, and one of dark elixir."],
       ["Pay for walls with", "Either one", "Gold, elixir, or whichever is enough."],
-      ["Always keep this much gold and elixir", "100,000", "Walls never use this part."],
+      ["Walls leave at least this much gold and elixir", "100,000", "It is there for the other upgrades."],
     ]],
     ["Starting, stopping and going on", [
-      ["Start by itself every day at", "Off", "A time of day. The app and the game must be open then, and the app keeps the PC awake."],
+      ["Start and stop by itself every day at", "Off", "Two times of day, for all windows of the game. The app and the game must be open then, and the app keeps the PC awake."],
       ["Stop after attacks", "20", "0 means no limit."],
       ["Stop after a time", "60 min", "0 means no limit. A battle that has begun is finished first."],
       ["Stop when both storages reach", "Off", "An amount of gold and one of elixir."],
@@ -64,17 +67,17 @@
     ["Can I get banned for this?", "Yes, and for good. Supercell writes that it permanently bans the accounts it recognises as bots. The app does not try to hide, so do not use it with an account that matters to you."],
     ["How does it work?", "It takes pictures of the game window, reads the words and numbers in them, and clicks inside that window. All of this happens on your PC, and it changes nothing in the files of the game.| “Show what the bot reads” above the copy of the app shows it at work."],
     ["Does it want my password?", "No. It works with the game window that is already open on your PC, and it never asks for a password, an account or a payment."],
-    ["Does it ever spend gems or money?", "No. It pays for walls with gold or elixir, and when a message asks for gems or money, it presses nothing there. An offer to sell you missing gold for gems is closed with the back key of Android, which cannot buy anything."],
-    ["Can I use the PC while it farms?", "Yes. It clicks inside the game window without moving your mouse, and other windows can cover the game. While the game is minimized, the bot waits, because Windows stops drawing a minimized window. It goes on by itself as soon as you open it again. While it farmed on a PC with an Intel Core i7-14700KF, the app took 9 percent of the processor and about 300 MB of memory. On a smaller processor it takes more, up to about half of it."],
+    ["Does it ever spend gems or money?", "No. It pays for upgrades with gold, elixir, dark elixir and ores, and when a message asks for gems or money, it presses nothing there. An offer to sell you missing gold for gems is closed with the back key of Android, which cannot buy anything."],
+    ["Can I use the PC while it farms?", "Yes. It clicks inside the game window without moving your mouse, and other windows can cover the game. While the game is minimized, the bot waits, because Windows stops drawing a minimized window. It goes on by itself as soon as you open it again. When the game is open in several windows and you play in one of them, the bot waits in the others until you use another program, or for a minute without mouse and keyboard. While it farmed on a PC with an Intel Core i7-14700KF, the app took 9 percent of the processor and about 300 MB of memory. On a smaller processor it takes more, up to about half of it."],
     ["Is the file safe?", "Nobody has checked and signed it, so Windows cannot tell you, and you have to trust the one who gave it to you. You can look for yourself: the app is written in Python, all of its code is public, and after the installation it is also in the folder %LOCALAPPDATA%\\Programs\\NightRaider\\app\\cocfarm as text. The setup file gets the libraries that it uses from the official server of the Python packages and compares each of them with a fixed checksum."],
     ["Which army should I use?", "One that needs no steering. The app drops everything within seconds and then only follows with spells and hero abilities. It was tested with ten electro dragons, four balloons, the Grand Warden and six spells."],
     ["How much loot should I ask for?", "That depends on the bases you meet. On one real night the bot attacked from one million gold or elixir on. One million of both would have brought a little more, and 400,000 clearly less.| Open your own log on this page, and it works this out for your bases."],
     ["Does it play ranked battles, clan wars or the Builder Base?", "No. It plays normal battles from the main village and nothing else."],
-    ["Can it start by itself?", "Yes, every day at a time that you choose on the Farm page. Leave the app and the game open. The app keeps the PC from going to sleep until then, and it tells you on Discord if it could not start, provided that you set up the reports."],
+    ["Can it start and stop by itself?", "Yes, every day at the times that you choose on the Farm page, in all windows of the game. Before it stops, it finishes the battle that is on. Leave the app and the game open. The app keeps the PC from going to sleep until then, and it tells you on Discord if it could not start, provided that you set up the reports."],
     ["Do I lose trophies, my league or my shield?", "No. Supercell writes about normal battles that nobody can lose trophies in them, that there is no limit to them, and that attacking does not shorten a shield. Trophies and leagues belong to the ranked battles, which the app leaves alone.", "https://supercell.com/en/games/clashofclans/blog/release-notes/get-ready-for-ranked-update", "Supercell’s notes"],
-    ["Does it train troops or start building upgrades?", "No. Walls are the only thing it upgrades. Your builders and your laboratory stay yours."],
+    ["Does it start upgrades?", "Yes, if you want that. Between two attacks it puts the loot into heroes, laboratory, buildings, walls and pets, in the order that you choose on the Upgrades page, and ores into the equipment that your heroes wear. One builder always stays free, or as many as you set. It never touches the Town Hall and never spends gems. A hero does not fight while it is being upgraded, so it starts two of them at a time at most. Troops cost nothing in the game, and it uses the army that you have loaded."],
     ["Does it run in BlueStacks, on a Mac or on a phone?", "No. It is made for the window of Google Play Games on a Windows PC, with the game set to English."],
-    ["Can it farm with several accounts?", "One at a time. It uses the account that is open in the game and never switches to another one. When you switch, it goes on there with the settings that you made for that account. On an account that is new to it, it spends no gold and elixir until you have pressed Start again."],
+    ["Can it farm with several accounts?", "Yes, at the same time. Google Play Games can open the game in up to four windows, each with another Google account. Every window gets a tab in the app with its own settings, start, stop and numbers. The app never switches the account in a window. When you do, it goes on there with the settings that you made for that account, and on one that is new to it, it spends no loot until you have pressed Start again.| Each account that a bot plays can be banned."],
     ["What if the game gets an update?", "The app reads the words on the screen, so it does not mind new pictures. If a button gets a new name, the app may no longer know that screen. Then it tries again a few times, stops, and keeps a picture of the screen, and it needs a new version."],
     ["How large must the game window be?", "Large enough that you can read the loot of a base in it. The app skips bases whose loot it cannot read. After five of them in a row it attacks anyway and tells you that a larger window can help."],
     ["What does it store, and does it send anything?", "It keeps your settings, the names and levels of your accounts, a log, a table of your attacks and a few pictures of the game in the folder %APPDATA%\\NightRaider on your PC. It sends nothing anywhere, unless you want reports. For them you make a webhook in your own Discord server and paste its address into the app. Then the app writes the numbers of the run into that channel, and what happened last. There are no pictures and no names from the game in it."],
@@ -83,6 +86,9 @@
   ];
   const FIVE = ["Version of Night Raider: ", "What I wanted to do: ", "What the app said last: ", "Size and shape of the game window: ", "Since when it happens: "].join("\n");
   const CHANGES = [
+    ["1.12.1", "Knows when an upgrade in the laboratory or of equipment has begun. Before, it said that Confirm did nothing, although it had worked. Closes a Build menu that was left open in a small window, where it could stand still before. Takes the boat back to your village when the game was left in the Builder Base. It never upgrades the Town Hall, and now checks that a second time right before Confirm. When a version brings new settings, each account begins with them turned off."],
+    ["1.12", "Farms on several accounts at once: open the game in a window for each, and every window gets a tab with its own settings, start, stop and numbers. Starts upgrades by itself, in the order you choose: heroes, laboratory, buildings, walls and pets, and hero equipment with ores. As many builders stay free as you want. Stops every day at a time that you set, too, and not only starts. Shows the game live, up to ten times a second."],
+    ["1.10.1", "Upgrades walls again when only a few of a level are left. The game then shows fewer buttons, and the bot had pressed where one used to be."],
     ["1.10", "Starts by itself at a time of day, if you want that. Stops after the battle that is running, so that no battle is given away. All settings can be changed while it farms, and they count at once. The Farm page tells you which amounts of loot would have brought more on the bases that you met. The Lifetime page takes a goal and says how many hours of farming it still needs. In small game windows it reads your level, your storages and the counter of your spells better: some spells had stayed unused there. It no longer takes the timer of a building for your name."],
     ["1.9", "A History page shows what every hour, day and run brought. A Lifetime page adds up everything since your first run, with your records and the sums of each account. Each of your accounts has its own settings, and they change when you open another one in the game. Leaves the clan war page by itself, and no longer opens it by mistake when a mine lies under that button. Upgrades walls that are on sale one at a time, too: their yellow price had made it mistake elixir for gold. Reads small game windows better: the counters of troops and spells, and the question when it upgrades several walls at once."],
     ["1.8", "Upgrades several walls at once, as many as it can pay for, instead of one after the other. Sends reports to your phone through your own Discord server, if you want them. Reads your gold and elixir until two pictures agree. Closes windows that it does not know, such as offers, with the back key instead of stopping."],
@@ -143,7 +149,8 @@
   /* --- the app ------------------------------------------------------------------------------------------------------ */
   const cfg = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
     end_when_idle_seconds: 25, end_early: true, collect: true, walls: true, walls_with: "either", walls_keep: 100_000, max_attacks: 20, max_minutes: 60,
-    resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0 };
+    resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, heroes: false, lab: false, buildings: false, pets: false, equipment: false,
+    builders_free: 1, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0 };
 
   const shows = [], apply = change => { Object.assign(cfg, change); shows.forEach(show => show()); };
   const field = (name, label, step, high, { zero = "", suffix = "", low = 0 } = {}) => {
@@ -197,14 +204,42 @@
     why("In the real app this opens the folder with log.txt and attacks.csv. Further down on this page you can open such a log.");
     $("why").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
   });
+  /* What the loot goes into, in the order that the player chooses. The made-up village has only walls to upgrade. */
+  const KINDS = { heroes: ["Heroes", "A hero does not fight while it is being upgraded."], lab: ["Laboratory", "Troops, spells and siege machines."],
+    buildings: ["Buildings", "Traps too, but never the Town Hall."], walls: ["Walls", "The cheapest first, several at once."], pets: ["Pets", "The Pet House needs dark elixir, like most heroes."] };
+  const order = make("ol", { className: "order" }), ends = () => [...order.children].forEach((row, k, all) => {
+    row.querySelector(".up").disabled = !k; row.querySelector(".down").disabled = k === all.length - 1;
+  });
+  for (const [name, [text, about]] of Object.entries(KINDS)) {
+    const arrow = (way, words) => {
+      const button = make("button", { type: "button", className: `app-button ${way}`, ariaLabel: `${text}: one ${words}`, textContent: way === "up" ? "↑" : "↓" });
+      button.addEventListener("click", () => {
+        const row = button.closest("li");
+        if (way === "up") row.previousElementSibling.before(row); else row.nextElementSibling.after(row);
+        ends();
+        (button.disabled ? row.querySelector(way === "up" ? ".down" : ".up") : button).focus();
+      });
+      return button;
+    };
+    order.append(make("li", {}, make("div", {}, tick(name, text), make("small", { textContent: about })), arrow("up", "up"), arrow("down", "down")));
+  }
+  ends();
+  $("page-upgrades").append(
+    panel(title("What the loot goes into"), muted("Between two attacks, the bot goes down this list and starts what it can pay for. It never spends gems. In this copy there are only walls to upgrade."),
+      order, make("hr"), tick("equipment", "Hero equipment, with ores"), muted("It needs no builder and no loot, so it has no place in the list.")),
+    make("div", { className: "both" },
+      panel(title("Builders and storages"), pair(field("builders_free", "Builders always free", 1, 6, { zero: "None" }), field("heroes_at_once", "Heroes at a time, at most", 1, 6, { zero: "No limit" })),
+        muted("Heroes and buildings never take these builders. Walls need one, but only for a moment."), muted("Heroes, laboratory, buildings and pets leave at least"),
+        pair(field("upgrades_keep", "Gold and elixir", 500_000, 100_000_000), field("dark_keep", "Dark elixir", 10_000, 1_000_000))),
+      panel(title("Walls"), segments("walls_with", "Pay for them with", [["gold", "Gold"], ["elixir", "Elixir"], ["either", "Either one"]]),
+        field("walls_keep", "Walls leave at least this much gold and elixir", 500_000, 100_000_000), muted("What they leave is there for the other upgrades."))));
   $("page-setup").append(
     make("p", { className: "muted whose", innerHTML: "These are the settings for <b>Raider</b>, level 120. Each of your accounts has its own, and they change when you open another one in the game." }),
     panel(title("Attacking"), muted("The bot uses the army that is loaded in the game."), segments("deploy", "Drop troops on", [["loot_side", "The side with the loot"], ["one_side", "Any side"], ["all_sides", "All sides"]]),
       tick("spells", "Cast spells where the troops fight"), tick("end_early", "End a battle when a new one brings more loot"),
       pair(field("hero_ability_seconds", "Use hero abilities after", 1, 120, { zero: "Never", suffix: " s" }), field("end_when_idle_seconds", "End when nothing is destroyed for", 5, 180, { zero: "Never", suffix: " s" }))),
-    panel(title("Between attacks"), tick("collect", "Empty the mines, collectors and drills"), tick("walls", "Upgrade walls"),
-      muted("It takes the cheapest wall first, needs a free builder, and never spends gems."), segments("walls_with", "Pay for walls with", [["gold", "Gold"], ["elixir", "Elixir"], ["either", "Either one"]]),
-      field("walls_keep", "Always keep this much gold and elixir", 500_000, 100_000_000)),
+    panel(title("Between attacks"), tick("collect", "Empty the mines, collectors and drills"),
+      muted("What the loot goes into, and how much of it stays in your storages, is on the page Upgrades.")),
     panel(title("Stopping"), field("max_skips", "Stop after skipping this many bases in a row", 10, 1000, { low: 1 }), muted("Stop when both storages reach"),
       pair(field("stop_at_gold", "Gold", 500_000, 100_000_000, { zero: "Off" }), field("stop_at_elixir", "Elixir", 500_000, 100_000_000, { zero: "Off" })),
       field("resume_minutes", "When you open the game on another device, go on after", 5, 1440, { zero: "Never, just stop", suffix: " min" }), tick("keep_trying", "When something goes wrong, try again after 3 minutes")),
@@ -320,7 +355,7 @@
     life.rows.replaceChildren(make("tr", {}, ...["Raider, level 120", fmt(all.attacks), fmt(all.gold), fmt(all.elixir), fmt(all.walls), lasted(all.seconds), amount(all.rate), date(to)].map(text => make("td", { textContent: text }))));
   };
 
-  const TABS = ["farm", "history", "lifetime", "setup", "reports"], tabs = TABS.map(n => $(`tab-${n}`)), pages = TABS.map(n => $(`page-${n}`));
+  const TABS = ["farm", "upgrades", "history", "lifetime", "setup", "reports"], tabs = TABS.map(n => $(`tab-${n}`)), pages = TABS.map(n => $(`page-${n}`));
   const open = n => {
     tabs.forEach((t, k) => { t.setAttribute("aria-selected", k === n); t.tabIndex = k === n ? 0 : -1; pages[k].hidden = k !== n; });
     if (TABS[n] === "farm") player.game.fit();

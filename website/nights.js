@@ -14,14 +14,13 @@ const Nights = (() => {
   const EVENTS = [[/^The game is open on another device/, "The game was opened on another device"], [/^The game lost its connection/, "The connection was lost"],
     [/^The game cannot be played for a while/, "The game wanted a break, or there was maintenance"], [/ I try again in \d+ minutes/, "Something went wrong, and the app tried again"]];
   const log = text => {
-    const found = { battles: [], walls: [], seen: [], stops: [], events: [], version: "" };
-    let at = null, offer = [0, 0];
+    const found = { battles: [], walls: [], seen: [], stops: [], events: [], version: "" }, farms = {};
     for (const line of text.split(/\r?\n/)) {
-      const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\s+(.*)$/.exec(line);
+      const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\s+(?:\[(\d+)\] )?(.*)$/.exec(line);      // [2]: a second window of the game
       if (!m) continue;
-      const t = moment(...m.slice(1, 7).map(Number)), says = pattern => pattern.exec(m[7]);
-      let k;
-      if (k = says(/^Attacking: ([\d,]+) gold, ([\d,]+) elixir/)) { at = t; offer = [num(k[1]), num(k[2])]; found.seen.push([t, ...offer, 1]); }
+      const t = moment(...m.slice(1, 7).map(Number)), farm = m[7] || "1", says = pattern => pattern.exec(m[8]);
+      let k, { at, offer } = farms[farm] || { at: null, offer: [0, 0] };
+      if (k = says(/^Attacking: ([\d,]+) gold, ([\d,]+) elixir/)) { at = t; offer = [num(k[1]), num(k[2])]; found.seen.push([t, ...offer, 1, farm]); }
       else if (k = says(/^Started, version ([\d.]+?)\.?$/)) {
         if (found.version && found.version !== k[1]) found.events.push([t, "version", `Version ${k[1].replace(/\.0$/, "")} of the app`]);
         found.version = k[1];
@@ -32,11 +31,12 @@ const Nights = (() => {
         found.battles.push(battle(t - took, took, ...(took ? offer : [0, 0]), num(k[1]), num(k[2])));
         at = null;
       } else if (k = says(/^Upgraded (?:a|(\d+)) walls? for ([\d,]+) (gold|elixir)/)) found.walls.push(...Array(+k[1] || 1).fill([t, k[3][0], num(k[2]) / (+k[1] || 1)]));
-      else if (k = says(/^Skipping: ([\d,]+) gold, ([\d,]+) elixir/)) found.seen.push([t, num(k[1]), num(k[2]), 0]);
+      else if (k = says(/^Skipping: ([\d,]+) gold, ([\d,]+) elixir/)) found.seen.push([t, num(k[1]), num(k[2]), 0, farm]);
       else if (k = says(/^(.+?) Attacks: \d+\. Loot taken:/) || says(/^(The game window was closed\.|The game window is minimized\..*|Windows re(?:fused|turned) .*|Unexpected problem: .*)$/)) {
         found.stops.push([t, k[1]]);
         if (!/^Stopped by you/.test(k[1])) found.events.push([t, "stop", `It stopped: ${k[1]}`]);
-      } else if (k = EVENTS.find(([pattern]) => pattern.test(m[7]))) found.events.push([t, "pause", k[1]]);
+      } else if (k = EVENTS.find(([pattern]) => pattern.test(m[8]))) found.events.push([t, "pause", k[1]]);
+      farms[farm] = { at, offer };
     }
     return found;
   };
@@ -53,7 +53,11 @@ const Nights = (() => {
     return { battles, walls: [], seen: battles.filter(b => b[2] + b[3]).map(b => [b[0], b[2], b[3], 1]), stops: [], events: [], version: "" };
   };
   const mean = (list, other) => list.length ? list.reduce((a, b) => a + b, 0) / list.length : other;
-  const pace = seen => [[1, 300, 115], [0, 60, 6]].map(([taken, most, other]) => mean(seen.slice(1).map((b, k) => [seen[k][3], b[0] - seen[k][0]]).filter(([kind, s]) => kind === taken && s < most).map(b => b[1]), other));
+  /* Seconds from an attack to the next base, and from a skipped base to the next one: in the same window of the game. */
+  const pace = seen => {
+    const waits = [...new Set(seen.map(b => b[4]))].flatMap(farm => seen.filter(b => b[4] === farm).map((b, k, own) => k ? [own[k - 1][3], b[0] - own[k - 1][0]] : [2, 0]));
+    return [[1, 300, 115], [0, 60, 6]].map(([taken, most, other]) => mean(waits.filter(([kind, s]) => kind === taken && s < most).map(w => w[1]), other));
+  };
   /* All nights in a file, the newest first. */
   const read = text => {
     text = text.replace(/^\uFEFF/, "");
@@ -61,7 +65,7 @@ const Nights = (() => {
     battles.sort((a, b) => a[0] - b[0]);
     for (const b of battles) {
       const last = nights.at(-1), end = b[0] + b[1];
-      if (last && b[0] - last.end < GAP) { last.battles.push(b); last.end = end; } else nights.push({ zero: b[0], end, battles: [b], walls: [], seen: [], stops: [], events: [] });
+      if (last && b[0] - last.end < GAP) { last.battles.push(b); last.end = Math.max(last.end, end); } else nights.push({ zero: b[0], end, battles: [b], walls: [], seen: [], stops: [], events: [] });
     }
     const home = t => nights.findLast(n => t >= n.zero - 1800 && t < n.end + GAP);
     for (const w of walls) home(w[0])?.walls.push(w);
@@ -77,7 +81,7 @@ const Nights = (() => {
       n.skipped = n.seen.filter(b => !b[3]).length;
       n.pace = pace(n.seen);
       n.events = n.events.map(([t, ...rest]) => [t - n.zero, ...rest]);
-      n.seen = n.seen.map(b => b.slice(1));
+      n.seen = n.seen.map(b => b.slice(1, 4));
       n.battles = n.battles.map(([t, ...rest]) => [t - n.zero, ...rest]); n.walls = n.walls.map(([t, ...rest]) => [t - n.zero, ...rest]); n.end -= n.zero; }
     if (nights.length) nights.at(-1).version = version;       // of the app, as last seen in the log
     return nights.reverse();
@@ -90,7 +94,7 @@ const Nights = (() => {
   const span = s => { const m = Math.max(1, Math.round(s / 60)), h = Math.round(s / 1800) / 2; return m < 90 ? `${m} minute${m === 1 ? "" : "s"}` : `${h} hours`; };
   const facts = night => {
     const { battles, walls } = night, sum = k => battles.reduce((s, b) => s + b[k], 0), gold = sum(4), elixir = sum(5), timed = battles.filter(b => b[1]);
-    const length = Math.max(60, battles.at(-1)[0] + battles.at(-1)[1] - battles[0][0]), spent = walls.reduce((s, w) => s + w[2], 0), same = walls.every(w => w[2] === walls[0][2]);
+    const length = Math.max(60, ...battles.map(b => b[0] + b[1] - battles[0][0])), spent = walls.reduce((s, w) => s + w[2], 0), same = walls.every(w => w[2] === walls[0][2]);
     return { gold, elixir, attacks: battles.length, length, walls: walls.length, spent, price: same && walls.length ? walls[0][2] : 0, each: (gold + elixir) / battles.length,
       best: Math.max(...battles.map(b => b[4] + b[5])), rate: (gold + elixir) / length * 3600, took: timed.length ? timed.reduce((s, b) => s + b[1], 0) / timed.length : 0, skipped: night.skipped };
   };

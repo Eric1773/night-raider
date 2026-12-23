@@ -46,12 +46,19 @@ def count(number: int, one: str, many: str) -> str:
     return f"{number:,} {one if number == 1 else many}"
 
 
+def whose(bot, before="", after="") -> str:
+    """The level of the account: several can farm at the same time, each with its own reports."""
+    return f"{before}level {bot.account.level}{after}" if bot and bot.account else ""
+
+
 def card(bot, started: float, news: str, now: float, kind=FARMING, ever=None) -> dict:
     """The message with the numbers of this run and what happened last. `ever`: the sums of all runs."""
     title, colour = kind
+    title += whose(bot, ", ")
     lines = [f"**{bot.gold:,}** gold", f"**{bot.elixir:,}** elixir",
              ", ".join((count(bot.attacks, "attack", "attacks"), count(bot.skipped, "base skipped", "bases skipped"),
-                        count(bot.walls_built, "wall upgraded", "walls upgraded")))]
+                        count(bot.walls_built, "wall upgraded", "walls upgraded"),
+                        *[count(bot.upgrades_started, "other upgrade", "other upgrades")] * bool(bot.upgrades_started)))]
     if now - started >= PACE and bot.attacks:
         lines.append(f"Loot an hour: {amount((bot.gold + bot.elixir) / (now - started) * 3600)}")
     if bot.stored:

@@ -111,7 +111,7 @@ class Battle:
 
     def __init__(self, bot, loot):
         self.bot, self.cfg, self.loot = bot, bot.cfg, loot
-        self.tap, self.press, self.wait, self.clock = bot.tap, bot.press, bot.wait, bot.clock
+        self.tap, self.taps, self.press, self.wait, self.clock = bot.tap, bot.taps, bot.press, bot.wait, bot.clock
         self.side = None                # where the heroes were dropped, and the troops unless they go on all sides
         self.cards = []                 # the places of the counters on the troop bar
         self.picks = 0                  # presses on a battle reward
@@ -171,9 +171,10 @@ class Battle:
             left = self._drop(sides, left)
         self.side = sides[0]
         for key, spot in zip(SIEGE_KEY + HERO_KEYS, along(self.side, 7)[1:6]):
-            self.press(key)
-            self.wait(0.15)
-            self.tap(spot)
+            with self.bot.game.turn:
+                self.press(key)
+                self.wait(0.15)
+                self.tap(spot)
             self.wait(0.15)
         self.landed_at = self.cast_at = self.clock()
         if self.cfg.hero_ability_seconds:
@@ -193,8 +194,7 @@ class Battle:
             self.wait(0.1)
             used = []
             for burst in range(MAX_BURSTS):
-                for point in self._points(sides[0]):
-                    self.tap(point)
+                self.taps(self._points(sides[0]))
                 before, left = left, self.bar()
                 gone = spent(before, left)
                 if gone:
@@ -215,8 +215,7 @@ class Battle:
             while before := left_at(left, x):
                 self.press(key)
                 self.wait(0.1)
-                for point in drop_points(sides[0]):
-                    self.tap(point)
+                self.taps(drop_points(sides[0]))
                 left = self.bar()
                 if left_at(left, x) >= before:
                     break
@@ -227,8 +226,8 @@ class Battle:
         for key in TROOP_KEYS:
             self.press(key)
             self.wait(0.1)
-            for point in self._points(side) * BLIND:
-                self.tap(point)
+            for _ in range(BLIND):
+                self.taps(self._points(side))
 
     # --- while it goes on ---------------------------------------------------------------------------------------
     def _abilities(self) -> None:
@@ -257,11 +256,12 @@ class Battle:
         self.cast_on = places = spell_places(fight or blind, max(wave, default=1) or 1)
         for key, n in zip(SPELL_KEYS, wave):
             if n:
-                self.press(key)
-                self.wait(0.1)
-                for place in places[:n]:
-                    self.tap(place)
+                with self.bot.game.turn:
+                    self.press(key)
                     self.wait(0.1)
+                    for place in places[:n]:
+                        self.tap(place)
+                        self.wait(0.1)
         self.bot.trace(f"Spells {number}/{WAVES}: {wave} at " + ", ".join(f"({x:.2f}, {y:.2f})" for x, y in places)
                        + f", {len(fight)} fights seen")
         self.cast_at = self.clock()

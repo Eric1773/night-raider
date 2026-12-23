@@ -13,11 +13,15 @@ It changes nothing in the files of the game and never asks for a password.
 
 - It looks for bases with as much gold and elixir as you ask for and drops your whole army on the side closest to the
   elixir storages. It casts spells where the troops fight, and leaves when a new battle would bring more.
-- Between two attacks it empties the mines, collectors and drills, and upgrades walls with gold or elixir, several at once.
-  It always keeps as much as you want and never spends gems.
-- It keeps settings for each of your accounts, starts at a time of day, and stops after a number of attacks, after a time
-  or at full storages. It loads the game again when the connection is lost.
-- It shows what every hour, day and run brought, and sends reports to your own Discord server if you want them.
+- Between two attacks it empties the mines, collectors and drills, and puts the loot into upgrades, in the order you choose:
+  heroes, laboratory, buildings, walls and pets, and hero equipment with ores. As many builders stay free as you want, and as
+  much loot. It never spends gems.
+- It farms on several accounts at once, when the game is open in a window for each. Every account has its own settings, and
+  every window its own start, stop and numbers. While you play in one of the windows, it waits in the others.
+- It can start and stop every day at the times you set, and it stops after a number of attacks, after a time or at full
+  storages. It loads the game again when the connection is lost.
+- It shows the game live, says what every hour, day and run brought, and sends reports to your own Discord server if you
+  want them.
 
 It plays normal battles from the main village: no ranked battles, no clan wars, no Builder Base.
 
@@ -37,8 +41,9 @@ settings and the messages.
 
 Python 3.13 with PySide6, OpenCV and RapidOCR.
 
-- `cocfarm/ui.py`: the window. `session.py`: runs the bot behind it. `bot.py`: the farming loop. `battle.py`: one attack.
-  `walls.py`: wall upgrades between two attacks.
+- `cocfarm/ui.py`: the window. `session.py`: runs the bot behind it, one for each window of the game. `bot.py`: the farming
+  loop. `battle.py`: one attack.
+  `upgrades.py` and `walls.py`: what the loot goes into between two attacks. `buildlist.py`: the Build menu of the game.
 - `cocfarm/screen.py`: turns text on the screen into a state, a button and numbers. `window.py`: pictures and input.
   `frame.py`: where the game is in a window of another shape.
 - `cocfarm/accounts.py`: settings for each account, known by the level and the name in its village.

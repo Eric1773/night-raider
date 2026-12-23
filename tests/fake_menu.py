@@ -1,0 +1,170 @@
+"""The Build menu of the pretend game: its four pages of cards, and the window that asks before an upgrade."""
+from dataclasses import dataclass, field
+
+VILLAGE, ARMY, EQUIPMENT, PETS = "Buildings & Heroes", "Army Upgrades", "Hero Equipment", "Hero Pets"
+TABS = {VILLAGE: 0.7645, ARMY: 0.8325, EQUIPMENT: 0.8995, PETS: 0.9665}
+WORKERS = {VILLAGE: "builders", ARMY: "lab", PETS: "pets"}
+RED, WHITE = (255, 100, 95), (255, 255, 255)
+
+
+@dataclass
+class Item:
+    """One card. `new`: a building that has to be placed first. `asks`: what the window calls it, if that is not the name on
+    the card. `locked`: it has no price yet."""
+    name: str
+    costs: dict = field(default_factory=dict)
+    level: int = 5
+    busy: bool = False
+    worn: bool = False
+    new: bool = False
+    locked: bool = False
+    asks: str = ""
+
+
+class Menu:
+    """`menu`: {page: [Item, ...]}, from top to bottom. A page that is not in it has a tab that does nothing.
+    `lab`, `pets`: how many upgrades these two can start. `dark_elixir`, `ores`: what there is of them.
+    `reduced`: prices are lower for now, and the window also shows the old one."""
+
+    def set_up(self, menu, lab, pets, dark_elixir, ores, reduced):
+        self.menu, self.lab, self.pets, self.reduced = menu, lab, pets, reduced
+        self.other = {"dark elixir": dark_elixir, **dict(zip(("shiny ore", "glowy ore", "starry ore"), ores))}
+        self.page, self.asking, self.placing, self.started = VILLAGE, None, False, []
+        self.under_way = None                                   # its window stays open and tells that it is being upgraded
+        self.opened = []                                    # the pages that were looked at
+
+    def has(self, costs):
+        return all((self.have if kind in self.have else self.other)[kind] >= amount for kind, amount in costs.items())
+
+    def cards(self):
+        """(item, y) of the open page. What is being upgraded comes first."""
+        items = sorted(self.menu.get(self.page, []), key=lambda item: not item.busy)
+        return [(item, 0.12 + 0.08 * i - self.scroll) for i, item in enumerate(items)]
+
+    def tap_card(self, x, y):
+        if y > 0.89:
+            page = min(TABS, key=lambda name: abs(TABS[name] - x))
+            if page in self.menu:
+                self.page, self.scroll = page, 0
+                self.opened.append(page)
+            return
+        for item, at in self.cards():
+            if abs(y - at) < 0.035 and 0.07 < y < 0.87 and not item.busy and not item.locked:
+                if item.name.startswith("Wall x"):
+                    self.chosen = next(iter(item.costs.values()))
+                elif item.new:
+                    self.placing, self.listed = True, False
+                else:
+                    self.asking = item
+
+    def tap_window(self, x, y):
+        """The window that asks before an upgrade. A tap outside closes it."""
+        item, wide = self.asking, self.page == EQUIPMENT
+        if self.under_way:
+            if not (0.12 < x < 0.88 and 0.04 < y < 0.95) or x > 0.86 and y < 0.11:
+                self.asking = self.under_way = None
+            assert not self.asking or y < 0.8 or x < 0.45, "pressed a button of an upgrade that has begun: that takes gems"
+        elif abs(x - (0.782 if wide else 0.702)) < (0.12 if wide else 0.075) and 0.8 < y < 0.93:
+            if not self.has(item.costs):
+                kind = next(k for k in item.costs if not self.has({k: item.costs[k]}))
+                self.missing, self.asking, self.offers = (item.costs[kind], kind), None, self.offers + 1
+                return
+            if self.stuck:
+                return
+            worker = WORKERS.get(self.page)
+            if worker:
+                assert getattr(self, worker) > 0, f"nobody is free for {item.name}: the game would ask for gems"
+                setattr(self, worker, getattr(self, worker) - 1)
+                item.busy = True
+                self.asking = self.under_way = item if self.page == ARMY else None
+            for kind, amount in item.costs.items():
+                (self.have if kind in self.have else self.other)[kind] -= amount
+            self.started.append((item.name, dict(item.costs)))
+            if not worker:                                  # equipment is done at once
+                item.level, item.costs = item.level + 1, {kind: amount * 2 for kind, amount in item.costs.items()}
+                self.under_way = item
+        elif 0.45 < x < 0.63 and 0.8 < y < 0.93:
+            raise AssertionError("pressed the button for a hammer")
+        elif not (0.12 < x < 0.88 and 0.04 < y < 0.95) or x > 0.86 and y < 0.11:
+            self.asking = None
+
+    def draw_menu(self, d, text, price, red_x, font, w, h):
+        """The page that is open."""
+        def at_left(words, x, y, size, colour=WHITE):
+            text(words, x + d.textlength(words, font(size)) / 2, y, size, colour)
+
+        def at_right(words, x, y, size, colour=WHITE):
+            text(words, x - d.textlength(words, font(size)) / 2, y, size, colour)
+
+        ores = self.page == EQUIPMENT
+        for item, at in self.cards():
+            if not 0.04 < at < 0.9:
+                continue
+            y = at * h
+            d.rectangle((0.735 * w, y - 0.03 * h, 0.997 * w, y + 0.046 * h), (150, 115, 90), (60, 45, 35))
+            if item.busy:
+                d.rectangle((0.735 * w, y - 0.03 * h, 0.9 * w, y + 0.046 * h), (80, 180, 50))
+                at_left(item.name, 0.742 * w, y, 18)
+                at_right("1d 3h", 0.965 * w, y, 16)
+                continue
+            text(str(item.level), 0.75 * w, y + 0.02 * h, 12)
+            at_left(item.name, (0.804 if ores else 0.777) * w, y, 18)
+            if item.locked:
+                at_left("Upgrade Pet House to Level 8", 0.777 * w, y + 0.026 * h, 11)
+                continue
+            if item.worn:
+                at_left("Equipped", 0.804 * w, y + 0.026 * h, 12)
+            if not ores:
+                at_right("2d 14h", 0.979 * w, y, 15)
+            first = {1: 0.026, 2: 0.0, 3: -0.007}[len(item.costs)]
+            for i, (kind, amount) in enumerate(item.costs.items()):
+                price(amount, kind, 0, y + (first + i * (0.021 if len(item.costs) > 2 else 0.026)) * h, 14, coin=0.982 * w,
+                      colour=WHITE if self.has({kind: amount}) else RED)
+        d.rectangle((0.73 * w, 0, w, 0.06 * h), (110, 95, 85))
+        text(self.page, 0.87 * w, 23, 22)
+        d.rectangle((0.73 * w, 0.895 * h, w, h), (90, 75, 65))
+        for page, x in TABS.items():
+            if page in WORKERS:
+                text(f"{getattr(self, WORKERS[page])}/{6 if page == VILLAGE else 1}", x * w, 0.959 * h, 18)
+
+    def draw_window(self, d, text, price, red_x, font, w, h):
+        item = self.asking
+        d.rectangle((0.09 * w, 0.03 * h, 0.91 * w, 0.95 * h), (225, 220, 210))
+        name = item.asks or item.name.split(" x ")[0]
+        text(f"Upgrade {name} to Level {item.level + 1}?" if not self.under_way else f"Upgrading {name} to Level {item.level + 1}"
+             if item.busy else f"{name} Level {item.level}", 0.5 * w, 0.068 * h, 30)
+        red_x(0.884 * w, 0.0775 * h, 55)
+        if self.page == EQUIPMENT:
+            d.rectangle((0.47 * w, 0.8 * h, 0.645 * w, 0.93 * h), (120, 120, 120))
+            text("Equip", 0.558 * w, 0.867 * h, 24)
+            d.rectangle((0.66 * w, 0.8 * h, 0.905 * w, 0.93 * h), (130, 210, 60))
+            text("Upgrade" if self.under_way else "Confirm", 0.782 * w, 0.833 * h, 22)
+            for i, (kind, amount) in enumerate(item.costs.items()):
+                price(amount, kind, (0.771 + 0.085 * (i - (len(item.costs) - 1) / 2)) * w, 0.884 * h, 22, coin_size=0.026 * w)
+            return
+        d.rectangle((0.47 * w, 0.8 * h, 0.615 * w, 0.93 * h), (120, 120, 120))
+        if self.under_way:                                      # the green button takes gems
+            text("Finish Now", 0.543 * w, 0.833 * h, 20)
+            text("Book of", 0.524 * w, 0.869 * h, 20)
+            d.rectangle((0.625 * w, 0.8 * h, 0.78 * w, 0.93 * h), (130, 210, 60))
+            text("Finish Now", 0.702 * w, 0.833 * h, 22)
+            price(321, "gems", 0.70 * w, 0.887 * h, 26)
+            text("Time Left:", 0.847 * w, 0.845 * h, 20)
+            text("1d 11h 59m", 0.846 * w, 0.891 * h, 22)
+            return
+        text("Confirm", 0.543 * w, 0.833 * h, 20)
+        text("Hammer", 0.524 * w, 0.869 * h, 20)
+        d.rectangle((0.625 * w, 0.8 * h, 0.78 * w, 0.93 * h), (130, 210, 60))
+        text("Confirm", 0.702 * w, 0.833 * h, 22)
+        (kind, amount), = item.costs.items()
+        if self.reduced:
+            text(f"{amount:,}".replace(",", " "), 0.686 * w, 0.870 * h, 24, (255, 226, 40))
+            text(f"{amount * 5 // 4:,}".replace(",", " "), 0.686 * w, 0.899 * h, 22, (190, 190, 190))
+            d.line((0.65 * w, 0.899 * h, 0.72 * w, 0.899 * h), (224, 9, 10), 2)
+        else:
+            text(f"{amount:,}".replace(",", " "), 0.685 * w, 0.887 * h, 26)
+        d.ellipse((0.748 * w, 0.863 * h, 0.774 * w, 0.91 * h), COLOURS[kind], (0, 0, 0))
+
+
+COLOURS = {"gold": (255, 212, 40), "elixir": (214, 60, 222), "gems": (120, 220, 60), "dark elixir": (45, 38, 55),
+           "shiny ore": (70, 190, 245), "glowy ore": (205, 75, 230), "starry ore": (250, 150, 40)}

@@ -23,6 +23,9 @@ LOG = """\
 2026-12-22 03:12:00  Battle 1 over: 900,000 gold, 800,000 elixir, bonus included.
 2026-12-22 03:12:20  Upgraded 14 walls for 3,500,000 elixir.
 2026-12-22 03:12:30  Walls: not enough loot for the next one yet. It costs 250,000.
+2026-12-22 03:12:40  Started the upgrade of Archer Queen for 112,000 dark elixir.
+2026-12-22 03:12:50  Upgraded the equipment Fire Heart for 840 shiny ore and 100 glowy ore.
+2026-12-22 03:12:55  Heroes: the next one costs 80,000 dark elixir. There is not enough yet.
 2026-12-22 04:00:00  Stopped by you. Attacks: 1. Loot taken: about 900,000 gold, 800,000 elixir. Walls upgraded: 14.
 """
 
@@ -51,6 +54,8 @@ def test_the_runs_in_a_log(log):
     assert cut_off.battles == [(moment("02:00:20"), 400_000, 300_000)]
     assert last.reason == "Stopped by you." and last.walls == [(moment("03:12:20"), 14, 3_500_000)]
     assert last.mines == [(moment("03:00:09"), 9_835, 1_165)]
+    assert last.upgrades == [(moment("03:12:40"), "Archer Queen", "112,000 dark elixir"),
+                             (moment("03:12:50"), "Fire Heart", "840 shiny ore and 100 glowy ore")] and not old.upgrades
     assert last.seen == [(moment("03:10:00"), 1_000_000, 1_000_000, True)] and cut_off.fights == []
     assert last.fights == [(moment("03:12:00"), 2_000_000, 1_700_000)]
 
@@ -105,7 +110,7 @@ SWITCHED = """\
 2026-12-24 00:07:00  Skipping: 100,000 gold, 90,000 elixir.
 2026-12-24 00:16:00  Battle 3 over: 1,000,000 gold, 2,000,000 elixir, bonus included.
 2026-12-24 00:17:00  Upgraded a wall for 4,000,000 gold.
-2026-12-24 00:20:00  Account 1, level 51
+2026-12-24 00:20:00  Account 1, level 43
 2026-12-24 00:30:00  Reached the time limit. Attacks: 3. Loot taken: about 1,400,000 gold, 2,500,000 elixir. Walls upgraded: 1.
 """
 
@@ -135,3 +140,33 @@ def test_records_and_growth(log):
     assert len(grown) == 6 and grown[0][1:] == (880_531, 700_000)
     assert grown[-1] == (at("2026-12-24 00:16"), total(made.runs).gold, total(made.runs).elixir)
     assert records([]).run == (0, 0) and growth([]) == [] and by_account([]) == {}
+
+
+def test_two_windows_of_the_game_at_once(tmp_path):
+    path = tmp_path / "log.txt"
+    path.write_text("""\
+2026-12-22 05:00:00  Started, version 1.12.0.
+2026-12-22 05:00:10  Account 1, level 174
+2026-12-22 05:10:00  [2] Started, version 1.12.0.
+2026-12-22 05:10:09  [2] Account 2, level 50
+2026-12-22 05:20:00  Attacking: 1,000,000 gold, 1,000,000 elixir.
+2026-12-22 05:20:10  [2] Attacking: 200,000 gold, 200,000 elixir.
+2026-12-22 05:22:00  [2] Battle 1 over: 150,000 gold, 160,000 elixir, bonus included.
+2026-12-22 05:22:09  [2] Upgraded 3 walls for 300,000 gold.
+2026-12-22 05:23:00  Battle 1 over: 900,000 gold, 800,000 elixir, bonus included.
+2026-12-22 05:30:00  Stopped by you. Attacks: 1. Loot taken: about 900,000 gold, 800,000 elixir.
+2026-12-22 05:35:00  Checked: Your village.
+2026-12-22 05:40:00  [2] Skipping: 100,000 gold, 90,000 elixir.
+""", encoding="utf-8")
+    made = History(path)
+    assert made.read()
+    first, second = made.runs
+    assert (first.farm, first.battles, first.reason) == (1, [(moment("05:23:00"), 900_000, 800_000)], "Stopped by you.")
+    assert (second.farm, second.battles, second.reason) == (2, [(moment("05:22:00"), 150_000, 160_000)], "")
+    assert (first.end, second.end) == (moment("05:30:00"), moment("05:40:00")) and not first.walls
+    assert first.fights == [(moment("05:23:00"), 2_000_000, 1_700_000)] and second.walls == [(moment("05:22:09"), 3, 300_000)]
+    both = total(made.runs)
+    assert (both.attacks, both.gold, both.walls, both.seconds) == (2, 1_050_000, 3, 2400)        # the time counts once
+    assert total(made.runs, moment("05:25:00"), moment("05:35:00")).seconds == 600
+    assert growth(made.runs) == [(moment("05:22:00"), 150_000, 160_000), (moment("05:23:00"), 1_050_000, 960_000)]
+    assert {number: one.seconds for number, one in by_account(made.runs).items()} == {1: 1800, 2: 1800}

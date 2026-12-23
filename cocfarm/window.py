@@ -6,15 +6,20 @@ black bars around it, and `frame.py` leaves those out.
 
 Play Games draws a frame with a title bar, and the game sits in child windows inside it. Which window takes the input
 depends on the Play Games version, so there is a list of ways to send it, and switch_input() moves to the next.
+
+It can open the game several times, once for each account, and one thread serves all these windows. Every press then lands
+in the window that was activated last, whichever one it was posted to. So the windows take turns, and each one is activated
+before its presses. Behind another program it stays there.
 """
 import ctypes
+import threading
 import time
 from ctypes import wintypes
 
 import numpy as np
 
 from . import frame
-from .stop import Unseen
+from .stop import NotItsTurn, Unseen
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -29,8 +34,23 @@ PW_RENDERFULLCONTENT = 2
 ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 1
 VK_ESCAPE, VK_F8 = 0x1B, 0x77
 BACK = "back"                                # for GameWindow.key: the back key of Android
+TURN = threading.RLock()                     # one press at a time, whichever window of the game it is for
+SETTLE = 0.15                                # seconds that a press needs to arrive before another window is activated
+QUIET = 60                                   # seconds without mouse and keyboard: the player does not use the game any more
 
 WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
+class ThreadInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD), ("active", wintypes.HWND), ("focus", wintypes.HWND),
+                ("capture", wintypes.HWND), ("menu", wintypes.HWND), ("moving", wintypes.HWND), ("caret", wintypes.HWND),
+                ("place", wintypes.RECT)]
+
+
+class LastInput(ctypes.Structure):
+    _fields_ = [("size", wintypes.UINT), ("time", wintypes.DWORD)]
+
+
 _PROTOTYPES = {
     user32: {
         "EnumWindows": ([WNDENUMPROC, wintypes.LPARAM], wintypes.BOOL),
@@ -48,6 +68,10 @@ _PROTOTYPES = {
         "ReleaseDC": ([wintypes.HWND, wintypes.HDC], ctypes.c_int),
         "PrintWindow": ([wintypes.HWND, wintypes.HDC, wintypes.UINT], wintypes.BOOL),
         "PostMessageW": ([wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM], wintypes.BOOL),
+        "GetForegroundWindow": ([], wintypes.HWND),
+        "EnumThreadWindows": ([wintypes.DWORD, WNDENUMPROC, wintypes.LPARAM], wintypes.BOOL),
+        "GetGUIThreadInfo": ([wintypes.DWORD, ctypes.POINTER(ThreadInfo)], wintypes.BOOL),
+        "GetLastInputInfo": ([ctypes.POINTER(LastInput)], wintypes.BOOL),
         "MapVirtualKeyW": ([wintypes.UINT, wintypes.UINT], wintypes.UINT),
         "GetAsyncKeyState": ([ctypes.c_int], ctypes.c_short),
     },
@@ -62,6 +86,7 @@ _PROTOTYPES = {
     },
     kernel32: {
         "SetThreadExecutionState": ([wintypes.DWORD], wintypes.DWORD),
+        "GetTickCount": ([], wintypes.DWORD),
         "OpenProcess": ([wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
         "CloseHandle": ([wintypes.HANDLE], wintypes.BOOL),
         "QueryFullProcessImageNameW": ([wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
@@ -104,22 +129,20 @@ def _process_name(hwnd) -> str:
         kernel32.CloseHandle(handle)
 
 
-def find_window() -> int:
-    found = []
+def find_windows() -> dict[int, str]:
+    """The windows of the game that are open, with their titles, always in the same order. When the game is open several
+    times, the name of the player in Play Games stands in each title."""
+    found = {}
 
     def each(hwnd, _):
         buf = ctypes.create_unicode_buffer(256)
         user32.GetWindowTextW(hwnd, buf, 256)
-        if user32.IsWindowVisible(hwnd) and TITLE in buf.value.lower() and _process_name(hwnd) == PROCESS:
-            found.append(hwnd)
+        if TITLE in buf.value.lower() and user32.IsWindowVisible(hwnd) and _process_name(hwnd) == PROCESS:
+            found[hwnd] = buf.value
         return True
 
     user32.EnumWindows(WNDENUMPROC(each), 0)
-    if not found:
-        raise WindowError("Clash of Clans is not open in Google Play Games. Open it and try again.")
-    if len(found) > 1:
-        raise WindowError("More than one Clash of Clans window is open. Keep only one.")
-    return found[0]
+    return dict(sorted(found.items()))
 
 
 def game_children(hwnd) -> list[int]:
@@ -148,17 +171,62 @@ def stop_key_pressed() -> bool:
     return bool(user32.GetAsyncKeyState(VK_F8) & 0x8000)
 
 
+# --- several windows of the game -------------------------------------------------------------------------------------
+class _Last:
+    """The last press, in whichever window: where it was, as fractions of the picture, and when it ended."""
+    x = y = at = 0.0
+
+
+def _is_game(hwnd) -> bool:
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(hwnd, buf, 256)
+    return TITLE in buf.value.lower() and bool(user32.IsWindowVisible(hwnd))
+
+
+def _of_thread(thread: int) -> list[int]:
+    """The windows of the game that belong to this thread."""
+    found = []
+    user32.EnumThreadWindows(thread, WNDENUMPROC(lambda hwnd, _: _is_game(hwnd) and found.append(hwnd) or True), 0)
+    return found
+
+
+def _active(thread: int) -> int | None:
+    """The active window of this thread. It can be active behind another program, too."""
+    info = ThreadInfo(ctypes.sizeof(ThreadInfo))
+    return info.active if user32.GetGUIThreadInfo(thread, ctypes.byref(info)) else None
+
+
+def _idle() -> float:
+    """Seconds since somebody used the mouse or the keyboard."""
+    info = LastInput(ctypes.sizeof(LastInput))
+    user32.GetLastInputInfo(ctypes.byref(info))
+    return ((kernel32.GetTickCount() - info.time) & 0xFFFFFFFF) / 1000
+
+
+def _until(true, seconds: float = 0.5) -> bool:
+    for _ in range(round(seconds / 0.005)):
+        if true():
+            return True
+        time.sleep(0.005)
+    return true()
+
+
 def _pack(x: int, y: int) -> int:
     return ((y & 0xFFFF) << 16) | (x & 0xFFFF)
 
 
 class GameWindow:
-    def __init__(self):
+    """One window of the game. `find()` returns the one to work in, also when it was closed and opened again, or raises a
+    RuntimeError if there is none."""
+
+    def __init__(self, find):
+        self.find = find
         self.barred = False                     # the last picture had black bars around the game
         self._attach()
 
     def _attach(self) -> None:
-        self.hwnd = find_window()
+        self.hwnd = self.find()
+        self.thread = user32.GetWindowThreadProcessId(self.hwnd, None)
         children = game_children(self.hwnd)
         self.view = children[0] if children else self.hwnd      # its client area is exactly the game
         targets = [*children, self.hwnd]
@@ -174,9 +242,46 @@ class GameWindow:
         try:
             if not user32.IsWindow(self.view) or self.view == self.hwnd:
                 self._attach()
-            return self.view != self.hwnd and bool(self._grab_once().any())
-        except (Unseen, WindowError):
+            if self.view == self.hwnd or not self._grab_once().any():
+                return False
+            with TURN:
+                self._take_turn()
+            return True
+        except RuntimeError:                    # none is open, it is minimized, or it is not its turn
             return False
+
+    @property
+    def turn(self):
+        """`with game.turn:` keeps the presses in it together. Changing to another window of the game takes longer than a
+        press, so the windows do not take turns for each one."""
+        return TURN
+
+    def _others(self) -> list[int]:
+        """The other windows of the game that can take the input away from this one."""
+        return [hwnd for hwnd in _of_thread(self.thread) if hwnd != self.hwnd]
+
+    def _take_turn(self) -> None:
+        """Let the next presses land in this window. In front of the other programs, it changes places with the other window
+        of the game, so not while the player is busy there."""
+        others = self._others()
+        if others and user32.GetForegroundWindow() in others and _idle() < QUIET:
+            raise NotItsTurn("You use another window of the game, and a press always goes to the one that was used last.")
+        if self.inputs[0][1] or others and _active(self.thread) != self.hwnd:
+            time.sleep(max(0, _Last.at + SETTLE - time.monotonic()) if others else 0)
+            user32.PostMessageW(self.hwnd, WM_ACTIVATE, 1, 0)
+            if self.inputs[0][1]:
+                self._post(WM_ACTIVATE, 1, 0)
+        if others and not _until(lambda: _active(self.thread) == self.hwnd):
+            raise NotItsTurn("Play Games does not pass my presses on to this window of the game.")
+
+    def _fresh(self, x: float, y: float) -> tuple[float, float]:
+        """This place, or one right beside it. Play Games only passes on what has changed since the last press, and forgets
+        the rest when another window was activated: a press at the same place would land in the corner of the game."""
+        if not self._others():
+            return x, y
+        _, _, w, h = self._client()
+        return tuple(v if abs(v - last) >= step else v + step if v >= last else v - step
+                     for v, last, step in zip((x, y), (_Last.x, _Last.y), (2 / w, 2 / h)))
 
     def _client(self) -> tuple[int, int, int, int]:
         """The window of the game on the screen, without its frame: left, top, width, height."""
@@ -234,51 +339,54 @@ class GameWindow:
         user32.ClientToScreen(self.inputs[0][0], ctypes.byref(p))
         return left - p.x + bar_x + round(x * w), top - p.y + bar_y + round(y * h)
 
-    def _activate(self) -> None:
-        """Tell the window it is active, without taking the keyboard focus from the player."""
-        if self.inputs[0][1]:
-            user32.PostMessageW(self.hwnd, WM_ACTIVATE, 1, 0)
-            self._post(WM_ACTIVATE, 1, 0)
-
     def tap(self, x: float, y: float, hold: float = 0.05) -> None:
-        px, py = self._point(x, y)
-        self._activate()
-        # The emulator ignores a press when the pointer has not moved since the last one, so arrive from beside it.
-        self._post(WM_MOUSEMOVE, 0, _pack(px + 5, py))
-        time.sleep(0.015)
-        self._post(WM_MOUSEMOVE, 0, _pack(px, py))
-        time.sleep(0.015)
-        self._post(WM_LBUTTONDOWN, 1, _pack(px, py))
-        time.sleep(hold)
-        self._post(WM_LBUTTONUP, 0, _pack(px, py))
+        with TURN:
+            x, y = self._fresh(x, y)
+            px, py = self._point(x, y)
+            self._take_turn()
+            # The emulator ignores a press when the pointer has not moved since the last one, so arrive from beside it.
+            self._post(WM_MOUSEMOVE, 0, _pack(px + 5, py))
+            time.sleep(0.015)
+            self._post(WM_MOUSEMOVE, 0, _pack(px, py))
+            time.sleep(0.015)
+            self._post(WM_LBUTTONDOWN, 1, _pack(px, py))
+            time.sleep(hold)
+            self._post(WM_LBUTTONUP, 0, _pack(px, py))
+            _Last.x, _Last.y, _Last.at = x, y, time.monotonic()
 
     def key(self, key: str) -> None:
-        self._client()                              # or it is minimized
-        self._activate()
-        vk = VK_ESCAPE if key == BACK else ord(key.upper())
-        down = 1 | (user32.MapVirtualKeyW(vk, 0) << 16)
-        self._post(WM_KEYDOWN, vk, down)
-        time.sleep(0.05)
-        self._post(WM_KEYUP, vk, down | 0xC0000000)
+        with TURN:
+            self._client()                          # or it is minimized
+            self._take_turn()
+            vk = VK_ESCAPE if key == BACK else ord(key.upper())
+            down = 1 | (user32.MapVirtualKeyW(vk, 0) << 16)
+            self._post(WM_KEYDOWN, vk, down)
+            time.sleep(0.05)
+            self._post(WM_KEYUP, vk, down | 0xC0000000)
+            _Last.at = time.monotonic()
 
     def drag(self, start, end, steps: int = 20) -> None:
         """Hold the button from one point to the other: scrolls a list."""
-        (x0, y0), (x1, y1) = start, end
-        points = [_pack(*self._point(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps))
-                  for i in range(steps + 1)]
-        self._activate()
-        self._post(WM_MOUSEMOVE, 0, points[0])
-        time.sleep(0.02)
-        self._post(WM_LBUTTONDOWN, 1, points[0])
-        for point in points[1:]:
+        with TURN:
+            (x0, y0), (x1, y1) = self._fresh(*start), end
+            points = [_pack(*self._point(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps))
+                      for i in range(steps + 1)]
+            self._take_turn()
+            self._post(WM_MOUSEMOVE, 0, points[0])
             time.sleep(0.02)
-            self._post(WM_MOUSEMOVE, 1, point)
-        time.sleep(0.15)                            # let go at rest, or the list keeps rolling
-        self._post(WM_LBUTTONUP, 0, points[-1])
+            self._post(WM_LBUTTONDOWN, 1, points[0])
+            for point in points[1:]:
+                time.sleep(0.02)
+                self._post(WM_MOUSEMOVE, 1, point)
+            time.sleep(0.15)                        # let go at rest, or the list keeps rolling
+            self._post(WM_LBUTTONUP, 0, points[-1])
+            _Last.x, _Last.y, _Last.at = x1, y1, time.monotonic()
 
     def zoom_out(self) -> None:
-        left, top, w, h = self._client()
-        at = _pack(left + w // 2, top + h // 2)     # the wheel message uses screen coordinates
-        for _ in range(15):
-            self._post(WM_MOUSEWHEEL, (-120 & 0xFFFF) << 16, at)
-            time.sleep(0.06)
+        with TURN:
+            left, top, w, h = self._client()
+            self._take_turn()
+            at = _pack(left + w // 2, top + h // 2)     # the wheel message uses screen coordinates
+            for _ in range(15):
+                self._post(WM_MOUSEWHEEL, (-120 & 0xFFFF) << 16, at)
+                time.sleep(0.06)

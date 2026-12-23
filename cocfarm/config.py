@@ -10,6 +10,8 @@ from . import NAME, reports
 DATA = Path(os.environ.get("APPDATA") or Path.home() / ".config") / NAME.replace(" ", "")
 BEFORE = DATA.with_name("ClashFarmBot")            # up to version 1.6 the app was called Clash Farm Bot
 PATH = DATA / "config.json"
+DAILY = "daily", "daily_at", "daily_stop", "daily_until"        # the settings for the time of day
+UPGRADES = "heroes", "lab", "buildings", "walls", "pets"        # what the loot can go into
 
 
 def bring_along(old=BEFORE, new=DATA) -> None:
@@ -33,9 +35,19 @@ class Config:
     end_when_idle_seconds: float = 25  # end the battle when nothing is destroyed any more; 0 = wait for the timer
     end_early: bool = True             # end it as soon as a new attack would bring more in the same time
     collect: bool = True               # empty the mines, collectors and drills between attacks
-    walls: bool = True                 # upgrade walls between attacks
+    order: str = " ".join(UPGRADES)    # what comes first when there is loot for several of these
+    heroes: bool = False               # start these upgrades between attacks
+    lab: bool = False
+    buildings: bool = False
+    walls: bool = True
+    pets: bool = False
+    equipment: bool = False            # the equipment of the heroes, with ores: no place in the order, no builder
+    builders_free: int = 1             # builders that never get a hero or a building to do
+    heroes_at_once: int = 2            # heroes that are upgraded at the same time: they do not fight until then; 0 = no limit
+    upgrades_keep: int = 0             # gold and elixir that stay in the storages, for all but walls
+    dark_keep: int = 0                 # dark elixir that stays there
     walls_with: str = "either"         # "gold", "elixir" or "either"
-    walls_keep: int = 100_000          # gold and elixir that stay in the storages
+    walls_keep: int = 100_000          # gold and elixir that walls leave there
     max_attacks: int = 20              # 0 = no limit
     max_minutes: float = 60            # 0 = no limit
     resume_minutes: float = 0          # go on this long after another device took over the game; 0 = stop
@@ -44,6 +56,8 @@ class Config:
     stop_at_elixir: int = 0
     daily: bool = False                # start by itself once a day
     daily_at: int = 22 * 60            # at this time: minutes since midnight
+    daily_stop: bool = False           # and stop by itself once a day, after the battle that is on
+    daily_until: int = 7 * 60          # at this time
     goal: float = 0                    # gold and elixir that the player wants to get; 0 = no goal
     goal_since: float = 0              # when they set it: what came before does not count
     discord: str = ""                  # address of a webhook that takes the reports; empty = no reports
@@ -55,11 +69,13 @@ class Config:
             raise ValueError('deploy must be "loot_side", "one_side" or "all_sides"')
         if self.walls_with not in ("gold", "elixir", "either"):
             raise ValueError('walls_with must be "gold", "elixir" or "either"')
+        if sorted(self.order.split()) != sorted(UPGRADES):
+            raise ValueError(f"order must have each of these once: {' '.join(UPGRADES)}")
         for f in fields(self):
             if f.type in (int, float) and getattr(self, f.name) < 0:
                 raise ValueError(f"{f.name} cannot be negative")
-        if self.daily_at >= 24 * 60:
-            raise ValueError("daily_at must be less than 1440, the minutes of a day")
+        if max(self.daily_at, self.daily_until) >= 24 * 60:
+            raise ValueError("daily_at and daily_until must be less than 1440, the minutes of a day")
         self.discord = reports.clean(self.discord)
 
     @classmethod
