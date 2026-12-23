@@ -5,12 +5,13 @@ from dataclasses import fields, replace
 from . import limits, reports, screen
 from .accounts import Account
 from .config import DAILY, Config
-from .history import amount
+from .dates import DAY, day_of, time_of
+from .history import Sum, amount, night, total
 from .look import ENDS, IDLE, LIVE, WAITS
 from .session import Session, player_in
 from .upgrades import nice
 
-HOUR, DAY = 3600, 86400
+HOUR = 3600
 
 
 def next_time(minutes: int) -> float:
@@ -38,6 +39,7 @@ class Farm:
         self.account: Account | None = None             # whose settings they are
         self.edition, self.looked, self.due = 0, 0.0, None      # `due`: when it starts by itself the next time
         self.past: list[tuple[str, str]] = []           # what happened there: (time, message)
+        self.earlier, self.times = Sum(), (0, 0)        # what the runs before this one have brought, and when: look_back()
         self.recognise()
 
     # --- whose village it is -------------------------------------------------------------------------------------
@@ -151,11 +153,14 @@ class Farm:
             + (f", {"storages" if len(full) > 1 else full[0]} full" if full and not bot.resting else "")
 
     def tells(self) -> str:
-        """The same with what it has brought so far."""
-        bot = self.session.bot
-        if self.mode == "idle" or not bot or not bot.attacks:
+        """The same with what it has brought so far, or the last time."""
+        now = self.results()
+        if not now["attacks"]:
             return self.says()
-        return f"{self.says()}, {reports.count(bot.attacks, 'attack', 'attacks')}, {amount(bot.gold + bot.elixir)} loot"
+        brought = f"{reports.count(now["attacks"], "attack", "attacks")}, {amount(now["gold"] + now["elixir"])} loot" \
+            + f", {reports.count(now["walls_built"], "wall", "walls")}" * bool(now["walls_built"]) \
+            + f", {reports.count(now["upgrades_started"], "other upgrade", "other upgrades")}" * bool(now["upgrades_started"])
+        return f"{self.says()}. {self.period()}: {brought}" if self.mode == "idle" else f"{self.says()}, {brought}"
 
     def light(self) -> str:
         bot = self.session.bot
@@ -177,12 +182,29 @@ class Farm:
         bot = self.session.bot
         return (bot.attacks + bot.spent[0], self.seconds + bot.spent[1]) if bot else (0, 0)
 
+    def look_back(self, runs) -> None:
+        """An update of the app or a break does not begin anything new: what the runs before this one have brought counts, too.
+        While nothing goes on, these are the numbers of the last time."""
+        began = self.session.started
+        before = night(runs, self.account.number, began) if self.account else []
+        self.earlier = total(before)
+        self.times = (before[0].start, before[-1].end) if before else (began, began)
+
     def results(self) -> dict:
-        """The numbers of this run, or of the last one."""
-        bot, seconds = self.session.bot, self.seconds
-        made = {name: getattr(bot, name) if bot else 0 for name in ("gold", "elixir", "dark", "attacks", "skipped",
-                                                                    "walls_built", "upgrades_started")}
-        return made | {"seconds": seconds, "an_hour": (made["gold"] + made["elixir"]) / seconds * HOUR if seconds > 60 else 0}
+        """The numbers since it began to farm, or of the last time that it did."""
+        bot, before = self.session.bot, self.earlier
+        made = {name: getattr(before, name.split("_")[0]) + (getattr(bot, name) if bot else 0) for name in (
+            "gold", "elixir", "dark", "attacks", "skipped", "walls_built", "upgrades_started")}
+        seconds = before.seconds + self.seconds
+        busy = seconds - (bot.idle if bot else 0)
+        return made | {"seconds": seconds, "an_hour": (made["gold"] + made["elixir"]) / busy * HOUR if busy > 60 else 0}
+
+    def period(self) -> str:
+        """From when to when that was: "10:00 PM to 9:30 AM". The last time can be days ago."""
+        start, end = self.times
+        if not start:
+            return ""
+        return f"{day_of(start)}, " * (time.time() - start > DAY) + f"{time_of(start)} to {time_of(max(end, self.session.ended))}"
 
     def walls(self) -> str:
         """How many walls are left at their lowest level, and how long they take at the pace of this run."""
@@ -210,7 +232,7 @@ class Farm:
         if ends := self.ends():
             return f"{lasting(ends[1])} left"
         due = not self.farming and self.due
-        return f"Next run at {time.strftime('%I:%M %p', time.localtime(due)).lstrip('0')}" if due else ""
+        return f"Next run at {time_of(due)}" if due else ""
 
     def ends(self) -> tuple[float, float] | None:
         """(the part of its time that is over, seconds left) if this run has a limit."""

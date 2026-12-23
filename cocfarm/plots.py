@@ -7,7 +7,8 @@ from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QTableWidget, QTableWidgetItem, QToolTip, QWidget
 
 from . import history, reports
-from .farm import DAY, HOUR
+from .dates import DAY, day_of, hour_of, minute_of, time_of
+from .farm import HOUR
 from .history import amount
 from .look import CYAN, DIM, INK, MUTED, VIOLET, Panel, colour, cut, label, titles
 
@@ -27,27 +28,6 @@ def clock(seconds: float) -> str:
 def short(loot: float) -> str:
     """1.25 M"""
     return amount(loot).replace(" million", " M").replace(" billion", " B")
-
-
-def hour_of(moment: float) -> str:
-    """5 PM"""
-    hour = time.localtime(moment).tm_hour
-    return f"{hour % 12 or 12} {'AM' if hour < 12 else 'PM'}"
-
-
-def day_of(moment: float) -> str:
-    """Dec 22"""
-    return f"{time.strftime('%b', time.localtime(moment))} {time.localtime(moment).tm_mday}"
-
-
-def minute_of(moment: float) -> str:
-    """Dec 22, 1:45 PM"""
-    return f"{day_of(moment)}, {time.strftime('%I:%M %p', time.localtime(moment)).lstrip('0')}"
-
-
-def lately(moment: float) -> str:
-    """The time if it was today, the day if not."""
-    return minute_of(moment).partition(", ")[2] if day_of(moment) == day_of(time.time()) else day_of(moment)
 
 
 class Plot(QWidget):
@@ -266,7 +246,7 @@ class Pulse(Plot):
             x = self.LEFT + self._part(at) * width
             p.fillRect(QRectF(round(x), self.TOP, 1, height), colour(VIOLET, 0.16))
             if 20 < x < self.LEFT + width - 14:
-                self._name(p, x, minute_of(at).partition(", ")[2])
+                self._name(p, x, time_of(at))
         if not self.battles:
             p.setPen(QColor(MUTED))
             p.drawText(QRectF(self.LEFT, self.TOP, width, height), Qt.AlignmentFlag.AlignCenter, "No battle in the last hour")
@@ -289,7 +269,7 @@ class Pulse(Plot):
 
     def says(self, battle: tuple) -> str:
         at, name, _, gold, elixir = battle
-        return f"<b>{plain(name)}, {minute_of(at).partition(', ')[2]}</b><br>{gold:,} gold<br>{elixir:,} elixir"
+        return f"<b>{plain(name)}, {time_of(at)}</b><br>{gold:,} gold<br>{elixir:,} elixir"
 
 
 class Shares(QWidget):

@@ -5,10 +5,11 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QHeaderView, QVBoxLayout, QWidget
 
 from . import history, reports
-from .farm import DAY, HOUR
+from .dates import DAY, day_of, hour_of, minute_of
+from .farm import HOUR
 from .fields import Number, Segments, Setting
 from .look import CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, Line, Meter, Panel, figures, label, rule
-from .plots import Chart, Curve, Shares, clock, day_of, fill, hour_of, legend, minute_of, short, table, titled
+from .plots import Chart, Curve, Shares, clock, fill, legend, short, table, titled
 
 EVERYONE = -1                                   # instead of the number of an account
 

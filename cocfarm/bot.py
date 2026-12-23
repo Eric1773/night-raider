@@ -7,6 +7,7 @@ from .accounts import Accounts
 from .battle import Armies, Battle
 from .buildlist import BuildList
 from .config import Config
+from .dates import time_of
 from .pages import Pages
 from .screen import ARMY, AWAY, BATTLE, BLOCKED, BUILDER_BASE, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
 from .stop import NotItsTurn, Problem, Stop, Unseen
@@ -25,6 +26,7 @@ UNREADABLE_LIMIT = 5        # bases in a row whose loot cannot be read before it
 LANDING_LIMIT = 3           # tries to drop troops on one base before it stops
 FRUITLESS = 5               # times in a row that it is back in the village without having seen a base before it stops
 LOW_GOLD = 5_000            # with less, there are only a few searches left, so it attacks the next base whatever it has
+BREAK = 60                  # minutes at most until it looks at the village again while it has nothing to gain
 GOLD_WAITS = (3, 5, 10)     # minutes it waits for the mines when even that is not there: the first time, the second ...
 RETRY_MINUTES, SOON = 3, 5  # after a problem it waits this long, then starts again with what is on the screen. After so many
 RETRY_LATER, LATER = 15, 40     # without a battle in between it calls the player and waits longer, and after so many it stops
@@ -68,6 +70,7 @@ class Bot:
         self.problem = False
         self.enough = False             # the player wants it to stop after the next battle
         self.resting = ""               # why it does nothing for a while
+        self.rested, self.break_began = 0.0, None   # seconds of breaks with full storages, and since when it takes one
         self.last_loot = self.league = None     # of the last base
         self.skipped = 0                # all bases skipped this run
         self.state = UNKNOWN            # the last screen it recognised, and its picture: shown by the app
@@ -91,6 +94,11 @@ class Bot:
     def upgrades_started(self) -> int:
         return self.upgrades.started
 
+    @property
+    def idle(self) -> float:
+        """The seconds of this run that were breaks with full storages: they say nothing about its pace."""
+        return self.rested + (0 if self.break_began is None else self.clock() - self.break_began)
+
     # --- basics -------------------------------------------------------------------------------------------------
     def check(self) -> None:
         if self.should_stop():
@@ -106,9 +114,14 @@ class Bot:
         self.check()
 
     def rest(self, minutes: float, why: str) -> None:
-        self.resting = why
-        self.wait(minutes * 60)
-        self.resting = ""
+        """Do nothing for a while. When its time is up meanwhile, it stops, and leaves the game as it is."""
+        self.resting, end = why, self.clock() + minutes * 60
+        try:
+            while (left := end - self.clock()) > 0.1:
+                self.wait(min(left, 60))
+                self._check_time()
+        finally:
+            self.resting = ""
 
     def look(self) -> screen.Seen:
         self.check()
@@ -187,7 +200,6 @@ class Bot:
         if self.state in (HOME, MENU, RESULTS, DIALOG, BLOCKED):
             self.normal = False                 # from here a new search begins; one the player opens is not the bot's own
         self.rest(minutes, "Tries again soon")
-        self._check_time()
 
     def _wait_for_game(self, unseen: Unseen) -> None:
         """Only the player can open the window again. Until then there is nothing to see and nothing to press. When it is only
@@ -294,6 +306,10 @@ class Bot:
                     self.wait(0.3)
                     continue
                 self._check_limits()
+                if self.cfg.rest_full and self.upgrades.nothing_to_gain:
+                    self._take_a_break()
+                    last_state, known_at = None, self.clock()
+                    continue
             if seen.state == SCOUT:
                 self._scout(seen)
             elif seen.state == BATTLE:          # the player's own battle, or one from before a stop
@@ -321,7 +337,6 @@ class Bot:
             self.passing += 1
         self.rest(minutes, {screen.OTHER_DEVICE: "Open on another device", screen.LOGIN: "Waits for you to log in"}.get(
             seen.reason, "Waits for the game"))
-        self._check_time()                          # before it takes the game back from the other device
         now = self.look()
         if now.reason == seen.reason and now.button:
             self.tap(now.button)
@@ -348,7 +363,20 @@ class Bot:
         if waits == 1:
             self.call(message)
         self.rest(minutes, "Waits for gold")
-        self._check_time()
+
+    def _take_a_break(self) -> None:
+        """What a battle brings now is lost. Look at the village again when the next upgrade is done, after an hour at the latest."""
+        name, left = self.upgrades.next_done() or ("", BREAK * 60)
+        minutes = min(left / 60 + 1, BREAK)
+        back = time_of(time.time() + minutes * 60)
+        self.log("Your storages are full, and nothing can be bought now. I take a break "
+                 + (f"until {name} is done, at {back}." if minutes < BREAK else f"and look at your village again at {back}."))
+        self.break_began = self.clock()
+        try:
+            self.rest(minutes, f"Waits until {back}, storages full")
+        finally:
+            self.rested, self.break_began = self.idle, None
+        self.looks, self.uncollected, self.lost = VILLAGE_LOOKS, True, 0
 
     def _take_the_boat(self) -> None:
         """The player left the game in the Builder Base. Zoomed out, the boat to the village is just above the picture."""

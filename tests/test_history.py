@@ -3,7 +3,7 @@ import time
 import pytest
 
 from cocfarm import history
-from cocfarm.history import History, by_account, growth, records, total
+from cocfarm.history import History, by_account, growth, night, records, total
 
 LOG = """\
 2026-12-22 01:10:00  Attacking: 805,310 gold, 690,220 elixir.
@@ -125,6 +125,45 @@ def test_the_sums_of_each_account(log):
     assert (sums[1].loot, sums[1].attacks, sums[1].skipped, sums[1].seconds) == (900_000, 2, 0, 26 * 60)
     assert (sums[2].loot, sums[2].walls, sums[2].skipped, sums[2].seconds) == (3_000_000, 1, 1, 14 * 60)
     assert sums[None] == total(made.runs[:3]) and total(made.runs) == sums[None] + sums[1] + sums[2]
+
+
+RESTED = """\
+2026-12-24 01:00:00  [2] Started, version 2.6.0.
+2026-12-24 01:00:05  [2] Account 3, level 99
+2026-12-24 01:10:00  [2] Battle 1 over: 600,000 gold, 400,000 elixir, bonus included.
+2026-12-24 01:12:00  [2] Your storages are full, and nothing can be bought now. I take a break and look at your village again at 2:12 AM.
+2026-12-24 02:12:00  [2] The game lost its connection.
+2026-12-24 02:13:00  [2] Your storages are full, and nothing can be bought now. I take a break until Cannon is done, at 2:43 AM.
+2026-12-24 02:44:00  [2] Started the upgrade of Archer Tower for 1,600,000 gold.
+2026-12-24 02:54:00  [2] Battle 2 over: 700,000 gold, 300,000 elixir, bonus included.
+2026-12-24 02:55:00  [2] Your storages are full, and nothing can be bought now. I take a break and look at your village again at 3:55 AM.
+2026-12-24 03:30:00  [2] You stopped it. Attacks: 2. Loot taken: about 1,300,000 gold, 700,000 elixir. Other upgrades: 1.
+2026-12-24 04:00:00  [2] Started, version 2.6.0.
+2026-12-24 04:00:05  [2] Account 4, level 98
+2026-12-24 04:10:00  [2] You stopped it. Attacks: 0.
+"""
+
+
+def test_a_break_is_no_time_of_farming(log):
+    log.write_text(RESTED, "utf-8")
+    made = History(log)
+    made.read()
+    assert [(run.end - run.start) / 60 for run in made.runs] == [12, 11, 10] and not made.now
+    assert [run.reason for run in made.runs] == ["Your storages are full, and nothing can be bought now."] * 2 + ["You stopped it."]
+    sums = by_account(made.runs)
+    assert list(sums) == [4, 3] and (sums[3].attacks, sums[3].loot, sums[3].seconds) == (2, 2_000_000, 23 * 60)
+
+
+def test_the_runs_of_one_night(log):
+    with open(log, "ab") as file:
+        file.write((SWITCHED + RESTED).encode())
+    made = History(log)
+    made.read()
+    one, both = night(made.runs, 1), night(made.runs, 3)
+    at = lambda text: time.mktime(time.strptime(f"2026-12-{text}", "%Y-%m-%d %H:%M"))
+    assert [(run.start, run.end) for run in one] == [(at("23 23:50"), at("24 00:06")), (at("24 00:20"), at("24 00:30"))]
+    assert total(one).attacks == 2 and total(both).attacks == 2 and len(both) == 2 and total(both).upgrades == 1
+    assert night(made.runs, 9) == [] and night(made.runs, 1, at("24 01:29")) == one and night(made.runs, 1, at("24 01:31")) == []
 
 
 def test_records_and_growth(log):

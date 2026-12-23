@@ -6,12 +6,13 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QHeaderView, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from .farm import DAY, HOUR, Farm, lasting
+from .dates import DAY, lately, minute_of
+from .farm import HOUR, Farm, lasting
 from .fields import UPGRADES, OnOff, Order, Segments, beside, field, named
 from .history import amount
 from .look import (CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET, Button, Light, Line, Meter, Panel, colour, cut,
                    figures, label, rule, titles)
-from .plots import clock, fill, lately, minute_of, short, table
+from .plots import clock, fill, short, table
 
 TABS = "Live", "Attack", "Upgrades", "Time"
 SHOWN = 100                                     # upgrades in their list, the last ones
@@ -314,6 +315,7 @@ class Village(QWidget):
         full.box.addWidget(label("FULL STORAGES", "heading"))
         full.box.addWidget(label("Stop when both have reached", "caption", True))
         full.box.addLayout(beside(self._field("stop_at_gold", "Gold"), self._field("stop_at_elixir", "Elixir")))
+        full.box.addWidget(self._field("rest_full"))
         full.box.addStretch()
 
         away = Panel()
@@ -399,9 +401,9 @@ class Village(QWidget):
         self.jobs.setVisible(bool(self.jobs.text()))
         ends = farm.ends()
         self.meter.show_done(ends[0] if ends else 0)
-        self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else "")
+        self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else farm.period())
         self.meter.setVisible(ends is not None)
-        self.left.setVisible(farm.farming)
+        self.left.setVisible(bool(self.left.text()))
         self.plan.setText(self._plans())
         self.plan.setVisible(bool(self.plan.text()))
 

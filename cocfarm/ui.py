@@ -280,7 +280,8 @@ class Window(QMainWindow):
     def _sample(self) -> QFrame:
         """A report as Discord shows it, with made-up numbers."""
         bot = SimpleNamespace(gold=34_250_000, elixir=35_810_000, dark=231_400, attacks=33, skipped=45, walls_built=6,
-                              upgrades_started=2, stored=(17_600_000, 18_100_000), account=SimpleNamespace(level=120))
+                              upgrades_started=2, idle=0, stored=(17_600_000, 18_100_000),
+                              account=SimpleNamespace(level=120))
         news = "Battle 33 over: 1,240,000 gold, 1,185,000 elixir, 7,150 dark elixir, bonus included."
         sent = reports.card(bot, 0, news, 80 * 60)["embeds"][0]
         text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", re.sub("<t:.*?>", "2 minutes ago", sent["description"]))
@@ -322,6 +323,9 @@ class Window(QMainWindow):
     def refresh(self) -> None:
         if time.monotonic() - self.searched >= SEARCH:
             self._find_games()
+        while self.history.read():
+            if self.history.read_to % history.PIECE == 0:           # a long log: the rest comes with the next look
+                break
         for farm in self.farms:
             if news := farm.news():
                 self.villages[farm].add_news(news)
@@ -329,6 +333,7 @@ class Window(QMainWindow):
             if farm.recognise():
                 self._arrange()
             farm.on_time()
+            farm.look_back(self.history.runs)
             way, now = self.ways[farm], farm.results()
             way.loot = short(now["gold"] + now["elixir"]) if now["attacks"] else ""
             says = farm.says().removeprefix("Farming, ")        # there is little room, and its light shows that it farms
@@ -370,12 +375,9 @@ class Window(QMainWindow):
             page.show_picture()
 
     def _show_history(self, page: QWidget) -> None:
-        """Read what is new in the log, and write the page again if that changes a number on it."""
+        """Write the page again if what is new in the log changes a number on it."""
         if page not in (self.control, self.past, self.life) and not isinstance(page, Village):
             return
-        while self.history.read():
-            if self.history.read_to % history.PIECE == 0:           # a long log: the rest comes with the next look
-                break
         runs = self.history.runs
         now = page, len(runs), [farm.session.busy for farm in self.farms], int(time.time() // 60), sum(
             len(run.battles) + len(run.walls) + len(run.upgrades) + len(run.accounts) + bool(run.reason) for run in runs)

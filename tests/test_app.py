@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QPushButton
 from cocfarm import config, farm, fields, history, phone, plots, remote, session, ui, update, web
 from cocfarm.accounts import Accounts
 from cocfarm.config import App, Config
+from cocfarm.dates import time_of
 from cocfarm.screen import Word
 from cocfarm.stop import Unseen
 from cocfarm.ui import Window, create_app
@@ -713,7 +714,7 @@ def test_four_accounts_at_once(several, folder):
     control.start.click()
     until(several, lambda: all(farming(several, farm)() for farm in farms))
     assert [farm.session.bot.cfg.min_gold for farm in farms] == [100_000, 200_000, 300_000, 400_000]
-    assert control.sums["farming"].text() == "4 of 4" and control.start.isHidden() and not control.stop.isHidden()
+    assert control.status.text() == "4 accounts are open, 4 farming" and control.start.isHidden() and not control.stop.isHidden()
     for n, farm in enumerate(farms):
         farm.session.bot.gold, farm.session.bot.attacks = 1_000_000 * (n + 1), n
     several.refresh()
@@ -815,7 +816,8 @@ def test_says_on_its_line_why_it_waits(several):
     several.refresh()
     assert several.villages[first].jobs.text() == "The builders work on: Laboratory 4 h 20 min, Archer Queen 22 h"
     first.stop()
-    until(several, lambda: several.ways[first].text().endswith("Not farming") and several.ways[first].light.name == farm.IDLE)
+    until(several, lambda: "\nNot farming. " in several.ways[first].text() and several.ways[first].light.name == farm.IDLE)
+    assert several.ways[first].text().endswith(": 2 attacks, 100.0 million loot") and several.ways[first].says == "Not farming"
 
 
 def test_a_window_that_is_closed_and_opened_again(several):
@@ -899,6 +901,41 @@ def test_shows_the_game_live(several):
     several.go(ui.HISTORY)
     until(several, lambda: not any(farm.session._watcher and farm.session._watcher.is_alive() for farm in several.farms))
     assert all(farm.session.live is None for farm in several.farms)
+
+
+def test_the_numbers_go_on_after_an_update(several, folder, monkeypatch):
+    """Also after a short pause, and when the app was opened again. After a longer one, the next night begins."""
+    first, control = several.farms[0], several.control
+    several.refresh()
+    assert control.sums["since"].text() == "\u2013" and control.cards[first].left.text() == "" and first.tells() == "Not farming"
+    whose = f"Account {first.account.number}, level 42"
+    (folder / "log.txt").write_text("".join([
+        line(9, "Started, version 2.5."), line(9, whose), line(8, "Battle 1 over: 9,000,000 gold, 9 elixir, bonus included."),
+        line(7, "Stopped by you. Attacks: 1."),
+        line(5, "Started, version 2.5."), line(5, whose), line(4.9, "[2] Started, version 2.5."),
+        line(4.8, "Battle 1 over: 1,000,000 gold, 900,000 elixir, bonus included."), line(4.4, "Upgraded 3 walls for 9 gold."),
+        line(4, "Stopped after the battle, as you wished. Attacks: 1."),
+        line(3, "Started, version 2.6."), line(3, whose), line(2, "Started the upgrade of Archer Tower for 5 gold."),
+        line(1, "Battle 1 over: 2,000,000 gold, 100,000 elixir, bonus included."), line(0.5, "Stopped by you. Attacks: 1.")]))
+    several.refresh()
+    now, began = first.results(), first.times[0]
+    assert [now[name] for name in ("gold", "elixir", "attacks", "walls_built", "upgrades_started")] == [3_000_000, 1_000_000, 2, 3, 1]
+    assert now["seconds"] == pytest.approx(3.5 * 3600, abs=3) and time.time() - began == pytest.approx(5 * 3600, abs=30)
+    assert control.sums["since"].text() == time_of(began) and control.sums["attacks"].text() == "2"
+    assert control.cards[first].left.text() == first.period() == f"{time_of(began)} to {time_of(first.times[1])}"
+    brought = "2 attacks, 4.0 million loot, 3 walls, 1 other upgrade"
+    assert first.tells() == f"Not farming. {first.period()}: {brought}"
+    first.start()
+    until(several, farming(several, first))
+    assert first.tells() == f"Farming, {brought}" and first.times[0] == began
+    first.session.bot.gold, first.session.bot.attacks = 500_000, 1
+    several.refresh()
+    assert control.cards[first].stats["gold"].text() == "3.5 M" and control.cards[first].stats["attacks"].text() == "3"
+    first.stop()
+    until(several, lambda: not first.session.busy)
+    monkeypatch.setattr(history, "NIGHT", 60)
+    several.refresh()
+    assert first.results()["gold"] == 500_000 and first.times[0] == first.session.started
 
 
 def test_the_battles_of_the_last_hour(several, folder):

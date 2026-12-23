@@ -11,7 +11,7 @@ from cocfarm import history, reports, web
 
 ADDRESS = "https://discord.com/api/webhooks/123456789012345678/" + "aB3_-" * 13
 BOT = SimpleNamespace(gold=34_936_394, elixir=36_103_115, dark=238_788, attacks=33, skipped=1, walls_built=6,
-                      upgrades_started=2, stored=(20_604_244, 21_735_412), account=SimpleNamespace(level=174))
+                      upgrades_started=2, idle=0, stored=(20_604_244, 21_735_412), account=SimpleNamespace(level=174))
 
 
 class Discord:
@@ -154,8 +154,10 @@ def test_the_last_report_has_the_sums_of_all_runs():
     assert "In all runs" not in reports.card(BOT, 0, "Stopped by you.", 12, reports.STOPPED, first)["embeds"][0]["description"]
 
 
-def test_the_loot_an_hour_comes_after_ten_minutes():
+def test_the_loot_an_hour_comes_after_ten_minutes(monkeypatch):
     def text(now):
         return said(reports.card(BOT, 0, "Attacking.", now))
 
     assert "Loot an hour: 53.3 million" in text(4800) and "an hour" not in text(500)
+    monkeypatch.setattr(BOT, "idle", 3600)                      # it took a break because the storages were full
+    assert "Loot an hour: 53.3 million" in text(4800 + 3600) and "an hour" not in text(3600 + 500)

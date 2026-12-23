@@ -5,6 +5,7 @@ import time
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QMenu, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
+from .dates import lately
 from .farm import HOUR, Farm
 from .fields import GROUPS, UPGRADES, field
 from .look import CYAN, DARK, DIM, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label, rule
@@ -71,7 +72,7 @@ class Card(Panel):
         self.walls.setText(farm.walls())        # an empty line stays there: all cards are of the same height
         ends = farm.ends()
         self.meter.show_done(ends[0] if ends else 0)
-        self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else "")
+        self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else farm.period())
         self.start.setText({"starting": "Stop", "running": "Stop", "stopping": "Stopping"}.get(mode, "Start"))
         self.start.setAccessibleName(f"{self.start.text()} {farm.title}")
         self.start.setEnabled(mode not in ("checking", "stopping"))
@@ -122,7 +123,7 @@ class Control(QWidget):
         frame = Panel(margins=(16, 11, 16, 11), accent=MAGENTA)
         row, self.sums = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("dark", "DARK ELIXIR", DARK),
                                   ("an_hour", "AN HOUR", CYAN), ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK),
-                                  ("farming", "FARMING", INK)))
+                                  ("since", "SINCE", INK)))
         frame.box.addLayout(row)
         outer.addWidget(frame)
 
@@ -195,7 +196,8 @@ class Control(QWidget):
         for name in ("gold", "elixir", "dark", "attacks", "walls_built"):
             self.sums[name].setText(short(sum(one[name] for one in now)))
         self.sums["an_hour"].setText(short(sum(farm.results()["an_hour"] for farm in busy)))
-        self.sums["farming"].setText(f"{len(busy)} of {len(self.farms)}")
+        began = min((farm.times[0] for farm in self.farms if farm.times[0]), default=0)
+        self.sums["since"].setText(lately(began) if began else "\u2013")
         waits = sum(bool(farm.session.bot and farm.session.bot.resting) for farm in busy)
         self.status.setText(f"{count(len(self.farms), 'account is', 'accounts are')} open"
                             + (f", {len(busy) - waits} farming" if busy else ", none is farming") + f", {waits} waiting" * bool(waits))

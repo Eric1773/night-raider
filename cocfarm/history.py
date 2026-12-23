@@ -4,6 +4,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field, fields, replace
 
+NIGHT = 3600                # seconds between two runs, at most, that belong together
 PIECE = 1_000_000           # bytes of the log that are read at once, so that a long one does not hold up the window
 AMOUNTS = r"([\d,]+) gold, ([\d,]+) elixir"
 FARM = re.compile(r"\[(\d+)\] ")              # with several windows of the game: the lines of all but the first one begin so
@@ -15,7 +16,8 @@ UPGRADE = re.compile(r"(?:Started the upgrade of|Upgraded the equipment) (.+?) f
 MINES = re.compile(rf"Emptied your mines and collectors: {AMOUNTS}")
 ACCOUNT = re.compile(r"Account (\d+), level (\d+)")
 END = re.compile(r"(.+?) Attacks: \d+\.(?: Loot taken: |$)")
-
+BREAK = re.compile(r"(Your storages are full, and nothing can be bought now\.)")
+AGAIN = re.compile("Attacking: |Skipping: |Upgraded |Started the upgrade |Emptied your |Account ")   # it is over
 
 LISTS = "battles", "dark", "walls", "upgrades", "mines", "seen", "fights"     # of a run
 
@@ -26,6 +28,7 @@ class Run:
     end: float                                      # so far, while it goes on
     farm: int = 1                                   # the number of its window: several can farm at the same time
     reason: str = ""                                # why it stopped
+    again: bool = False                             # it goes on after a break
     battles: list = field(default_factory=list)     # (time, gold, elixir)
     dark: list = field(default_factory=list)        # (time, dark elixir) of those that brought some
     walls: list = field(default_factory=list)       # (time, how many, what they cost)
@@ -65,6 +68,7 @@ class History:
         self.runs: list[Run] = []
         self.read_to, self.rest = 0, b""            # how far the file is read, and the start of its last line
         self.now: dict[int, Run] = {}               # the run that goes on in each window
+        self.breaks = {}                            # {window: whose village it is} where the bot takes a break
         self.offer = {}                             # the loot of the base that is attacked there
         self.hour = "", 0.0                         # of the last line: working out the time of each one takes long
 
@@ -99,8 +103,10 @@ class History:
         farm = 1
         if found := FARM.match(says):
             farm, says = int(found[1]), says[found.end():]
-        if STARTED.match(says) or farm not in self.now and says.startswith("Attacking: "):
-            self.now[farm] = Run(now, now, farm)
+        again = farm in self.breaks and AGAIN.match(says)
+        if STARTED.match(says) or again or farm not in self.now and says.startswith("Attacking: "):
+            whose = self.breaks.pop(farm, [])
+            self.now[farm] = Run(now, now, farm, again=bool(again), accounts=whose if again else [])
             self.runs.append(self.now[farm])
         if farm not in self.now:
             return
@@ -128,8 +134,10 @@ class History:
         elif found := ACCOUNT.match(says):
             whose = int(found[1])
             run.accounts.append((now, self.same.get(whose, whose), int(found[2])))
-        elif found := END.match(says):
+        elif found := BREAK.match(says) or END.match(says):
             run.reason = found[1]
+            if found.re is BREAK:                   # what comes after it counts as another run
+                self.breaks[farm] = run.accounts[-1:]
             del self.now[farm]
 
 
@@ -145,6 +153,7 @@ class Sum:
     skipped: int = 0
     seconds: float = 0
     dark: int = 0               # dark elixir, which is no part of the loot below
+    upgrades: int = 0           # all but walls
 
     def __add__(self, other):
         return Sum(*(getattr(self, f.name) + getattr(other, f.name) for f in fields(self)))
@@ -173,12 +182,12 @@ def total(runs, start: float = 0, end: float = float("inf")) -> Sum:
     for run in runs:
         if run.end < start or run.start >= end:
             continue
-        battles, walls, mines, dark = ([one for one in those if start <= one[0] < end]
-                                       for those in (run.battles, run.walls, run.mines, run.dark))
+        battles, walls, mines, dark, upgrades = ([one for one in those if start <= one[0] < end] for those in (
+            run.battles, run.walls, run.mines, run.dark, run.upgrades))
         made += Sum(sum(gold for _, gold, _ in battles), sum(elixir for *_, elixir in battles), len(battles),
                     sum(many for _, many, _ in walls), sum(paid for *_, paid in walls), sum(a + b for _, a, b in mines),
                     sum(start <= at < end and not attacked for at, _, _, attacked in run.seen),
-                    max(0, min(run.end, end) - max(run.start, until)), sum(much for _, much in dark))
+                    max(0, min(run.end, end) - max(run.start, until)), sum(much for _, much in dark), len(upgrades))
         until = max(until, run.end)
     return made
 
@@ -192,6 +201,21 @@ def only(runs, number: int | None) -> list[Run]:
                 lists = {name: [one for one in getattr(run, name) if start <= one[0] < end] for name in LISTS}
                 made.append(replace(run, start=max(run.start, start), end=min(run.end, end), whole=run, **lists))
     return made
+
+
+def night(runs, number: int, before: float = 0) -> list[Run]:
+    """The last runs of this account that belong together: between two of them the bot took a break, or it was only a short
+    pause, as for an update. With `before`, those that a run goes on with that began at this moment."""
+    made, first = [], int(before)
+    for run in reversed(runs):
+        if before and run.start >= int(before) or number not in [whose for whose, *_ in run.parts()]:
+            continue
+        for part in reversed(only([run], number)):
+            if first and first - part.end > NIGHT and not (made and made[-1].again):
+                return made[::-1]
+            made.append(part)
+            first = part.start
+    return made[::-1]
 
 
 def by_account(runs, since: float = 0) -> dict[int | None, Sum]:

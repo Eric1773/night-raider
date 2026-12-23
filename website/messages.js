@@ -54,7 +54,7 @@ const Messages = (() => {
       ["Walls: none is left to upgrade. I look again after 40 battles.", "Twice it went through the whole Build list with plenty of loot and found no wall: all of yours are as high as your Town Hall allows. The builder that stayed free for them can work now, too. Switch “When no wall is left, use all builders” on for that."],
       ["Walls: I found none in the Build list, so I look once more after the next battle.", "One look can miss a wall. When the next one finds none either, the app knows that none is left."],
       ["Walls: I found none in the Build list that there is enough loot for.", "The game writes a price in red when it is too high, and in a small window that can hardly be read. The app looks again when there is a quarter more loot."],
-      ["Storages: gold and elixir are full. What the next battles bring of it is lost, until something is bought.", "Three battles in a row brought loot, and the numbers stayed the same. So everything that the loot can go into is done, too expensive for your storages, or waits for a builder. Free the last builder, or let the bot attack with another account."],
+      ["Storages: gold and elixir are full. What the next battles bring of it is lost, until something is bought.", "Three battles in a row brought loot, and the numbers stayed the same. So everything that the loot can go into is done, too expensive for your storages, or waits for a builder. Free the last builder, or let the bot attack with another account. It can also take a break until something can be bought: that is a switch on the page Time."],
     ]],
     ["When it upgrades", [
       ["Looking for upgrades: heroes.", "Enough gold, elixir or dark elixir has come together for the next upgrade, or a builder has just finished. So the app opens the Build menu and looks through that page."],
@@ -72,6 +72,8 @@ const Messages = (() => {
       ["Buildings: I stopped here, because the window to upgrade Cannon looks different.", "Something looked different than expected, so it pressed nothing more and spent nothing there. upgrades_problem.png in the log folder shows what it saw. After three such times in a row it leaves upgrades alone for ten battles."],
     ]],
     ["When it waits", [
+      ["Your storages are full, and nothing can be bought now. I take a break until Cannon is done, at 3:15 PM.", "What a battle brings would be lost, so the app attacks nobody. As soon as that builder is free it looks for the next upgrade, and then it farms on. It does this only when “Take a break until something can be bought” is on, on the page Time."],
+      ["Your storages are full, and nothing can be bought now. I take a break and look at your village again at 3:15 PM.", "The same, but no upgrade is done within an hour. After an hour the app looks at your village anyway: you may have spent something, or changed your settings."],
       ["The game window is minimized. Open it again and I go on by myself. It can stay behind other windows.", "Windows does not draw a minimized window, so there is nothing to see. The app waits and goes on as soon as the window is open. Your time limit keeps running."],
       ["The game window was closed. Open it again and I go on by myself. It can stay behind other windows.", "The app waits until Clash of Clans is open again, and goes on when your village is loaded."],
       ["You use another window of the game, and a press always goes to the one that was used last. I go on here when you use another program, or after a minute without mouse and keyboard.", "Google Play Games gives every click to the window of the game that was used last, whichever one it was meant for. So the bot would press in the village where you are playing. It waits instead. Your time limit keeps running."],
@@ -93,8 +95,8 @@ const Messages = (() => {
       ["Your phone says: stop now.", "It stops as if you had pressed Stop. If you did not write that, press “New link” on the page Phone: then the old link does nothing any more."],
     ]],
     ["New versions", [
-      ["2.5.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
-      ["2.6.0 did not work here, so 2.5.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
+      ["2.6.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
+      ["2.7.0 did not work here, so 2.6.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
     ]],
     ["When it stops", [
       ["Stopped by you.", "You pressed Stop or F8."],

@@ -59,8 +59,9 @@ def card(bot, started: float, news: str, now: float, kind=FARMING, ever=None) ->
              ", ".join((count(bot.attacks, "attack", "attacks"), count(bot.skipped, "base skipped", "bases skipped"),
                         count(bot.walls_built, "wall upgraded", "walls upgraded"),
                         *[count(bot.upgrades_started, "other upgrade", "other upgrades")] * bool(bot.upgrades_started)))]
-    if now - started >= PACE and bot.attacks:
-        lines.append(f"Loot an hour: {amount((bot.gold + bot.elixir) / (now - started) * 3600)}")
+    busy = now - started - bot.idle
+    if busy >= PACE and bot.attacks:
+        lines.append(f"Loot an hour: {amount((bot.gold + bot.elixir) / busy * 3600)}")
     if bot.stored:
         lines.append("In your storages: {:,} gold, {:,} elixir".format(*bot.stored))
     if ever and ever.attacks > bot.attacks:

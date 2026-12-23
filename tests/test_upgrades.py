@@ -57,6 +57,18 @@ def test_looks_again_only_when_something_has_changed():
     assert names(game) == ["Cannon"] and game.opened.count(VILLAGE) == 3 and len(game.attacked) == 4
 
 
+def test_takes_a_break_while_nothing_can_be_bought(capsys):
+    """Until the next builder is done, or for an hour. Then it buys, and farms until the storages are full again."""
+    page = [Item("Cannon", {GOLD: 9_000_000}, busy=True, takes=2_000), Item("Archer Tower", {GOLD: 1_600_000})]
+    game = FakeGame([RICH], menu={VILLAGE: page}, builders=0, storages=(3_500_000, 3_500_000), most=4_000_000, bored=300)
+    bot, reason = play(game, max_minutes=330, max_attacks=0, builders_free=0, rest_full=True, **ALL)
+    said = capsys.readouterr().out
+    assert reason == "Reached the time limit." and names(game) == ["Archer Tower"] and bot.attacks == 9
+    assert said.count("I take a break until Cannon is done, at ") == 1 and not bot.resting
+    assert 4 * 3600 < bot.idle < 330 * 60 - 9 * 60, "the time of its breaks"
+    assert said.count("I take a break and look at your village again at ") == said.count("The game lost its connection.") == 5
+
+
 def test_says_what_the_next_one_costs(capsys):
     game = FakeGame([RICH], menu=menu(), builders=2, lab=1, storages=(50_000, 60_000), dark_elixir=70_000)
     play(game, max_attacks=1, **{**ALL, "buildings": False, "pets": False, "equipment": False})

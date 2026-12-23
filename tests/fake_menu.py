@@ -10,7 +10,7 @@ RED, WHITE = (255, 100, 95), (255, 255, 255)
 @dataclass
 class Item:
     """One card. `new`: a building that has to be placed first. `asks`: what the window calls it, if that is not the name on
-    the card. `locked`: it has no price yet."""
+    the card. `locked`: it has no price yet. `takes`: seconds until it is done, if that is to happen."""
     name: str
     costs: dict = field(default_factory=dict)
     level: int = 5
@@ -19,6 +19,7 @@ class Item:
     new: bool = False
     locked: bool = False
     asks: str = ""
+    takes: float = 0
 
 
 class Menu:
@@ -32,6 +33,15 @@ class Menu:
         self.page, self.asking, self.placing, self.started = VILLAGE, None, False, []
         self.under_way = None                                   # its window stays open and tells that it is being upgraded
         self.opened = []                                    # the pages that were looked at
+
+    def work(self, seconds):
+        for page, items in (self.menu or {}).items():
+            for item in items:
+                if item.busy and item.takes:
+                    item.takes = max(0, item.takes - seconds)
+                    if not item.takes:
+                        item.busy = False
+                        setattr(self, WORKERS[page], getattr(self, WORKERS[page]) + 1)
 
     def has(self, costs):
         return all((self.have if kind in self.have else self.other)[kind] >= amount for kind, amount in costs.items())
@@ -106,7 +116,7 @@ class Menu:
             if item.busy:
                 d.rectangle((0.735 * w, y - 0.03 * h, 0.9 * w, y + 0.046 * h), (80, 180, 50))
                 at_left(item.name, 0.742 * w, y, 18)
-                at_right("1d 3h", 0.965 * w, y, 16)
+                at_right("{}m {}s".format(*map(int, divmod(item.takes, 60))) if item.takes else "1d 3h", 0.965 * w, y, 16)
                 continue
             text(str(item.level), 0.75 * w, y + 0.02 * h, 12)
             at_left(item.name, (0.804 if ores else 0.777) * w, y, 18)

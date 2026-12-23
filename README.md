@@ -19,11 +19,12 @@ It changes nothing in the files of the game and never asks for a password.
   are left and how long they take, and once none is left, all your builders can work, if you want that.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows
   every village live and the loot of each battle of the last hour, starts and stops all of them or just one, and counts what
-  they bring. While you play in one of the windows, the bot waits in the others.
+  they bring, over a whole night. While you play in one of the windows, the bot waits in the others.
 - Every account has all of its settings for itself. A table shows them side by side, and only what you change in its column
   "All" is changed for all of them.
 - It can start and stop each account every day at the times you set, and it stops after a number of attacks, after a time, at
-  full storages or when no wall is left. It loads the game again when the connection is lost.
+  full storages or when no wall is left. Or it takes a break while your storages are full, and goes on when a builder can work
+  on something new. It loads the game again when the connection is lost.
 - It listens to your phone, if you want that: scan a code, and then write “status”, “start” or “stop 2” from anywhere. The
   messages go through [ntfy.sh](https://ntfy.sh), in a channel with a long random name that only you know.
 - It installs new versions from inside the app, if you want that: it takes the code from here, compares its checksum, waits

@@ -789,12 +789,18 @@ def test_goes_on_trying_through_the_night():
 
 
 def test_tells_the_app_why_it_waits():
-    bot, said = Bot(FakeGame([RICH]), None, Config(resume_minutes=1, max_minutes=0), lambda _: None), []
-    bot.wait, bot.look = lambda seconds: said.append((bot.resting, seconds)), lambda: screen.Seen(screen.HOME)
+    game, said = FakeGame([RICH]), []
+    bot = Bot(game, None, Config(resume_minutes=1, max_minutes=0), lambda _: None, clock=game.clock, sleep=game.sleep)
+
+    def wait(seconds):
+        said.append((bot.resting, seconds))
+        game.now += seconds
+
+    bot.wait, bot.look = wait, lambda: screen.Seen(screen.HOME)
     bot._try_again(Problem("Something went wrong."))
     bot._give_way(screen.Seen(BLOCKED, reason=screen.OTHER_DEVICE))
     bot._give_way(screen.Seen(BLOCKED, reason=screen.LOGIN))
-    assert said == [("Tries again soon", 180), ("Open on another device", 60), ("", 5), ("Waits for you to log in", 60), ("", 5)]
+    assert said == [("Tries again soon", 60)] * 3 + [("Open on another device", 60), ("", 5), ("Waits for you to log in", 60), ("", 5)]
 
 
 def test_does_not_wait_any_longer_if_it_shall_stop_after_the_battle():
@@ -817,9 +823,10 @@ def test_a_run_that_goes_on_after_an_update_keeps_its_limits():
 
 
 def test_a_search_the_player_opens_while_it_waits_is_not_its_own():
-    bot = Bot(FakeGame([RICH]), None, Config(max_minutes=0), lambda _: None)
+    game = FakeGame([RICH])
+    bot = Bot(game, None, Config(max_minutes=0), lambda _: None, clock=game.clock, sleep=game.sleep)
     for state, own in ((RESULTS, False), (MENU, False), (BLOCKED, False), (SCOUT, True)):
-        bot.normal, bot.state, bot.troubles, bot.wait = True, state, 0, lambda _: None
+        bot.normal, bot.state, bot.troubles = True, state, 0
         bot._try_again(Problem("Something went wrong."))
         assert bot.normal is own
 

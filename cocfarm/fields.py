@@ -72,6 +72,7 @@ GROUPS = {
         Setting("daily_until", "Stop at", "time"),
         Setting("stop_at_gold", "Gold", step=500_000, high=100_000_000, zero="Off", short="Stop when storages have gold"),
         Setting("stop_at_elixir", "Elixir", step=500_000, high=100_000_000, zero="Off", short="and elixir"),
+        Setting("rest_full", "Take a break until something can be bought", "switch", short="Break while storages are full"),
         Setting("resume_minutes", "Take the game back after", step=1, high=1440, zero="Never", suffix=MINUTES,
                 short="Back from another device after"),
         Setting("keep_trying", "After a problem, wait a little and try again", "switch", short="Try again after a problem"),

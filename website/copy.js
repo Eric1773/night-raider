@@ -15,7 +15,7 @@ const Copy = (() => {
   /* --- the settings, each with its title and its field, as in the app ----------------------------------------------- */
   const STANDARD = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
     end_when_idle_seconds: 25, end_early: true, collect: true, order: "heroes lab buildings walls pets", first: "", heroes: false, lab: false, buildings: false, walls: true,
-    pets: false, equipment: false, builders_free: 1, last_builder: false, stop_walls: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
+    pets: false, equipment: false, builders_free: 1, last_builder: false, stop_walls: false, rest_full: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
     max_minutes: 60, resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, daily: false, daily_at: 1320, daily_stop: false, daily_until: 420, reports: true };
   const number = (title, step, high, more = {}) => ({ kind: "number", title, step, high, low: 0, zero: "", suffix: "", ...more });
   const flag = (title, short) => ({ kind: "switch", title, short }), choice = (title, options, short) => ({ kind: "choice", title, options, short }), clock = title => ({ kind: "time", title });
@@ -52,6 +52,7 @@ const Copy = (() => {
       daily: flag("Start every day"), daily_at: clock("Start at"), daily_stop: flag("Stop every day"), daily_until: clock("Stop at"),
       stop_at_gold: number("Gold", 500_000, 100_000_000, { zero: "Off", short: "Stop when storages have gold" }),
       stop_at_elixir: number("Elixir", 500_000, 100_000_000, { zero: "Off", short: "and elixir" }),
+      rest_full: flag("Take a break until something can be bought", "Break while storages are full"),
       resume_minutes: number("Take the game back after", 1, 1440, { zero: "Never", suffix: " min", short: "Back from another device after" }),
       keep_trying: flag("After a problem, wait a little and try again", "Try again after a problem"),
       reports: flag("Report this account in Discord", "Reports in Discord"),
@@ -152,9 +153,11 @@ const Copy = (() => {
       return !this.farming ? "Not farming" : waits ? (this.player.game.screen === "lost" ? "Waits for the connection" : "Open on another device") : this.bot.enough ? "Farming, until this battle is over" : "Farming";
     }
     get results() {
-      const b = this.bot || { gold: 0, elixir: 0, dark: 0, attacks: 0, walls: 0, skipped: 0, seconds: 0 };
-      return { gold: b.gold, elixir: b.elixir, dark: b.dark, attacks: b.attacks, walls: b.walls, skipped: b.skipped, seconds: b.seconds, an_hour: b.seconds > 120 ? (b.gold + b.elixir) / b.seconds * 3600 : 0 };
+      const r = Object.fromEntries(["gold", "elixir", "dark", "attacks", "walls", "skipped", "seconds"].map(name => [name, (this.earlier?.[name] || 0) + (this.bot?.[name] || 0)]));
+      return { ...r, an_hour: r.seconds > 120 ? (r.gold + r.elixir) / r.seconds * 3600 : 0 };
     }
+    /* From when to when it has farmed, once it does nothing. */
+    get period() { return this.bot && !this.farming ? `${hour(this.since)} to ${hour(this.player.began + this.bot.seconds)}` : ""; }
     /* How many walls are left at their lowest level, and how long they take at the pace of this run. */
     get toGo() {
       if (!this.cfg.walls || !this.bot || !this.bot.attacks) return "";
@@ -172,9 +175,10 @@ const Copy = (() => {
     }
     start() {
       if (this.farming) return;
-      if (this.bot) this.runs.push(this.run());
+      if (this.bot) { this.runs.push(this.run()); this.earlier = this.results; }        // the numbers go on after a short pause
       this.battles = []; this.walls = [];
       this.player.start();
+      this.since ??= this.player.began;
     }
     run() { return { account: this, battles: this.battles, walls: this.walls, start: this.player.began, end: this.player.began + this.bot.seconds, reason: this.farming ? "It is still farming." : this.bot.reason }; }
     said(time, text) {
@@ -323,7 +327,7 @@ const Copy = (() => {
 
   /* All accounts at a glance. */
   const CONTROL = () => {
-    const status = says(""), sums = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["dark", "Dark elixir", "d"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"], ["farming", "Farming"]]);
+    const status = says(""), sums = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["dark", "Dark elixir", "d"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"], ["since", "Since"]]);
     const soon = button("Stop all after battle", () => { for (const a of accounts) if (a.farming) a.bot.enough = true; refresh(); }), stop = button("Stop all", () => { for (const a of accounts) a.player.stop(); }, "n-large n-stop");
     const start = button("Start all", () => { for (const a of accounts) a.start(); }, "n-large n-go");
     const cards = accounts.map(a => {
@@ -341,7 +345,7 @@ const Copy = (() => {
         now.tell({ gold: short(r.gold), elixir: short(r.elixir), an_hour: short(r.an_hour), attacks: fmt(r.attacks), walls: fmt(r.walls) });
         toGo.textContent = a.toGo || "\u00a0";
         done.tell(ends ? ends[0] : 0);
-        left.textContent = ends ? `${ends[1]} left` : a.farming ? "No limit" : "";
+        left.textContent = ends ? `${ends[1]} left` : a.farming ? "No limit" : a.period;
         after.hidden = !a.farming; after.setAttribute("aria-pressed", !!(a.farming && a.bot.enough));
         go.textContent = a.farming ? "Stop" : "Start"; go.className = `n-button ${a.farming ? "n-stop" : "n-go"}`; go.setAttribute("aria-label", `${go.textContent} ${a.title}`);
       } };
@@ -352,7 +356,7 @@ const Copy = (() => {
     return { children: [head("Control", status, soon, stop, start), plate("m", sums.box), make("div", { className: `n-cards n-of${cards.length}` }, ...cards.map(c => c.box)), chart.box, plate("", tag("What happens"), box)], tell: () => {
       const on = accounts.filter(a => a.farming), all = accounts.map(a => a.results), sum = key => all.reduce((n, r) => n + r[key], 0);
       status.textContent = `${some(accounts.length, "account is", "accounts are")} open, ${on.length ? `${on.length} farming` : "none is farming"}`;
-      sums.tell({ gold: short(sum("gold")), elixir: short(sum("elixir")), dark: short(sum("dark")), an_hour: short(on.reduce((n, a) => n + a.results.an_hour, 0)), attacks: fmt(sum("attacks")), walls: fmt(sum("walls")), farming: `${on.length} of ${accounts.length}` });
+      sums.tell({ gold: short(sum("gold")), elixir: short(sum("elixir")), dark: short(sum("dark")), an_hour: short(on.reduce((n, a) => n + a.results.an_hour, 0)), attacks: fmt(sum("attacks")), walls: fmt(sum("walls")), since: accounts.some(a => a.since) ? hour(Math.min(...accounts.flatMap(a => a.since ?? []))) : "\u2013" });
       soon.hidden = stop.hidden = !on.length; start.hidden = on.length === accounts.length; start.textContent = on.length ? "Start the others" : "Start all";
       soon.disabled = on.every(a => a.bot.enough);
       cards.forEach(card => card.tell());
@@ -399,7 +403,7 @@ const Copy = (() => {
       tell = () => {
         const r = a.results, ends = a.ends;
         now.tell({ gold: fmt(r.gold), elixir: fmt(r.elixir), dark: fmt(r.dark), an_hour: short(r.an_hour), attacks: fmt(r.attacks), walls: fmt(r.walls), skipped: fmt(r.skipped), time: lasted(r.seconds) });
-        done.tell(ends ? ends[0] : 0); left.textContent = ends ? `${ends[1]} left` : a.farming ? "No limit" : ""; seen.textContent = a.player.seen;
+        done.tell(ends ? ends[0] : 0); left.textContent = ends ? `${ends[1]} left` : a.farming ? "No limit" : a.period; seen.textContent = a.player.seen;
         toGo.textContent = a.toGo; toGo.hidden = !a.toGo;
       };
     }
@@ -430,7 +434,7 @@ const Copy = (() => {
     if (tab === "Time") parts = [make("div", { className: "n-both" },
       make("div", {}, plate(CYAN, heading("One run"), pair(of("max_minutes", "Stop after"), of("max_attacks", "Or after so many attacks")), says("You can type 6h, or 6h 30m."), turn("stop_walls")),
         plate("", heading("Every day"), make("div", { className: "n-daily" }, turn("daily", "Start at"), of("daily_at"), turn("daily_stop", "Stop at"), of("daily_until")), says("The app and the game must be open then. The app keeps the PC awake."))),
-      make("div", {}, plate("g", heading("Full storages"), says("Stop when both have reached"), pair(of("stop_at_gold", "Gold"), of("stop_at_elixir", "Elixir"))),
+      make("div", {}, plate("", heading("Full storages"), says("Stop when both have reached"), pair(of("stop_at_gold", "Gold"), of("stop_at_elixir", "Elixir")), turn("rest_full")),
         plate("", heading("While you are away"), of("resume_minutes", "If you play on another device, go on here after"), turn("keep_trying"))))];
     const panel = named(make("div", { className: `n-page n-${tab.toLowerCase()}`, id: "n-tabpage" }, ...parts), { role: "tabpanel", "aria-label": tab });
     const top = head(a.name, status, check, after, go);
@@ -564,8 +568,9 @@ const Copy = (() => {
     stop: a => !a.farming ? `${a.does}.` : (a.said(clockOf(a), "Your phone says: stop after this battle."), a.bot.enough = true, "Stops after the battle that is on."),
     now: a => !a.farming ? `${a.does}.` : (a.said(clockOf(a), "Your phone says: stop now."), a.player.stop(), "Stops now."),
     status: a => {
-      const { attacks, gold, elixir, an_hour } = a.results, ends = a.ends;
-      return [[a.does, ...attacks ? [some(attacks, "attack", "attacks"), `${amount(gold + elixir)} loot`] : [], ...a.farming && an_hour ? [`${amount(an_hour)} an hour`] : []].join(", "), a.toGo, ends && `${ends[1]} left`]
+      const { attacks, gold, elixir, walls, an_hour } = a.results, ends = a.ends, does = a.farming ? a.does : attacks ? `${a.does}. ${a.period}` : a.does;
+      const brought = attacks ? [some(attacks, "attack", "attacks"), `${amount(gold + elixir)} loot`, ...walls ? [some(walls, "wall", "walls")] : [], ...a.farming && an_hour ? [`${amount(an_hour)} an hour`] : []].join(", ") : "";
+      return [does + (brought ? `${a.farming ? "," : ":"} ${brought}` : ""), a.toGo, ends && `${ends[1]} left`]
         .filter(Boolean).map(line => `${line}.`).join("\n");
     },
   };

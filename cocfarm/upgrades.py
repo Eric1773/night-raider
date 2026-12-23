@@ -11,6 +11,7 @@ from difflib import SequenceMatcher
 from . import buildlist, screen
 from .buildlist import ARMY, EQUIPMENT, KINDS, PETS, SCROLLS, SIDE, STEP, VILLAGE, Unsure
 
+USES = {"heroes": KINDS[1:], "lab": KINDS[1:], "buildings": KINDS[:2], "walls": KINDS[:2], "pets": KINDS[1:]}  # the loot they take
 PAGES = {"heroes": VILLAGE, "lab": ARMY, "buildings": VILLAGE, "pets": PETS, "equipment": EQUIPMENT}
 NAMES = {"heroes": "Heroes", "lab": "Laboratory", "buildings": "Buildings", "pets": "Pets", "equipment": "Equipment"}
 WORKERS = {"heroes": "builders", "lab": "laboratory", "buildings": "builders", "pets": "pet house"}
@@ -73,6 +74,7 @@ class Upgrades:
         self.still = dict.fromkeys(KINDS, 0)        # battles in a row that brought no more of it
         self.same = dict.fromkeys(KINDS, 0)         # and after which there was exactly as much
         self.counted = None                         # how many battles there had been at the last count
+        self.dark = False                           # it could read how much dark elixir there is
         self.saved = dict.fromkeys(KINDS, 0)        # for upgrades that come first and cannot be paid yet
 
     @property
@@ -85,14 +87,17 @@ class Upgrades:
         steps = [step for step in [*self.cfg.order.split(), "equipment"] if getattr(self.cfg, step)]
         ready = stored is not None and not self.bot.stranger and not self.pause
         self.pause, self.visits = max(0, self.pause - 1), self.visits + 1
+        bought = self.started + self.bot.walls_built
         if stored:
             before, dark = self.have, screen.read_dark(self.bot.reader, self.bot.frame)
-            self.have = dict(zip(KINDS, (*stored, dark or 0)))
+            self.have, self.dark = dict(zip(KINDS, (*stored, dark or 0))), dark is not None
             if self.counted != self.bot.attacks:            # else this is another look after the same battle
                 self.counted = self.bot.attacks
                 self.still = {kind: (self.still[kind] + 1) * (self.have[kind] <= before[kind]) for kind in KINDS}
                 self.same = {kind: (self.same[kind] + 1) * (self.have[kind] == before[kind] > 0) for kind in KINDS}
                 self._tell_full()
+            else:                                           # the player can have spent some
+                self.same = {kind: self.same[kind] * (self.have[kind] >= before[kind]) for kind in KINDS}
         self.saved, done = dict.fromkeys(KINDS, 0), False
         try:
             for step in steps:
@@ -107,6 +112,9 @@ class Upgrades:
         except Unsure as problem:                           # the rest has time until after the next battle
             self._leave(step, problem)
             return True
+        finally:
+            if self.started + self.bot.walls_built > bought:
+                self.same = dict.fromkeys(KINDS, 0)
         self._close()
         return done
 
@@ -287,6 +295,28 @@ class Upgrades:
     def full(self, kind) -> bool:
         """The storage for this kind of loot is full: battles bring some, and there is as much as before."""
         return self.same[kind] >= SAME
+
+    @property
+    def nothing_to_gain(self) -> bool:
+        """All storages are full of which something is bought, and still nothing can be: what the next battle brings is lost. After
+        a problem that is not so sure."""
+        steps = [step for step in USES if getattr(self.cfg, step) and not (step == "walls" and self.bot.walls.finished)]
+        kinds = {kind for step in steps for kind in USES[step]} or set(KINDS[:2])
+        return not (self.failures or self.pause or self.bot.walls.failures) \
+            and all(self.full(kind) for kind in kinds if kind != "dark elixir" or self.dark)
+
+    def next_done(self) -> tuple[str, float] | None:
+        """(what is done first of all that is being upgraded, seconds until then), as the Build menu says."""
+        jobs, pages = {}, dict.fromkeys(PAGES[step] for step in ("buildings", "lab", "pets")
+                                        if getattr(self.cfg, step) or step == "buildings")
+        try:
+            for page in pages:
+                if self.list.show(page) is not None:
+                    jobs |= buildlist.running(self.list.read(SIDE))
+            self._close()
+        except Unsure:
+            self._close()
+        return min(((nice(name), left) for name, left in jobs.items() if left), key=lambda job: job[1], default=None)
 
     def _worth_a_look(self, last) -> bool:
         """There is loot for something now that could not be paid at the last look, or that was a while ago, or what the player

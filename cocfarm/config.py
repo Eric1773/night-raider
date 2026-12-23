@@ -58,6 +58,7 @@ class Config:
     keep_trying: bool = True           # after a problem, wait a little and try again
     stop_at_gold: int = 0              # stop once BOTH storages reach these; 0 = off
     stop_at_elixir: int = 0
+    rest_full: bool = False            # take a break while the storages are full and nothing can be bought
     daily: bool = False                # start by itself once a day
     daily_at: int = 22 * 60            # at this time: minutes since midnight
     daily_stop: bool = False           # and stop by itself once a day, after the battle that is on

@@ -67,7 +67,7 @@ class FakeGame(Menu):
     `boat`: the player left the game in the Builder Base, and this is where the boat to the village is, once the map is zoomed
     out and moved down. `reach`: how far the map of a battle can be moved up, as a part of the picture. `fee`: the gold that
     each base costs which it shows. `most`: what fits into each storage. `lost`: the price of a wall that costs more than there
-    is cannot be read. `lag`: seconds until the picture shows what a press has done. `slides`: seconds that a new page takes
+    is cannot be read. `bored`: after so many seconds without a press the game wants to be loaded again. `lag`: seconds until the picture shows what a press has done. `slides`: seconds that a new page takes
     until it is in its place."""
 
     menu_title = "Buildings & Heroes"
@@ -79,8 +79,8 @@ class FakeGame(Menu):
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
                  alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1),
                  elsewhere=None, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
-                 reach=0.36, fee=0, most=0, lost=False, lag=0.0, slides=0.0):
-        self.most, self.lost = most, lost
+                 reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0):
+        self.most, self.lost, self.bored, self.last = most, lost, bored, 0.0
         self.lag, self.slides, self.late, self.hasty = lag, slides, -slides, 0
         self.set_up(menu, lab, pets, dark_elixir, ores, reduced)
         self.sale, self.alone, self.selects, self.smeared, self.rings = sale, alone, selects, smeared, rings
@@ -112,6 +112,9 @@ class FakeGame(Menu):
 
     def sleep(self, seconds):
         self.now += seconds
+        self.work(seconds)
+        if self.bored and self.now - self.last > self.bored and self.state == "home":
+            self.state, self.offline, self.behind = "offline", 1, "home"
         if self.state == "popup" and self.leaves and self.now > self.home_at + self.leaves:
             self.state = "home"
         if self.state == "battle" and self.landed:
@@ -158,6 +161,7 @@ class FakeGame(Menu):
             self.state, self.lost_at, self.listed, self.asking, self.cut = "offline", self.now, False, None, None
 
     def my_turn(self):
+        self.last = self.now
         self.seen()
         if self.elsewhere and self.elsewhere[0](self):
             self.elsewhere_until, self.elsewhere = self.now + self.elsewhere[1], None
