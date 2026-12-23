@@ -9,11 +9,12 @@ POOR, RICH = (100_000, 90_000), (900_000, 650_000)
 
 
 def play(game, reader=None, keep_picture=lambda name, image: None, keep_record=lambda row: None, accounts=None,
-         time_is_up=lambda: False, call=lambda message: None, spent=(0, 0), **settings):
+         time_is_up=lambda: False, call=lambda message: None, spent=(0, 0), trace=lambda message: None, **settings):
     random.seed(1)
     log = []
     bot = Bot(game, reader or QuickReader(game), Config(**settings), log.append, clock=game.clock, sleep=game.sleep,
-              keep_picture=keep_picture, keep_record=keep_record, accounts=accounts, time_is_up=time_is_up, call=call, spent=spent)
+              trace=trace, keep_picture=keep_picture, keep_record=keep_record, accounts=accounts, time_is_up=time_is_up, call=call,
+              spent=spent)
     reason = bot.run()
     print("\n".join(log))
     assert not game.ranked, "pressed the ranked button"

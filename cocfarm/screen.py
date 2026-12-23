@@ -37,6 +37,7 @@ OFFER = re.compile("youneedmore|buythemissing")     # what it says when somethin
 SEVERAL = "upgradetheselected"      # in the question about several walls, without spaces: only walls.py says yes to it
 ENDING = re.compile("wantto(end|surrender)|endthefight")        # in the question whether to end a battle, without spaces
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
+ENDS = "whether to end the battle"
 # Your own gold and elixir, up to their coin and drop, which can look like one more digit: from left to right, the middles
 # of the two lines, and half their height. Then where the last digit begins at the earliest. The open Build list moves them
 # to the left.
@@ -58,7 +59,7 @@ MOST_BONUS = 1_000_000      # the same for the bonus after a battle, gold and el
 MOST_DARK = 100_000         # and for the dark elixir of a battle
 EVENT = 3                   # an event can bring this many times as much
 LARGE = 996                 # pixels: the height of the game in a large window
-THREADS = 4                 # of the processor for reading, and never more than half of them: the game needs it too
+THREADS = 4, 8              # of the processor for reading: a quarter of them, but at least and at most so many
 
 
 def plain(text: str) -> str:
@@ -91,7 +92,8 @@ class Reader:
 
     def __init__(self):
         from rapidocr import RapidOCR
-        threads = min(THREADS, (os.cpu_count() or 2) // 2) or 1
+        there, (least, most) = os.cpu_count() or 2, THREADS
+        threads = min(max(there // 4, least), most, there // 2) or 1        # never more than half of them: the game needs it too
         self._ocr = RapidOCR(params={"Global.log_level": "error", "EngineConfig.onnxruntime.inter_op_num_threads": 1,
                                      "EngineConfig.onnxruntime.intra_op_num_threads": threads})
 
@@ -166,7 +168,7 @@ def read_battle(reader, image) -> list[Word]:
     return words
 
 
-def same(image, other, box) -> bool:
+def same(image, other, box=(0, 0, 1, 1)) -> bool:
     """Nothing moved in this part between two pictures. Small animations and a pressed row do not count."""
     return image.shape == other.shape and cv2.absdiff(part(image, box), part(other, box)).mean() < 8
 
@@ -251,7 +253,7 @@ def classify(words: list[Word]) -> Seen:
     if end and not okay and not again:
         return seen(BATTLE, end)
     if okay and not again and ENDING.search(_together(said(words))):
-        return seen(DIALOG, okay)               # the bot's own question, which costs nothing, whatever is read behind it
+        return seen(DIALOG, okay, ENDS)         # the bot's own question, which costs nothing, whatever is read behind it
     money = about_money(words)
     for phrase in BLOCKED_WORDS:
         if phrase in text:

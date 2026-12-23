@@ -55,7 +55,8 @@ Python 3.13 with PySide6, OpenCV and RapidOCR.
   app itself. `fields.py`: every setting with its title and its field. `look.py`: colors, buttons and panels. `plots.py`:
   charts and tables.
 - `cocfarm/session.py`: runs the bot behind it, one for each window of the game. `farm.py`: what the pages know about one of
-  them. `bot.py`: the farming loop. `battle.py`: one attack.
+  them. `bot.py`: the farming loop. `pages.py`: goes from one page of the game to the next as fast as the game does.
+  `battle.py`: one attack.
 - `cocfarm/upgrades.py` and `walls.py`: what the loot goes into between two attacks. `buildlist.py`: the Build menu of the
   game.
 - `cocfarm/screen.py`: turns text on the screen into a state, a button and numbers. `window.py`: pictures and input.

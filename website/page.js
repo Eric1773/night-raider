@@ -6,7 +6,7 @@
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-2.4.0-Web-Setup.exe", SHA256 = "C48A90AC3D8A1FF6B62140172C85DD81F464B67A232B7D48714ED7BF9462E0D7";
+  const SETUP = "NightRaider-2.5.0-Web-Setup.exe", SHA256 = "C48A90AC3D8A1FF6B62140172C85DD81F464B67A232B7D48714ED7BF9462E0D7";
 
   const $ = id => document.getElementById(id), fmt = Demo.fmt, { make } = Copy;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -86,6 +86,7 @@
   ];
   const FIVE = ["Version of Night Raider: ", "What I wanted to do: ", "What the app said last: ", "Size and shape of the game window: ", "Since when it happens: "].join("\n");
   const CHANGES = [
+    ["2.5", "Goes on as soon as the game does. The bot knows each page again by its button, so it presses that right when it shows up, instead of reading the whole page first. Windows no longer slows it down to save power while other windows are in front, and it uses more of a strong processor, so it reads about twice as fast. Buys walls and starts upgrades with less waiting, too."],
     ["2.4", "The control page has a chart with the loot of each battle of the last hour, in the color of its account. Counts dark elixir, too: in each battle, on every page and in the reports. When the app is missing in the list of installed programs of Windows, the next update puts it back there."],
     ["2.3", "You can name the upgrades that come first, such as Archer or Army Camp: it starts no other one of the same kind before them, and saves the loot for them. Reads your storages right when the time of an upgrade in the village shines through beside the number. Before, it could buy a wall without counting it, and then left the walls alone until after the next battle."],
     ["2.2", "Listens to your phone, if you want that: write “status”, “start” or “stop” from anywhere, for all accounts or for one of them, and it answers and tells you when a bot has stopped. Nothing to sign up for: scan a code, and that is it. New versions are installed from inside the app, between two battles, and your accounts go on farming. A run can also end when no wall is left to upgrade."],

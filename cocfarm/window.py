@@ -86,6 +86,8 @@ _PROTOTYPES = {
     },
     kernel32: {
         "SetThreadExecutionState": ([wintypes.DWORD], wintypes.DWORD),
+        "GetCurrentProcess": ([], wintypes.HANDLE),
+        "SetProcessInformation": ([wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD], wintypes.BOOL),
         "GetTickCount": ([], wintypes.DWORD),
         "OpenProcess": ([wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
         "CloseHandle": ([wintypes.HANDLE], wintypes.BOOL),
@@ -165,6 +167,14 @@ def keep_awake(yes: bool = True) -> None:
     """The PC does not go to sleep by itself for as long as the thread that called this runs, or until it calls this with
     `yes` = False. The screen may turn off."""
     kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED * yes)
+
+
+def at_full_speed() -> None:
+    """Windows slows down programs that are not in front, to save power. Then it takes two to three times as long to read a
+    picture of the game. From now on it does not do that to this one."""
+    POWER_THROTTLING, SPEED = 4, 1                                  # Process..., PROCESS_POWER_THROTTLING_EXECUTION_...
+    wish = (wintypes.ULONG * 3)(1, SPEED, 0)                        # the version of this, what it is about, how much of it to save
+    kernel32.SetProcessInformation(kernel32.GetCurrentProcess(), POWER_THROTTLING, ctypes.byref(wish), ctypes.sizeof(wish))
 
 
 def paint_frame(window: int, back: str, ink: str, edge: str) -> None:

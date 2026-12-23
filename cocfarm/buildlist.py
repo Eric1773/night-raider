@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from . import screen
 
 STEP = 0.65                 # how far one drag moves the list, in parts of the screen's height
+PAUSE = 0.3                 # seconds between two pictures while a window opens or closes
 SCROLLS = 25                # drags through the list before it gives up on finding something: enough for down and up again
 
 # Parts of the screen that are read on their own. On the whole screen, small text is sometimes missed.
@@ -196,6 +197,7 @@ class BuildList:
         self.last = None, None, []      # the last picture, the part of it that was read, and its words
         self.page = ""                  # the one that is open
         self.jobs = {}                  # {name: when it is done} of what the builders are working on
+        self.shown = None               # what was in the storages in the last look after a payment
 
     def read(self, part=ALL) -> list[screen.Word]:
         """The words on this part of the last picture."""
@@ -206,15 +208,24 @@ class BuildList:
                 self.jobs = {name: time.time() + left for name, left in jobs.items() if left}
         return self.last[2]
 
-    def until(self, check, part=ALL, looks=3):
-        """What `check` makes of the words on this part of the screen, looking again while that is nothing. Without a
-        part, it reads for itself."""
-        for _ in range(looks):
-            self.bot.wait(1)
-            self.bot.frame = self.bot.game.grab()
-            if found := check(self.read(part) if part else []):
-                return found
-        return None
+    def until(self, check, part=ALL, seconds=3):
+        """What `check` makes of the words on this part of the screen, as soon as nothing moves there. While that is nothing, it
+        looks again, for so many seconds. Without a part, it reads for itself."""
+        last, end = self.bot.frame, self.bot.clock() + seconds
+        while True:
+            self.bot.wait(PAUSE)
+            self.bot.frame, late = self.bot.game.grab(), self.bot.clock() >= end
+            if late or screen.same(last, self.bot.frame, part or ALL):
+                if found := check(self.read(part) if part else []):
+                    return found
+            if late:
+                return None
+            last = self.bot.frame
+
+    def counted(self, now) -> bool:
+        """The storages show the same as in the last look. After a payment, they count down for a moment."""
+        before, self.shown = self.shown, now
+        return now == before
 
     def open(self) -> bool:
         """Open the list. True if it was closed: then it starts at its top."""
@@ -283,4 +294,4 @@ class BuildList:
                 self.bot.tap(at)
             else:
                 return
-            self.bot.wait(1)
+            self.bot.pages.settle(self.bot.frame, 1)

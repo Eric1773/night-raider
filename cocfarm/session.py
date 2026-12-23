@@ -30,7 +30,8 @@ def open_window(find):
     """`find()` returns the window of the game to work in."""
     if sys.platform != "win32":
         raise RuntimeError("This bot needs Windows with Google Play Games.")
-    from .window import GameWindow, stop_key_pressed
+    from .window import GameWindow, at_full_speed, stop_key_pressed
+    at_full_speed()
     return GameWindow(find), stop_key_pressed
 
 

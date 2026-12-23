@@ -4,7 +4,7 @@ from collections import Counter, deque
 from math import hypot
 
 from . import screen
-from .screen import ARMY, BATTLE, BLOCKED, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT
+from .screen import ARMY, BATTLE, BLOCKED, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
 from .stop import Problem
 
 TROOP_KEYS, SIEGE_KEY, HERO_KEYS, SPELL_KEYS = "123456789", "Z", "QWER", "ASDF"
@@ -33,6 +33,7 @@ LOWEST = 0.73               # below it are the buttons and the troop bar: the ma
 MOVE_UP = (0.5, 0.66), (0.5, 0.26)      # across the middle of the base, where no troop can land
 
 DEPTH = 44                  # tiles from one side of a base to the other
+ZOOM = 1                    # seconds that the map still moves after it was zoomed out. The troop bar stands still
 
 WAVES = 3                   # the spells are cast in this many parts
 WAVE_SECONDS = (6, 17)      # between two waves: at least, and at most. A rage spell works for 18 seconds
@@ -207,8 +208,10 @@ class Battle:
         random.shuffle(sides)                       # another side of the base each time
         left = self.bar() or self.bar()
         army = self.bot.army(left)
+        self.wait(max(0, self.begun + ZOOM - self.clock()))
         self.bot.trace(f"On the troop bar: {list(left.values())}" + (f", most likely {list(army.values())}" if army != left else ""))
         if self.cfg.deploy == "loot_side":
+            self.bot.frame = self.bot.game.grab()
             storages = screen.elixir_storages(self.bot.frame)
             close = closest_sides(storages, self.loot if any(self.loot) else (1, 1))
             sides.sort(key=lambda side: side not in close)
@@ -411,10 +414,10 @@ class Battle:
         watched_from = changed_at = self.clock()
         left, destroyed, won = self.loot, None, None
         while True:
-            seen = self.bot.look()
+            seen = self.bot.pages.arrived() or self.bot.look()
             now = self.clock()
             if seen.state == RESULTS:
-                won = self._winnings(seen)
+                won = self._winnings()
                 break
             if seen.state in (HOME, MENU, ARMY, SCOUT, LOST, BLOCKED):
                 break                               # the player went home already: the loop goes on from there
@@ -435,8 +438,9 @@ class Battle:
                     changed_at = self.clock()
                 elif not self._worth_more():
                     self._end(seen, "Only a little loot still comes in, ending the battle.")
-            self.wait(1)
+            self.bot.pages.expect(RESULTS)
         if self.loot:
+            self.bot.trace(f"The course of this battle: {self._story()}")
             got = won or screen.Won(max(0, self.loot[0] - left[0]), max(0, self.loot[1] - left[1]))
             self.bot.finished(self, got, sure=bool(won))
 
@@ -444,26 +448,39 @@ class Battle:
         if why != self.ended:
             self.bot.log(why)
             self.ended = why
-        self.tap(seen.button)
-        self.wait(1)
-        confirm = self.bot.look()
-        if confirm.state == DIALOG:
-            self.tap(confirm.button)
+        self.bot.pages.turn(seen)
+        for _ in range(5):
+            asked = self.bot.pages.arrived() or self.bot.look()
+            if asked.state == DIALOG and self.bot.pages.steady(asked):
+                self.bot.pages.turn(asked)
+                return
+            if asked.state not in (DIALOG, BATTLE, UNKNOWN):
+                return
+            self.wait(0.2)
 
-    def _winnings(self, seen) -> screen.Won | None:
-        """The loot on the results screen. Its numbers show up late and count up: look until they stand still."""
-        won = self._possible(screen.winnings(seen.words))
-        for _ in range(8):
-            self.wait(1)
-            seen = self.bot.look()
-            if seen.state != RESULTS:
+    def _story(self) -> str:
+        """Seconds since the last hero was dropped, thousands of loot taken and percent destroyed, every five seconds."""
+        looks, said = [], None
+        for at, loot, percent in self.course:
+            if said is None or at - said >= 5 or at == self.course[-1][0]:
+                looks.append(f"{at - self.landed_at:.0f} s {loot / 1000:.0f}k {percent}%")
+                said = at
+        return ", ".join(looks)
+
+    def _winnings(self) -> screen.Won | None:
+        """The loot on the results screen. Its numbers show up late and count up: look until they stand still, and are not
+        less than what was taken in the battle. That can have been read wrong, so it does not wait for it for long."""
+        won, since = None, self.clock()
+        while self.clock() - since < 10:
+            now = self._possible(screen.read_winnings(self.bot.reader, self.bot.frame))
+            if now and now == won and (now.gold + now.elixir - now.bonus >= 0.9 * self.taken or self.clock() - since > 3):
                 return won
-            now = self._possible(screen.winnings(seen.words))
-            if now and won and now[:3] == won[:3]:
-                break
             won = now or won
-        close = self._possible(screen.read_winnings(self.bot.reader, self.bot.frame))       # dark elixir has small digits
-        return won._replace(dark=close.dark) if won and close else won or close
+            self.wait(0.4)
+            self.bot.frame = self.bot.game.grab()
+            if not self.bot.pages.shows(RESULTS) and self.bot.look().state != RESULTS:
+                break
+        return won
 
     def _possible(self, won) -> screen.Won | None:
         """What was won, or None when that is more than there was: then a digit too many was read, and it would spoil the

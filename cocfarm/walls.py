@@ -197,7 +197,8 @@ class Walls:
             raise Unsure("the window to confirm looks different.")
         self.bot.tap(confirm)
         had = budget[kind] + self._keep(kind)
-        if not self.list.until(lambda words: self._paid(kind, cost, had), None, looks=5):
+        if not self.list.until(lambda words: self._paid(kind, cost, had), None, 5):
+            self.bot.trace(self.doubt)
             raise Unsure(f"the game says that there is not enough {kind} for one." if screen.offers_gems(self.list.read())
                          else "Confirm did nothing.")
         budget[kind] -= cost
@@ -241,6 +242,7 @@ class Walls:
             for _ in range(1 if ten else ones):
                 self.bot.tap(add[0 if ten else -1])
                 self.bot.wait(0.4)
+            self.bot.wait(0.7)                              # the number can still be the one from before
             many = self.list.until(selected, BAR)
             if not many or many > most:
                 raise Unsure("I could not select several of them.")
@@ -253,9 +255,10 @@ class Walls:
         what was spent since. Not to the last digit: one is misread now and then."""
         last = dict(zip(KINDS, self.stored))
         now = screen.read_one(self.bot.reader, self.bot.frame, kind, screen.rests(cost, last[kind], had))
-        if screen.window_open(self.bot.frame) or now is None \
-                or not any(cost / 2 < before - now < cost * 3 / 2 for before in (last[kind], had)):
-            self.bot.trace(f"Walls: {cost:,} {kind} is not paid yet. Before {self.stored} or {had:,}, now {now}")
+        less = [before - now for before in (last[kind], had)] if now is not None else []
+        if screen.window_open(self.bot.frame) or not any(cost / 2 < paid < cost * 3 / 2 for paid in less) \
+                or not self.list.counted(now) and cost not in less:
+            self.doubt = f"Walls: {cost:,} {kind} is not paid. Before {self.stored} or {had:,}, now {now}"
             return False
         self.stored = self.bot.stored = tuple({**last, kind: now}.values())
         return True

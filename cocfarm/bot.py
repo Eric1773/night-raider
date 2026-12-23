@@ -7,6 +7,7 @@ from .accounts import Accounts
 from .battle import Armies, Battle
 from .buildlist import BuildList
 from .config import Config
+from .pages import Pages
 from .screen import ARMY, AWAY, BATTLE, BLOCKED, BUILDER_BASE, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
 from .stop import NotItsTurn, Problem, Stop, Unseen
 from .upgrades import Upgrades
@@ -29,7 +30,8 @@ RETRY_MINUTES, SOON = 3, 5  # after a problem it waits this long, then starts ag
 RETRY_LATER, LATER = 15, 40     # without a battle in between it calls the player and waits longer, and after so many it stops
 PASSING_LIMIT = 40          # looks at a message that should go away by itself before it stops
 BOAT, BOAT_LIMIT = (0.787, 0.365), 3        # in the Builder Base, when it shows its upper end. Tries to take it before it stops
-BETWEEN = 20                # seconds from one battle to the next, about
+PUZZLED = 6                 # seconds on a screen that it does not know until it tries to leave it, and looks less often
+BETWEEN = 15                # seconds from one battle to the next, about
 OF_A_RUN = "max_attacks", "max_minutes", "resume_minutes", "keep_trying"        # these go on when another account is opened
 PATIENCE = 30               # seconds without a game window before it calls the player
 LOST_WAITS = (15, 60, 300)  # seconds it waits before it loads the game again, each time the connection is lost
@@ -75,6 +77,7 @@ class Bot:
         self.uncollected, self.collected = True, [0, 0]     # gold and elixir from the mines and collectors
         self.armies = Armies()
         self.stored = None              # gold and elixir in the storages, as last read
+        self.pages = Pages(self)
 
     def army(self, bar: dict[float, int]) -> dict[float, int]:
         """What is on the troop bar before the first troop is dropped, together with what was there in the last battles."""
@@ -118,8 +121,12 @@ class Bot:
             self.shape = self.frame.shape
             self.trace("The picture of the game is {1} x {0}".format(*self.shape))
         seen = screen.classify(self.reader.words(self.frame))
-        if seen.state == UNKNOWN and not seen.reason and self.frame.shape[0] < screen.LARGE:
+        if seen.state == UNKNOWN and not seen.reason and self.frame.shape[0] < screen.LARGE and not self.pages.loading:
             seen = screen.classify(self.reader.words(screen.enlarged(self.frame)))      # in a small window, words get lost
+        self.pages.learn(seen)
+        return self.saw(seen)
+
+    def saw(self, seen) -> screen.Seen:
         if seen.state != self.state:
             self.trace(f"Screen: {seen.state}")
             self.state = seen.state
@@ -203,8 +210,9 @@ class Bot:
         known_at = self.clock()
         last_state, repeats = None, 0
         reacts = False                          # a press has changed the screen, so this way of sending input works
+        self.pages.next = None
         while True:
-            seen = self.look()
+            seen = self.pages.arrived() or self.look()
             now = self.clock()
             if self.normal and screen.offers_gems(seen.words) and (seen.state not in (BLOCKED, LOST) or
                                                                    seen.reason == screen.MONEY):
@@ -217,7 +225,7 @@ class Bot:
                     continue
                 if now - known_at > UNKNOWN_LIMIT:
                     raise Problem("I do not recognise this screen, so I stopped.")
-                if now - known_at > 6 and not screen.about_money(seen.words):
+                if now - known_at > PUZZLED and not screen.about_money(seen.words):
                     if at := screen.close_button(self.frame, seen.words):
                         self.tap(at)            # a window or list the player left open
                     elif last_state not in (ARMY, SCOUT) and (at := screen.way_home(seen.words)):
@@ -228,7 +236,13 @@ class Bot:
                     elif self.troubles and now - known_at > LEAVING:
                         self.press("back")      # still there after minutes, so nothing is loading: this key leaves most
                         self.wait(5)            # pages, and it buys nothing
-                self.wait(1)
+                if self.pages.next is None:
+                    self.wait(0.3 if now - known_at < PUZZLED else 1)
+                continue
+            if seen.state == last_state != SCOUT and self.pages.reacting:
+                self.wait(0.3)                  # the last press may still take effect
+                continue
+            if not self.pages.steady(seen):
                 continue
             if seen.state == last_state and seen.state != SCOUT:
                 repeats += 1
@@ -277,7 +291,7 @@ class Bot:
                     raise Problem("I press Attack, but the game does not show me a base, so I stopped.")
                 if self.looks and self._look_after(seen):
                     last_state, known_at = None, self.clock()
-                    self.wait(1)
+                    self.wait(0.3)
                     continue
                 self._check_limits()
             if seen.state == SCOUT:
@@ -285,9 +299,8 @@ class Bot:
             elif seen.state == BATTLE:          # the player's own battle, or one from before a stop
                 Battle(self, None).fight()
             else:                               # home, menu, army, results, dialog, lost: one button moves it on
-                self.tap(seen.button)
+                self.pages.turn(seen)
                 self.normal = self.normal or seen.state == MENU
-                self.wait(2)
             known_at = self.clock()
 
     def _give_way(self, seen) -> None:
@@ -357,7 +370,7 @@ class Bot:
         self.looks -= 1
         stored = self._read_storages()
         if stored is None and self.looks:
-            return True                         # after a battle, its numbers show up later than its buttons
+            return self._not_yet()
         if stored:
             if stored[0] < LOW_GOLD and not self.short:
                 self.log(f"There are only {stored[0]:,} gold left, and each search costs some, so I attack the next base "
@@ -369,9 +382,15 @@ class Bot:
             if self.cfg.collect and self._collect(stored):
                 return True
         done = self.upgrades.visit(stored, last_look=not self.looks)        # with the walls at their place among them
-        if done is not None:
-            self.looks = 0
-        return done is not False
+        if done is None:
+            return self._not_yet()
+        self.looks = 0
+        return done
+
+    def _not_yet(self) -> bool:
+        """After a battle, the numbers of the village show up later than its buttons. So it looks again, a little later each time."""
+        self.wait(0.3 * (VILLAGE_LOOKS - self.looks))
+        return True
 
     def _meet(self) -> None:
         """Look whose village this is. Each account has settings of its own. One that has none yet gets those of this run,
@@ -410,9 +429,9 @@ class Bot:
 
     def _read_storages(self) -> tuple[int, int] | None:
         """Gold and elixir in the storages. They count up after a battle, and a coin that flies by can hide a digit or look
-        like one, so two pictures in a row have to agree. After four, the last one counts."""
+        like one, so two pictures in a row have to agree. After eight, the last one counts."""
         last = screen.read_storages(self.reader, self.frame)
-        for _ in range(3):
+        for _ in range(7):
             if last is None:
                 return None
             self.stored = last
@@ -473,10 +492,10 @@ class Bot:
 
     def _scout(self, seen) -> None:
         self.found = True
-        loot = screen.loot(seen.words)
-        if loot is None:
-            self.wait(0.7)
-            seen = self.look()                  # numbers may still have been fading in
+        loot, looks = screen.loot(seen.words), 0
+        while loot is None and looks < 3:
+            self.wait(0.5)
+            seen, looks = self.look(), looks + 1        # the numbers may still have been fading in
             if seen.state != SCOUT:
                 return
             loot = screen.loot(seen.words)
@@ -511,13 +530,11 @@ class Bot:
         if self.skips > self.cfg.max_skips:
             raise Stop(f"Skipped {self.cfg.max_skips} bases in a row. Lower your loot minimums.")
         self.last_loot = loot
-        self.tap(seen.button)
-        self.wait(2)
+        self.pages.turn(seen)
 
     # --- fighting ----------------------------------------------------------------------------------------------
     def _attack(self, loot) -> None:
         self.game.zoom_out()
-        self.wait(1)
         battle = Battle(self, loot)
         battle.deploy()
         if self.look().state == SCOUT:          # still waiting for the first troop

@@ -157,7 +157,7 @@ class Upgrades:
         self.trying = card.name
         free, budget = self._free(step), self._budget()
         self.bot.tap(card.at)
-        offer = self.list.until(lambda _: buildlist.offer(self.bot.reader, self.bot.frame), None, looks=5)
+        offer = self.list.until(lambda _: buildlist.offer(self.bot.reader, self.bot.frame), None, 5)
         if not offer:
             raise Unsure(f"the window to upgrade {nice(card.name)} looks different.")
         self.bot.trace(f"{NAMES[step]}: the window says {offer}")
@@ -168,7 +168,8 @@ class Upgrades:
             self._close()
             return True
         self.bot.tap(offer.at)
-        if not self.list.until(lambda _: self._paid(step, offer, free), None, looks=6):
+        if not self.list.until(lambda _: self._paid(step, offer, free), None, 6):
+            self.bot.trace(self.doubt)
             words = self.list.read()
             raise Unsure(f"the game says that there is not enough for {nice(offer.name)}." if screen.offers_gems(words)
                          else f"Confirm did nothing for {nice(offer.name)}.")
@@ -324,6 +325,7 @@ class Upgrades:
 
     def _paid(self, step, offer, free) -> bool:
         """It has started: the window says so, or it is gone, and there is less loot, or somebody less to do the work."""
+        self.doubt = f"{NAMES[step]}: the window to upgrade it is still there"
         if screen.window_open(self.bot.frame):
             begun = buildlist.begun(self.bot.reader, self.bot.frame)
             if not begun or not same_name(begun[0], offer.name) or (begun[1] or offer.level) < offer.level:
@@ -338,8 +340,10 @@ class Upgrades:
                for kind, price in offer.costs.items()}
         less = all(now[kind] is not None and price / 2 < self.have[kind] - now[kind] < price * 3 / 2
                    for kind, price in offer.costs.items())
+        if less and not self.list.counted(now) and any(self.have[kind] - now[kind] != price for kind, price in offer.costs.items()):
+            return False
         working = self._free(step)
-        self.bot.trace(f"{NAMES[step]}: before {self.have}, {free} free, now {now}, {working} free")
+        self.doubt = f"{NAMES[step]}: before {self.have}, {free} free, now {now}, {working} free"
         if not less and (working is None or free is None or working >= free):
             return False
         for kind, price in offer.costs.items():

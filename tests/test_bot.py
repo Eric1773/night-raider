@@ -30,6 +30,26 @@ def test_full_cycle_skips_poor_and_attacks_rich(reader):
     assert bot.elixir == pytest.approx(2 * (0.8 * RICH[1] + BONUS[1]), rel=0.01) and bot.dark == 2 * 7236
 
 
+@pytest.mark.parametrize("lag, slides, seconds", [(0.1, 0, 30), (0.4, 0.5, 40), (1.2, 0.6, 50)])
+def test_goes_on_as_soon_as_the_next_page_is_there(lag, slides, seconds):
+    """And while the game is slow, it does not press a button twice: the second time would be for the page that comes."""
+    game, ends = FakeGame([POOR, RICH], lag=lag, slides=slides), []
+    bot, reason = play(game, max_attacks=3, keep_record=lambda row: ends.append((game.now, row["seconds"])))
+    assert reason == "Reached the attack limit." and not game.hasty and game.attacked == [RICH] * 3
+    between = [end - lasted - before for (before, _), (end, lasted) in zip(ends, ends[1:])]
+    print(between)
+    assert max(between) < seconds
+
+
+def test_writes_down_the_course_of_a_battle():
+    lines = []
+    play(FakeGame([RICH]), max_attacks=1, trace=lines.append)
+    course = next(line for line in lines if line.startswith("The course of this battle: "))
+    times, loot, percent = (list(map(int, column)) for column in zip(*re.findall(r"(-?\d+) s (\d+)k (\d+)%", course)))
+    assert len(times) > 5 and all(b - a >= 5 for a, b in zip(times, times[1:-1]))
+    assert loot == sorted(loot) and loot[-1] == 0.8 * sum(RICH) / 1000 and percent == sorted(percent)
+
+
 def test_tries_another_side_when_nothing_lands(monkeypatch):
     monkeypatch.setattr("random.shuffle", lambda sides: None)       # starts at the blocked side
     game = FakeGame([RICH], blocked="side")

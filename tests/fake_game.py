@@ -1,6 +1,8 @@
 """A pretend Clash of Clans that draws its screens as pictures and reacts to taps and keys."""
 from contextlib import nullcontext
+from functools import cache
 
+import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -10,6 +12,7 @@ from cocfarm.stop import NotItsTurn, Unseen
 from tests.fake_menu import COLOURS, VILLAGE, Menu
 
 W, H = 1280, 720
+font_of = cache(ImageFont.load_default)
 BUTTONS = {"home": ("Battle", 95, 635), "builder base": ("Battle", 95, 635), "menu": ("Find a Match", 164, 488), "ranked": ("Find a Match", 465, 480),
            "army": ("Attack!", 1070, 620), "scout": ("Next", 1200, 530), "battle": ("Surrender", 95, 565),
            "confirm": ("Okay", 750, 440), "results": ("Return\nHome", 640, 617), "cancel": ("Return\nHome", 70, 650),
@@ -64,7 +67,8 @@ class FakeGame(Menu):
     `boat`: the player left the game in the Builder Base, and this is where the boat to the village is, once the map is zoomed
     out and moved down. `reach`: how far the map of a battle can be moved up, as a part of the picture. `fee`: the gold that
     each base costs which it shows. `most`: what fits into each storage. `lost`: the price of a wall that costs more than there
-    is cannot be read."""
+    is cannot be read. `lag`: seconds until the picture shows what a press has done. `slides`: seconds that a new page takes
+    until it is in its place."""
 
     menu_title = "Buildings & Heroes"
 
@@ -75,8 +79,9 @@ class FakeGame(Menu):
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
                  alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1),
                  elsewhere=None, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
-                 reach=0.36, fee=0, most=0, lost=False):
+                 reach=0.36, fee=0, most=0, lost=False, lag=0.0, slides=0.0):
         self.most, self.lost = most, lost
+        self.lag, self.slides, self.late, self.hasty = lag, slides, -slides, 0
         self.set_up(menu, lab, pets, dark_elixir, ores, reduced)
         self.sale, self.alone, self.selects, self.smeared, self.rings = sale, alone, selects, smeared, rings
         self.many, self.asked, self.rounds = None, None, []         # walls selected together, the question, what was upgraded
@@ -164,6 +169,9 @@ class FakeGame(Menu):
         self.taps.append((self.state, x, y))
         if self.deaf:
             return
+        if self.lag and self.state in BUTTONS and near(x, y, self.state):
+            self.hasty += self.now < self.late          # the picture does not show yet what the last press has done
+            self.late = self.now + self.lag
         if self.now < self.clouds:
             self.cancelled = self.cancelled or near(x, y, "cancel")
             return
@@ -402,13 +410,15 @@ class FakeGame(Menu):
 
     def grab(self):
         self.seen()
+        if self.now < self.late:
+            return self.picture
         im = Image.new("RGB", (W, H), (70, 110, 50))
         d = ImageDraw.Draw(im)
 
         texts = []
 
         def text(s, x, y, size=26, colour=(255, 255, 255)):
-            font = ImageFont.load_default(size)
+            font = font_of(size)
             d.text((x, y), s, colour, font, "mm", stroke_width=2, stroke_fill=(0, 0, 0), align="center")
             box = tuple(map(int, d.textbbox((x, y), s, font, "mm")))
             texts.append((s, box, im.crop(box)))
@@ -421,7 +431,11 @@ class FakeGame(Menu):
                     lines, (x0, y0, x1, y1) = s.split("\n"), box
                     self.words += [Word(line, (x0 + x1) / 2 / W, (y0 + (y1 - y0) * (i + 0.5) / len(lines)) / H, (x1 - x0) / W)
                                    for i, line in enumerate(lines)]
-            self.picture = np.array(im)[:, :, ::-1].copy()
+            self.picture = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
+            if self.now < self.late + self.slides:              # the page comes in from the right
+                by = int(W / 2 * (self.late + self.slides - self.now) / self.slides)
+                self.picture = np.roll(self.picture, by, 1).copy()
+                self.words = [Word(w.text, w.x + by / W, w.y, w.w) for w in self.words if w.x + by / W < 1]
             return self.picture
 
         def column(values, x, y, step, size=22, sign=""):
@@ -441,7 +455,7 @@ class FakeGame(Menu):
                             (255, 255, 255) if up else (20, 20, 20), 2)
                 if n and not up:                    # a light line above the number
                     d.rectangle((end - 64, 617, end - 4, 618), (232, 232, 232))
-                text(words, end - d.textlength(words, ImageFont.load_default(20)) / 2, 627 - up, 20,
+                text(words, end - d.textlength(words, font_of(20)) / 2, 627 - up, 20,
                      (255, 255, 255) if n else (140, 140, 140))
 
         base = self.bases[self.base % len(self.bases)]
@@ -462,7 +476,7 @@ class FakeGame(Menu):
         def price(amount, kind, x, y, size=22, coin=0, colour=(255, 255, 255), coin_size=0):
             """Centred on x, with its coin right behind it; or up to a coin that has its own place."""
             words, large = f"{amount:,}".replace(",", " "), coin_size or size * 0.8
-            half = d.textlength(words, ImageFont.load_default(size)) / 2
+            half = d.textlength(words, font_of(size)) / 2
             text(words, coin - 6 - half if coin else x, y, size, colour)
             edge = coin or x + half + 4
             d.ellipse((edge, y - large / 2, edge + large, y + large / 2), COLOURS[kind], (0, 0, 0))
@@ -470,7 +484,7 @@ class FakeGame(Menu):
         def on_button(amount, kind, x):
             """The price at the top of a button, with its coin in the middle of it, and small enough to fit."""
             size = 15
-            while d.textlength(f"{amount:,}", ImageFont.load_default(size)) + 4 + size * 0.8 > 90:
+            while d.textlength(f"{amount:,}", font_of(size)) + 4 + size * 0.8 > 90:
                 size -= 1
             price(amount, kind, x - 2 - size * 0.4, 547, size)
 
@@ -487,14 +501,14 @@ class FakeGame(Menu):
                     full = edge + 12 - min(1, n / 24_000_000) * 190             # the bar behind it fills from the right
                     d.rectangle((edge - 178, y - 14, edge + 12, y + 14), (104, 128, 92), (0, 0, 0))
                     d.rectangle((full, y - 14, edge + 12, y + 14), ((214, 170, 20), (190, 40, 210), (60, 30, 90), (90, 90, 90))[i % 4])
-                    text(words, edge - d.textlength(words, ImageFont.load_default(22)) / 2, y, 22)
+                    text(words, edge - d.textlength(words, font_of(22)) / 2, y, 22)
                     text("0", edge + 0.0185 * W, y, 30, (255, 212, 40))
                 text(f"{self.builders}/6", 1186, 581, 22)
                 text(f"{self.lab}/1", 1236, 581, 22)
             text("Build", 1211, 690)
             for level, name in self.players[len(self.attacked):][:1] or self.players[-1:]:
                 text(str(level), 32, 35, 20)
-                text(name, 100 + d.textlength(name, ImageFont.load_default(20)) / 2, 58, 20)
+                text(name, 100 + d.textlength(name, font_of(20)) / 2, 58, 20)
                 text("Our Clan", 134, 78, 16)
             for kind, x, y in [*self.mines, ("gold", 0.045, 0.63)]:         # the last one is the button of the clan war
                 x, y = x * W, y * H
@@ -516,7 +530,7 @@ class FakeGame(Menu):
                 if button == "more":                                                    # its picture, no price
                     d.rectangle(((at + 0.003) * W, 0.745 * H, (at + 0.023) * W, 0.775 * H), COLOURS["gold"])
             d.rectangle((0.74 * W, 0.74 * H, 0.76 * W, 0.8 * H), (235, 165, 40))        # golden walls beside the buttons
-        tools = d, text, price, red_x, ImageFont.load_default, W, H
+        tools = d, text, price, red_x, font_of, W, H
         if self.listed and self.menu and self.state == "home":
             d.rectangle((0.73 * W, 0, W, H), (110, 95, 85))
             self.draw_menu(*tools)
@@ -562,6 +576,8 @@ class FakeGame(Menu):
             text("Only today: $4.99", 640, 300)
         if self.state == "quit":
             text("Do you want to quit the game?", 640, 300)
+        if self.state == "confirm":
+            text("Do you really want to end the battle?", 640, 300)
         if self.state == "war":
             text("Clan Wars", 643, 283, 40)
             text("Battle clan versus clan for glory, bonus\nloot and Clan XP!", 643, 365, 18)
@@ -626,7 +642,7 @@ class QuickReader:
         self.game = game
 
     def words(self, image):
-        if image.shape[1] > W:                      # the last picture, enlarged
+        if image is self.game.picture or image.shape[1] > W:            # the last picture, or that enlarged
             return self.game.words
         if image.shape[0] > H:
             return self._with_the_bar(image.shape[0])
