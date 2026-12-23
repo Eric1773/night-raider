@@ -1,5 +1,6 @@
 import random
 import re
+from dataclasses import replace
 from math import atan2, degrees
 from types import SimpleNamespace
 
@@ -26,7 +27,7 @@ def test_full_cycle_skips_poor_and_attacks_rich(reader):
     assert game.attacked == [RICH, RICH]
     assert game.troops == game.spells == [0, 0] and game.heroes == set("QWER") and game.abilities >= 4
     assert bot.gold == pytest.approx(2 * (0.8 * RICH[0] + BONUS[0]), rel=0.01)
-    assert bot.elixir == pytest.approx(2 * (0.8 * RICH[1] + BONUS[1]), rel=0.01)
+    assert bot.elixir == pytest.approx(2 * (0.8 * RICH[1] + BONUS[1]), rel=0.01) and bot.dark == 2 * 7236
 
 
 def test_tries_another_side_when_nothing_lands(monkeypatch):
@@ -218,6 +219,18 @@ def test_a_number_that_is_read_wrong_does_not_end_a_battle():
     for second in range(0, 100, 2):
         battle.course.append((second, 0 if second in (60, 80) else 4_000_000 if second == 70 else 20_000 * second, 60))
         assert battle._worth_more()
+
+
+def test_counts_the_dark_elixir(capsys):
+    class Careless(QuickReader):
+        def words(self, image):
+            """The digits of the dark elixir are small. On the whole picture, one of them gets lost now and then."""
+            return [replace(w, text="596") if screen._number(w.text) == 5596 and len(image) == H else w for w in super().words(image)]
+    game, rows = FakeGame([RICH]), []
+    bot, _ = play(game, Careless(game), max_attacks=2, keep_record=rows.append)
+    assert bot.dark == 2 * 7236 and [row["dark elixir won"] for row in rows] == [7236, 7236]
+    said = capsys.readouterr().out
+    assert " elixir, 7,236 dark elixir, bonus included." in said and " elixir, 14,472 dark elixir.\n" in said
 
 
 @pytest.mark.parametrize("looks", [1, 2, 99])

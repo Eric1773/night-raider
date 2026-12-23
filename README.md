@@ -18,8 +18,8 @@ It changes nothing in the files of the game and never asks for a password.
   Archer or Army Camp. As many builders stay free as you want, and as much loot. It never spends gems. It says how many walls
   are left and how long they take, and once none is left, all your builders can work, if you want that.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows
-  every village live, starts and stops all of them or just one, and counts what they bring. While you play in one of the
-  windows, the bot waits in the others.
+  every village live and the loot of each battle of the last hour, starts and stops all of them or just one, and counts what
+  they bring. While you play in one of the windows, the bot waits in the others.
 - Every account has all of its settings for itself. A table shows them side by side, and only what you change in its column
   "All" is changed for all of them.
 - It can start and stop each account every day at the times you set, and it stops after a number of attacks, after a time, at
@@ -29,8 +29,8 @@ It changes nothing in the files of the game and never asks for a password.
 - It installs new versions from inside the app, if you want that: it takes the code from here, compares its checksum, waits
   until the battles that are on are over, and goes on farming with the new version. If that one does not start, the old one
   comes back.
-- It says what every hour, day and run brought, for each account and for all together, and sends reports to your own Discord
-  server if you want them.
+- It says what every hour, day and run brought in gold, elixir and dark elixir, for each account and for all together, and
+  sends reports to your own Discord server if you want them.
 
 It plays normal battles from the main village: no ranked battles, no clan wars, no Builder Base.
 

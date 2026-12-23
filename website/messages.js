@@ -32,7 +32,7 @@ const Messages = (() => {
       ["Picking elixir as the battle reward.", "Some battles let you choose a reward halfway. The app takes gold or elixir."],
       ["Nothing is being destroyed any more, ending the battle.", "The percentage stood still for as long as you set under “End when nothing is destroyed for”. You keep what was taken."],
       ["Only a little loot still comes in, ending the battle.", "A new base brings more loot per second than the rest of this one. The option for it is “End a battle when a new one brings more loot”."],
-      ["Battle 12 over: 805,310 gold, 690,220 elixir, bonus included.", "What this attack brought, read from the results screen."],
+      ["Battle 12 over: 805,310 gold, 690,220 elixir, 7,236 dark elixir, bonus included.", "What this attack brought, read from the results screen."],
       ["Battle 12 over: 805,310 gold, 690,220 elixir, at least.", "It could not read the results screen, so it counts what it saw during the battle. The real number can be higher."],
       ["My troops do not land on this base, so I stopped.", "It tried three times and no troop appeared. Look whether your army is ready, and whether something covers the game."],
       ["The battle did not finish, so I stopped.", "After five minutes the game still showed the battle, although it should be over by then. Look what the game shows, then start again."],
@@ -94,7 +94,7 @@ const Messages = (() => {
     ]],
     ["New versions", [
       ["2.4.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
-      ["2.4.0 did not work here, so 2.3.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
+      ["2.5.0 did not work here, so 2.4.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
     ]],
     ["When it stops", [
       ["Stopped by you.", "You pressed Stop or F8."],

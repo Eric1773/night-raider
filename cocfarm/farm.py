@@ -180,8 +180,8 @@ class Farm:
     def results(self) -> dict:
         """The numbers of this run, or of the last one."""
         bot, seconds = self.session.bot, self.seconds
-        made = {name: getattr(bot, name) if bot else 0 for name in ("gold", "elixir", "attacks", "skipped", "walls_built",
-                                                                    "upgrades_started")}
+        made = {name: getattr(bot, name) if bot else 0 for name in ("gold", "elixir", "dark", "attacks", "skipped",
+                                                                    "walls_built", "upgrades_started")}
         return made | {"seconds": seconds, "an_hour": (made["gold"] + made["elixir"]) / seconds * HOUR if seconds > 60 else 0}
 
     def walls(self) -> str:

@@ -9,8 +9,8 @@ from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QHeaderView, QPlainText
 from .farm import DAY, HOUR, Farm, lasting
 from .fields import UPGRADES, OnOff, Order, Segments, beside, field, named
 from .history import amount
-from .look import (CYAN, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET, Button, Light, Line, Meter, Panel, colour, cut, figures,
-                   label, rule, titles)
+from .look import (CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET, Button, Light, Line, Meter, Panel, colour, cut,
+                   figures, label, rule, titles)
 from .plots import clock, fill, lately, minute_of, short, table
 
 TABS = "Live", "Attack", "Upgrades", "Time"
@@ -158,9 +158,9 @@ class Village(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(12)
         numbers = Panel(7, margins=(16, 11, 16, 11), accent=MAGENTA)
-        row, self.stats = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("an_hour", "AN HOUR", CYAN),
-                                   ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK), ("skipped", "SKIPPED", INK),
-                                   ("time", "RUNNING", INK)), small=True)
+        row, self.stats = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("dark", "DARK ELIXIR", DARK),
+                                   ("an_hour", "AN HOUR", CYAN), ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK),
+                                   ("skipped", "SKIPPED", INK), ("time", "RUNNING", INK)), small=True)
         numbers.box.addLayout(row)
         line = QHBoxLayout()
         line.setSpacing(12)
@@ -389,7 +389,7 @@ class Village(QWidget):
         with QSignalBlocker(self.soon):
             self.soon.setChecked(farm.farming and farm.session.last_one)
         now = farm.results()
-        for name in ("gold", "elixir", "attacks", "skipped", "walls_built"):
+        for name in ("gold", "elixir", "dark", "attacks", "skipped", "walls_built"):
             self.stats[name].setText(f"{now[name]:,}")
         self.stats["an_hour"].setText(short(now["an_hour"]))
         self.stats["time"].setText(clock(now["seconds"]))

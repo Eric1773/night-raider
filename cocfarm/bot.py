@@ -51,7 +51,7 @@ class Bot:
         self.should_stop, self.clock, self._sleep = should_stop, clock, sleep
         self.time_is_up = time_is_up    # the time of day has come at which the player wants it to stop
         self.spent = spent              # attacks and seconds that count for its limits, from before the app was updated
-        self.attacks = self.gold = self.elixir = 0
+        self.attacks = self.gold = self.elixir = self.dark = 0
         self.fought = self.earned = 0.0         # seconds in battles so far, and what they brought. An event can triple
         self.times, self.bonus = 1.0, 0.0       # the loot: this and the last bonus count as on the screen of the battle
         self.skips = self.unreadable = self.not_landed = 0
@@ -157,7 +157,8 @@ class Bot:
                     self._wait_for_game(unseen)
         except Stop as stop:
             reason, self.problem = str(stop), isinstance(stop, Problem)
-        self.log(f"{reason} Attacks: {self.attacks}. Loot taken: about {self.gold:,} gold, {self.elixir:,} elixir."
+        self.log(f"{reason} Attacks: {self.attacks}. Loot taken: about {self.gold:,} gold, {self.elixir:,} elixir"
+                 + f", {self.dark:,} dark elixir" * bool(self.dark) + "."
                  + " From your mines and collectors: {:,} gold, {:,} elixir.".format(*self.collected) * any(self.collected)
                  + f" Walls upgraded: {self.walls_built}." * bool(self.walls_built)
                  + f" Other upgrades: {self.upgrades_started}." * bool(self.upgrades_started))
@@ -535,19 +536,19 @@ class Bot:
         return self.earned / self.fought if self.attacks > 3 else 0
 
     def finished(self, battle, won, sure: bool) -> None:
-        """A battle is over. `won` is (gold, elixir, how much of it was the bonus)."""
+        """A battle is over, and brought this much. See screen.Won."""
         self.troubles = self.dry = 0
         self.short = False
-        self.gold, self.elixir, seconds = self.gold + won[0], self.elixir + won[1], self.clock() - battle.begun
+        self.gold, self.elixir, self.dark = self.gold + won.gold, self.elixir + won.elixir, self.dark + won.dark
+        seconds, looted = self.clock() - battle.begun, won.gold + won.elixir - won.bonus
         if sure and battle.taken > 100_000:
-            self.times = max(1.0, (won[0] + won[1] - won[2]) / battle.taken)
-        self.bonus = won[2] / self.times or self.bonus
-        taken = battle.taken if any(battle.loot) else (won[0] + won[1] - won[2]) / self.times
-        self.earned += taken + won[2] / self.times
+            self.times = max(1.0, looted / battle.taken)
+        self.bonus = won.bonus / self.times or self.bonus
+        self.earned += (battle.taken if any(battle.loot) else looted / self.times) + won.bonus / self.times
         self.fought += seconds + BETWEEN
-        self.log(f"Battle {self.attacks} over: {won[0]:,} gold, {won[1]:,} elixir"
+        self.log(f"Battle {self.attacks} over: {won.gold:,} gold, {won.elixir:,} elixir" + f", {won.dark:,} dark elixir" * bool(won.dark)
                  + (", bonus included." if sure else ", at least."))
         self.keep_record({"league": self.league or "", "gold offered": battle.loot[0], "elixir offered": battle.loot[1],
-                          "gold won": won[0], "elixir won": won[1], "destroyed %": battle.destroyed,
+                          "gold won": won.gold, "elixir won": won.elixir, "destroyed %": battle.destroyed,
                           "seconds": round(seconds), "side": battle.where, "ended early": battle.ended,
-                          "level": self.account.level if self.account else ""})
+                          "level": self.account.level if self.account else "", "dark elixir won": won.dark})

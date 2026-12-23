@@ -1,7 +1,7 @@
 /* The app, to try out: a made-up village, a small game, and a bot that plays it with the rules and the words of the real
    app. Six seconds of the game pass in one second here. */
 const Demo = (() => {
-  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.3.0";
+  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.4.0";
   const HP = { hall: 6, gold: 4.5, elixir: 4.5, mine: 2, drop: 2, cannon: 3.2, tower: 2.8, crystal: 3.2, mortar: 3, hut: 1.2, camp: 2 };
   const HITS = { cannon: 0.75, tower: 0.7, crystal: 0.95, mortar: 0.45 };
   const TROOPS = {
@@ -361,9 +361,9 @@ const Demo = (() => {
         this.shade();
         this.text(r.stars ? "Victory" : "Defeat", w / 2, h * 0.24, 34, r.stars ? "#ffe27a" : "#e8ece6");
         for (let k = 0; k < 3; k++) this.star(w / 2 + (k - 1) * 40 * u, h * 0.39, (k === 1 ? 19 : 16) * u, k < r.stars ? "#ffe27a" : "rgba(14,10,26,.7)");
-        [[r.won[0], GOLD], [r.won[1], PINK]].forEach(([n, colour], k) => {
-          this.coin(w / 2 - 52 * u, h * (0.54 + 0.09 * k), colour);
-          this.text(`+${fmt(n)}`, w / 2 - 38 * u, h * (0.54 + 0.09 * k), 20, "#fff", "left");
+        [[r.won[0], GOLD], [r.won[1], PINK], [r.dark, "#4b3a78"]].forEach(([n, colour], k) => {
+          this.coin(w / 2 - 52 * u, h * (0.52 + 0.08 * k), colour);
+          this.text(`+${fmt(n)}`, w / 2 - 38 * u, h * (0.52 + 0.08 * k), 20, "#fff", "left");
         });
         this.button("return", "Return home", "#4f9a2f", 130);
       }
@@ -438,7 +438,7 @@ const Demo = (() => {
   /* --- the bot ---------------------------------------------------------------------------------------------------- */
   class Bot {
     constructor(game, cfg, log) {
-      Object.assign(this, { game, cfg, log, gold: 0, elixir: 0, attacks: 0, skipped: 0, walls: 0, skips: 0, earned: 0, fought: 0, seconds: 0, lost: 0, reason: "", collected: [0, 0] });
+      Object.assign(this, { game, cfg, log, gold: 0, elixir: 0, dark: 0, attacks: 0, skipped: 0, walls: 0, skips: 0, earned: 0, fought: 0, seconds: 0, lost: 0, reason: "", collected: [0, 0] });
       this.work = this.run();
       this.pause = 0;
       game.judge = loot => [loot[0] >= cfg.min_gold, loot[1] >= cfg.min_elixir, this.good(loot)];
@@ -461,7 +461,7 @@ const Demo = (() => {
     over(stop) {
       if (!(stop instanceof Stop)) throw stop;
       this.reason = stop.message;
-      this.log(`${stop.message} Attacks: ${this.attacks}. Loot taken: about ${fmt(this.gold)} gold, ${fmt(this.elixir)} elixir.`
+      this.log(`${stop.message} Attacks: ${this.attacks}. Loot taken: about ${fmt(this.gold)} gold, ${fmt(this.elixir)} elixir${this.dark ? `, ${fmt(this.dark)} dark elixir` : ""}.`
         + (this.collected[0] ? ` From your mines and collectors: ${fmt(this.collected[0])} gold, ${fmt(this.collected[1])} elixir.` : "")
         + (this.walls ? ` Walls upgraded: ${this.walls}.` : ""));
       return false;
@@ -595,13 +595,14 @@ const Demo = (() => {
       yield ended ? 0.1 : 0.5;
       const percent = g.percent, bonus = percent >= 50 ? 300_000 * (0.3 + percent / 100) : 0;
       const won = [0, 1].map(k => Math.round(g.offered[k] - g.loot[k] + bonus));
-      g.result = { won, stars: (percent >= 50) + (g.base.items[0].hp <= 0) + (percent === 100) };
+      const dark = Math.round((3_000 + g.offered[1] % 7_000) * percent / 100) + (bonus ? 1_640 : 0);
+      g.result = { won, dark, stars: (percent >= 50) + (g.base.items[0].hp <= 0) + (percent === 100) };
       g.show("results");
       this.attacks++;
-      this.gold += won[0]; this.elixir += won[1];
+      this.gold += won[0]; this.elixir += won[1]; this.dark += dark;
       this.earned += won[0] + won[1]; this.fought += (g.now - landed) * SPEED + 35;
       yield 1.1;
-      this.log(`Battle ${this.attacks} over: ${fmt(won[0])} gold, ${fmt(won[1])} elixir, bonus included.`);
+      this.log(`Battle ${this.attacks} over: ${fmt(won[0])} gold, ${fmt(won[1])} elixir, ${fmt(dark)} dark elixir, bonus included.`);
       won.forEach((n, k) => { g.stored[k] = Math.min(24_000_000, g.stored[k] + n); });
       g.tap("return");
       yield 0.35;

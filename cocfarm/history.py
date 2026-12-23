@@ -9,7 +9,7 @@ AMOUNTS = r"([\d,]+) gold, ([\d,]+) elixir"
 FARM = re.compile(r"\[(\d+)\] ")              # with several windows of the game: the lines of all but the first one begin so
 STARTED = re.compile(r"Started, version ")
 OFFER = re.compile(rf"(Attacking|Skipping): {AMOUNTS}")
-OVER = re.compile(rf"Battle \d+ over: {AMOUNTS}")
+OVER = re.compile(rf"Battle \d+ over: {AMOUNTS}(?:, ([\d,]+) dark)?")
 WALLS = re.compile(r"Upgraded (a|\d+) walls? for ([\d,]+) ")
 UPGRADE = re.compile(r"(?:Started the upgrade of|Upgraded the equipment) (.+?) for (\d[\w, ]+)\.$")
 MINES = re.compile(rf"Emptied your mines and collectors: {AMOUNTS}")
@@ -17,7 +17,7 @@ ACCOUNT = re.compile(r"Account (\d+), level (\d+)")
 END = re.compile(r"(.+?) Attacks: \d+\.(?: Loot taken: |$)")
 
 
-LISTS = "battles", "walls", "upgrades", "mines", "seen", "fights"     # of a run
+LISTS = "battles", "dark", "walls", "upgrades", "mines", "seen", "fights"     # of a run
 
 
 @dataclass
@@ -27,6 +27,7 @@ class Run:
     farm: int = 1                                   # the number of its window: several can farm at the same time
     reason: str = ""                                # why it stopped
     battles: list = field(default_factory=list)     # (time, gold, elixir)
+    dark: list = field(default_factory=list)        # (time, dark elixir) of those that brought some
     walls: list = field(default_factory=list)       # (time, how many, what they cost)
     upgrades: list = field(default_factory=list)    # (time, what, what it cost): all but walls
     mines: list = field(default_factory=list)       # (time, gold, elixir)
@@ -114,6 +115,8 @@ class History:
             offer = self.offer.pop(farm, (0, 0))
             won = [real(number(won), offered) for won, offered in zip(found.groups(), offer)]
             run.battles.append((now, *won))
+            if found[3]:
+                run.dark.append((now, number(found[3])))
             if any(offer):
                 run.fights.append((now, sum(offer), sum(won)))
         elif found := WALLS.match(says):
@@ -141,6 +144,7 @@ class Sum:
     mined: int = 0              # gold and elixir from the mines and collectors
     skipped: int = 0
     seconds: float = 0
+    dark: int = 0               # dark elixir, which is no part of the loot below
 
     def __add__(self, other):
         return Sum(*(getattr(self, f.name) + getattr(other, f.name) for f in fields(self)))
@@ -169,11 +173,12 @@ def total(runs, start: float = 0, end: float = float("inf")) -> Sum:
     for run in runs:
         if run.end < start or run.start >= end:
             continue
-        battles, walls, mines = ([one for one in those if start <= one[0] < end] for those in (run.battles, run.walls, run.mines))
+        battles, walls, mines, dark = ([one for one in those if start <= one[0] < end]
+                                       for those in (run.battles, run.walls, run.mines, run.dark))
         made += Sum(sum(gold for _, gold, _ in battles), sum(elixir for *_, elixir in battles), len(battles),
                     sum(many for _, many, _ in walls), sum(paid for *_, paid in walls), sum(a + b for _, a, b in mines),
                     sum(start <= at < end and not attacked for at, _, _, attacked in run.seen),
-                    max(0, min(run.end, end) - max(run.start, until)))
+                    max(0, min(run.end, end) - max(run.start, until)), sum(much for _, much in dark))
         until = max(until, run.end)
     return made
 

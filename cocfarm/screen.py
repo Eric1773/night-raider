@@ -7,6 +7,7 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -48,11 +49,13 @@ PLAYER, NAME = (0, 0, 0.3, 0.16), 0.081     # the own level and name in the vill
 BADGE = (0.0083, 0.026, 0.044, 0.066)   # the star with the level
 MOST_LEVEL = 500
 COUNTER = (0.031, 0.007), 0.853, 0.882      # on the troop bar: from its last digit to the left and right, top and bottom
+RESULT = (0.36, 0.4, 0.62, 0.66), (0.64, 0.4, 0.87, 0.66)       # after a battle: what it has brought, and the bonus
 LINE = 48                   # pixels: how high a line of text is for the reader
 LOOKS_LIKE = str.maketrans("oOdDqQcCiIlsSbB", "000000001115588")     # letters that a digit is taken for in the font of the game
 DIGITS = r"\dodqcilsb"      # what a digit can be in a key
 MOST_LOOT = 5_000_000       # no base offers that much gold or elixir: such a number was read with a digit too many
 MOST_BONUS = 1_000_000      # the same for the bonus after a battle, gold and elixir together
+MOST_DARK = 100_000         # and for the dark elixir of a battle
 EVENT = 3                   # an event can bring this many times as much
 LARGE = 996                 # pixels: the height of the game in a large window
 THREADS = 4                 # of the processor for reading, and never more than half of them: the game needs it too
@@ -326,12 +329,27 @@ def loot(words: list[Word]) -> tuple[int, int] | None:
     return (rows[0], rows[1]) if len(rows) >= 2 and max(rows[:2]) < most else None
 
 
-def winnings(words: list[Word]) -> tuple[int, int, int] | None:
-    """What was won, from the results screen: gold and elixir, both with the bonus from the column on the right, and how
-    much of the two together was that bonus."""
-    got = _rows([w for w in words if 0.38 < w.x < 0.6 and 0.42 < w.y < 0.62])
-    bonus = (_rows([w for w in words if 0.66 < w.x < 0.85 and 0.42 < w.y < 0.62]) + [0, 0])[:2]
-    return (got[0] + bonus[0], got[1] + bonus[1], sum(bonus)) if len(got) >= 2 else None
+class Won(NamedTuple):
+    """What a battle has brought, the bonus included."""
+    gold: int
+    elixir: int
+    bonus: int = 0              # how much of these two was the bonus
+    dark: int = 0               # dark elixir
+
+
+def winnings(words: list[Word]) -> Won | None:
+    """What was won, from the results screen: gold, elixir and dark elixir one below the other, and to the right of them the
+    bonus in the same order."""
+    got, bonus = (_rows([w for w in words if left < w.x < right and 0.42 < w.y < 0.62]) for left, _, right, _ in RESULT)
+    if len(got) < 2:
+        return None
+    gold, elixir, dark = zip(*((rows + [0, 0, 0])[:3] for rows in (got, bonus)))
+    return Won(sum(gold), sum(elixir), gold[1] + elixir[1], sum(dark) if sum(dark) < MOST_DARK else 0)
+
+
+def read_winnings(reader, image) -> Won | None:
+    """The same from close up: on the whole image, a digit of the small numbers gets lost now and then."""
+    return winnings([word for box in RESULT for word in read_part(reader, image, box)])
 
 
 def _white(image, light=170):

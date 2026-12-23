@@ -10,8 +10,8 @@ import pytest
 from cocfarm import history, reports, web
 
 ADDRESS = "https://discord.com/api/webhooks/123456789012345678/" + "aB3_-" * 13
-BOT = SimpleNamespace(gold=34_936_394, elixir=36_103_115, attacks=33, skipped=1, walls_built=6, upgrades_started=2,
-                      stored=(20_604_244, 21_735_412), account=SimpleNamespace(level=174))
+BOT = SimpleNamespace(gold=34_936_394, elixir=36_103_115, dark=238_788, attacks=33, skipped=1, walls_built=6,
+                      upgrades_started=2, stored=(20_604_244, 21_735_412), account=SimpleNamespace(level=174))
 
 
 class Discord:
@@ -75,7 +75,8 @@ def test_one_message_is_kept_up_to_date_and_a_call_is_a_new_one():
     kept, called = discord.messages.values()
     assert kept["embeds"][0]["title"] == "Stopped, level 174" and called["content"] == "Reached the time limit."
     text = said(kept)
-    assert "**34,936,394** gold" in text and "33 attacks, 1 base skipped, 6 walls upgraded, 2 other upgrades" in text and "<t:12:R>" in text
+    assert "**34,936,394** gold" in text and "\n**238,788** dark elixir\n" in text
+    assert "33 attacks, 1 base skipped, 6 walls upgraded, 2 other upgrades" in text and "<t:12:R>" in text
     assert "20,604,244 gold, 21,735,412 elixir" in text and kept["allowed_mentions"] == {"parse": []}
 
 

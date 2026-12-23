@@ -11,7 +11,7 @@ HERE = Path(__file__).parent
 DEEP, NIGHT, FIELD = "#05030B", "#0D0819", "#0A0615"            # behind everything, on a panel, in a field
 INK, MUTED, DIM = "#F0EBFF", "#A79CCB", "#8A7EB9"               # letters, from what matters to what does not
 VIOLET, LILAC, MAGENTA, CYAN = "#8B5CF6", "#B9A2FF", "#FF4FD8", "#2CE6FF"
-GOLD, ELIXIR, AMBER, RED = "#FFC940", "#FF7BEA", "#FFB547", "#FF4470"
+GOLD, ELIXIR, DARK, AMBER, RED = "#FFC940", "#FF7BEA", "#A58BFF", "#FFB547", "#FF4470"      # DARK: dark elixir
 LINE = "#2B2050"                                                 # hairlines
 TITLES = "Oxanium"                                               # the letters of titles and numbers. See fonts/OFL.txt
 IDLE, LIVE, WAITS, ENDS = DIM, CYAN, AMBER, RED                  # what a light says: nothing, farming, waiting, stopping
@@ -86,10 +86,10 @@ QComboBox QAbstractItemView {{ background: {NIGHT}; border: 1px solid #5D45AB; o
 QPlainTextEdit {{ background: transparent; border: 0; color: #D5CCF2; font-size: 12px;
         selection-background-color: {VIOLET}; selection-color: #FFFFFF; }}
 QTableWidget {{ background: transparent; border: 0; font-size: 12px; selection-background-color: #2B1C62; selection-color: {INK}; }}
-QTableWidget::item {{ border-bottom: 1px solid #1C1436; padding: 0 7px; }}
+QTableWidget::item {{ border-bottom: 1px solid #1C1436; padding: 0 4px; }}
 QHeaderView, QTableCornerButton::section {{ background: transparent; }}
 QHeaderView::section {{ font-family: {TITLES}; background: transparent; border: 0; color: {DIM}; font-size: 12px;
-        padding: 4px 10px 6px; }}
+        padding: 4px 7px 6px; }}
 QToolTip {{ background: #1A1033; color: {INK}; border: 1px solid #5D45AB; padding: 5px 7px; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; }}
 QScrollBar::handle:vertical {{ background: #3A2C6B; border-radius: 4px; min-height: 30px; }}

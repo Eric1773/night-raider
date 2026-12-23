@@ -437,7 +437,7 @@ class Battle:
                     self._end(seen, "Only a little loot still comes in, ending the battle.")
             self.wait(1)
         if self.loot:
-            got = won or (max(0, self.loot[0] - left[0]), max(0, self.loot[1] - left[1]), 0)
+            got = won or screen.Won(max(0, self.loot[0] - left[0]), max(0, self.loot[1] - left[1]))
             self.bot.finished(self, got, sure=bool(won))
 
     def _end(self, seen, why: str) -> None:
@@ -450,23 +450,26 @@ class Battle:
         if confirm.state == DIALOG:
             self.tap(confirm.button)
 
-    def _winnings(self, seen) -> tuple[int, int, int] | None:
+    def _winnings(self, seen) -> screen.Won | None:
         """The loot on the results screen. Its numbers show up late and count up: look until they stand still."""
         won = self._possible(screen.winnings(seen.words))
         for _ in range(8):
             self.wait(1)
             seen = self.bot.look()
+            if seen.state != RESULTS:
+                return won
             now = self._possible(screen.winnings(seen.words))
-            if seen.state != RESULTS or (now and now == won):
+            if now and won and now[:3] == won[:3]:
                 break
             won = now or won
-        return won
+        close = self._possible(screen.read_winnings(self.bot.reader, self.bot.frame))       # dark elixir has small digits
+        return won._replace(dark=close.dark) if won and close else won or close
 
-    def _possible(self, won) -> tuple[int, int, int] | None:
+    def _possible(self, won) -> screen.Won | None:
         """What was won, or None when that is more than there was: then a digit too many was read, and it would spoil the
         sum of the night and what the bot expects from an attack."""
         most = self.loot if any(self.loot or ()) else (screen.MOST_LOOT, screen.MOST_LOOT)
-        if won and won[2] <= screen.EVENT * screen.MOST_BONUS \
-                and all(n - won[2] <= screen.EVENT * there for n, there in zip(won, most)):
+        if won and won.bonus <= screen.EVENT * screen.MOST_BONUS \
+                and all(n - won.bonus <= screen.EVENT * there for n, there in zip(won, most)):
             return won
         return None

@@ -148,10 +148,10 @@ def test_two_windows_of_the_game_at_once(tmp_path):
 2026-12-22 05:00:00  Started, version 1.12.0.
 2026-12-22 05:00:10  Account 1, level 174
 2026-12-22 05:10:00  [2] Started, version 1.12.0.
-2026-12-22 05:10:09  [2] Account 2, level 50
+2026-12-22 05:10:09  [2] Account 2, level 71
 2026-12-22 05:20:00  Attacking: 1,000,000 gold, 1,000,000 elixir.
 2026-12-22 05:20:10  [2] Attacking: 200,000 gold, 200,000 elixir.
-2026-12-22 05:22:00  [2] Battle 1 over: 150,000 gold, 160,000 elixir, bonus included.
+2026-12-22 05:22:00  [2] Battle 1 over: 150,000 gold, 160,000 elixir, 4,321 dark elixir, bonus included.
 2026-12-22 05:22:09  [2] Upgraded 3 walls for 300,000 gold.
 2026-12-22 05:23:00  Battle 1 over: 900,000 gold, 800,000 elixir, bonus included.
 2026-12-22 05:30:00  Stopped by you. Attacks: 1. Loot taken: about 900,000 gold, 800,000 elixir.
@@ -167,6 +167,7 @@ def test_two_windows_of_the_game_at_once(tmp_path):
     assert first.fights == [(moment("05:23:00"), 2_000_000, 1_700_000)] and second.walls == [(moment("05:22:09"), 3, 300_000)]
     both = total(made.runs)
     assert (both.attacks, both.gold, both.walls, both.seconds) == (2, 1_050_000, 3, 2400)        # the time counts once
+    assert second.dark == [(moment("05:22:00"), 4321)] and not first.dark and (both.dark, both.loot) == (4321, 2_010_000)
     assert total(made.runs, moment("05:25:00"), moment("05:35:00")).seconds == 600
     assert growth(made.runs) == [(moment("05:22:00"), 150_000, 160_000), (moment("05:23:00"), 1_050_000, 960_000)]
     assert {number: one.seconds for number, one in by_account(made.runs).items()} == {1: 1800, 2: 1800}

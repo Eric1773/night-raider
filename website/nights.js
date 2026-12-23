@@ -1,5 +1,5 @@
 /* Reads what the app writes about its nights (log.txt or attacks.csv), and draws one of them. Nothing leaves the browser.
-   A night: { zero, end, battles: [[seconds since zero, how long, gold offered, elixir offered, gold won, elixir won, 1 if a number was corrected]],
+   A night: { zero, end, battles: [[seconds since zero, how long, gold offered, elixir offered, gold won, elixir won, 1 if a number was corrected, dark elixir won]],
    walls: [[seconds since zero, "g" or "e", price]], skipped, seen: [[gold, elixir, 1 if attacked]] (every base it looked at),
    stops: [[time, what the app said when it stopped]], events: [[seconds since zero, kind, words]] (what happened between the attacks), pace: [seconds from one attack to the next base, seconds for a skipped base] }. Times are those of the PC's clock, counted as if it stood in UTC. */
 const Nights = (() => {
@@ -7,7 +7,7 @@ const Nights = (() => {
   const num = text => Number(String(text).replace(/[,\s]/g, "")) || 0, commas = new Intl.NumberFormat("en-US"), fmt = n => commas.format(Math.round(n));
   /* An event can triple the loot, and the bonus comes on top. What is above that was read with digits too many. */
   const real = (won, offered) => { while (won > (offered ? 3 * offered + 1.5e6 : 3 * MOST)) won = Math.floor(won / 10); return won; };
-  const battle = (t, took, gold, elixir, ...won) => { const [g, e] = [real(won[0], gold), real(won[1], elixir)]; return [t, took, gold, elixir, g, e, +(g !== won[0] || e !== won[1])]; };
+  const battle = (t, took, gold, elixir, ...won) => { const [g, e] = [real(won[0], gold), real(won[1], elixir)]; return [t, took, gold, elixir, g, e, +(g !== won[0] || e !== won[1]), won[2] || 0]; };
   const moment = (y, mo, d, h, mi, s = 0) => Date.UTC(y, mo - 1, d, h, mi, s) / 1000;
 
   /* --- reading ------------------------------------------------------------------------------------------------------ */
@@ -26,9 +26,9 @@ const Nights = (() => {
         found.version = k[1];
       }
       else if (says(/^I cannot read the loot, so I attack/)) { at = t; offer = [0, 0]; }
-      else if (k = says(/^Battle \d+ over: ([\d,]+) gold, ([\d,]+) elixir/)) {
+      else if (k = says(/^Battle \d+ over: ([\d,]+) gold, ([\d,]+) elixir(?:, ([\d,]+) dark)?/)) {
         const took = at !== null && t - at < 900 ? t - at : 0;
-        found.battles.push(battle(t - took, took, ...(took ? offer : [0, 0]), num(k[1]), num(k[2])));
+        found.battles.push(battle(t - took, took, ...(took ? offer : [0, 0]), num(k[1]), num(k[2]), num(k[3] || 0)));
         at = null;
       } else if (k = says(/^Upgraded (?:a|(\d+)) walls? for ([\d,]+) (gold|elixir)/)) found.walls.push(...Array(+k[1] || 1).fill([t, k[3][0], num(k[2]) / (+k[1] || 1)]));
       else if (k = says(/^Skipping: ([\d,]+) gold, ([\d,]+) elixir/)) found.seen.push([t, num(k[1]), num(k[2]), 0, farm]);
@@ -48,7 +48,7 @@ const Nights = (() => {
       const row = cells(line, by), m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/.exec(row[at("time")] || "");
       if (!m) continue;
       const took = num(row[at("seconds")]);
-      battles.push(battle(moment(...m.slice(1, 6).map(Number)) - took, took, ...["gold offered", "elixir offered", "gold won", "elixir won"].map(n => num(row[at(n)]))));
+      battles.push(battle(moment(...m.slice(1, 6).map(Number)) - took, took, ...["gold offered", "elixir offered", "gold won", "elixir won", "dark elixir won"].map(n => num(row[at(n)]))));
     }
     return { battles, walls: [], seen: battles.filter(b => b[2] + b[3]).map(b => [b[0], b[2], b[3], 1]), stops: [], events: [], version: "" };
   };
@@ -93,9 +93,9 @@ const Nights = (() => {
   const hour = t => { const m = Math.floor(t / 60) % 1440, h = Math.floor(m / 60); return m % 60 ? `${h % 12 || 12}:${String(m % 60).padStart(2, "0")}` : h === 0 ? "midnight" : h === 12 ? "noon" : `${h % 12} ${h < 12 ? "AM" : "PM"}`; };
   const span = s => { const m = Math.max(1, Math.round(s / 60)), h = Math.round(s / 1800) / 2; return m < 90 ? `${m} minute${m === 1 ? "" : "s"}` : `${h} hours`; };
   const facts = night => {
-    const { battles, walls } = night, sum = k => battles.reduce((s, b) => s + b[k], 0), gold = sum(4), elixir = sum(5), timed = battles.filter(b => b[1]);
+    const { battles, walls } = night, sum = k => battles.reduce((s, b) => s + b[k], 0), gold = sum(4), elixir = sum(5), dark = battles.reduce((s, b) => s + (b[7] || 0), 0), timed = battles.filter(b => b[1]);
     const length = Math.max(60, ...battles.map(b => b[0] + b[1] - battles[0][0])), spent = walls.reduce((s, w) => s + w[2], 0), same = walls.every(w => w[2] === walls[0][2]);
-    return { gold, elixir, attacks: battles.length, length, walls: walls.length, spent, price: same && walls.length ? walls[0][2] : 0, each: (gold + elixir) / battles.length,
+    return { gold, elixir, dark, attacks: battles.length, length, walls: walls.length, spent, price: same && walls.length ? walls[0][2] : 0, each: (gold + elixir) / battles.length,
       best: Math.max(...battles.map(b => b[4] + b[5])), rate: (gold + elixir) / length * 3600, took: timed.length ? timed.reduce((s, b) => s + b[1], 0) / timed.length : 0, skipped: night.skipped };
   };
   const day = t => new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });

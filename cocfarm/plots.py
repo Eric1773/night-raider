@@ -12,6 +12,12 @@ from .history import amount
 from .look import CYAN, DIM, INK, MUTED, VIOLET, Panel, colour, cut, label, titles
 
 GOLD_BAR, ELIXIR_BAR = "#E0A21F", "#D44FD0"
+QUARTER = HOUR // 4
+
+
+def plain(text: str) -> str:
+    """For places that take HTML."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def clock(seconds: float) -> str:
@@ -152,9 +158,9 @@ class Chart(Plot):
 
     def says(self, number: int) -> str:
         _, name, loot = self.bars[number]
-        return f"<b>{name}</b><br>" + ("No attack" if not loot.attacks else
-                                       f"{loot.gold:,} gold<br>{loot.elixir:,} elixir<br>"
-                                       f"{reports.count(loot.attacks, 'attack', 'attacks')}")
+        parts = [f"{loot.gold:,} gold", f"{loot.elixir:,} elixir", *[f"{loot.dark:,} dark elixir"] * bool(loot.dark),
+                 reports.count(loot.attacks, "attack", "attacks")] if loot.attacks else ["No attack"]
+        return "<br>".join((f"<b>{name}</b>", *parts))
 
 
 class Curve(Plot):
@@ -226,6 +232,64 @@ class Curve(Plot):
     def says(self, moment: float) -> str:
         gold, elixir = self.until(moment)
         return f"<b>Up to {minute_of(moment)}</b><br>{gold:,} gold<br>{elixir:,} elixir"
+
+
+class Pulse(Plot):
+    """The loot of each battle of the last hour, in the colour of its account. Where nothing is, nobody attacked."""
+    LEFT, BOTTOM, TOP, NEAR = 26, 20, 8, 6          # so close to a battle the mouse has to be, in pixels
+
+    def __init__(self):
+        super().__init__()
+        self.battles, self.now = [], 0.0            # (time, name of the account, its colour, gold, elixir)
+        self.setMinimumHeight(60)
+
+    def show_battles(self, battles, now: float) -> None:
+        self.battles, self.now = sorted(battles), now
+        self.over = self.over if self.over in self.battles else None
+        self.update()
+
+    def most(self) -> int:
+        return max((gold + elixir for *_, gold, elixir in self.battles), default=0)
+
+    def _part(self, moment: float) -> float:
+        """How far to the right this time is: 0 an hour ago, 1 now."""
+        return 1 - (self.now - moment) / HOUR
+
+    def at(self, part: float) -> tuple | None:
+        near = min(self.battles, key=lambda one: abs(self._part(one[0]) - part), default=None)
+        return near if near and abs(self._part(near[0]) - part) * (self.width() - self.LEFT - 4) < self.NEAR else None
+
+    def paintEvent(self, _) -> None:
+        p = QPainter(self)
+        width, height, most = self._grid(p)
+        for at in range(int((self.now - HOUR) // QUARTER + 1) * QUARTER, int(self.now) + 1, QUARTER):
+            x = self.LEFT + self._part(at) * width
+            p.fillRect(QRectF(round(x), self.TOP, 1, height), colour(VIOLET, 0.16))
+            if 20 < x < self.LEFT + width - 14:
+                self._name(p, x, minute_of(at).partition(", ")[2])
+        if not self.battles:
+            p.setPen(QColor(MUTED))
+            p.drawText(QRectF(self.LEFT, self.TOP, width, height), Qt.AlignmentFlag.AlignCenter, "No battle in the last hour")
+            return
+        floor, newest = self.TOP + height, {name: at for at, name, *_ in self.battles}
+        for battle in self.battles:
+            at, name, shown, gold, elixir = battle
+            x, tall = self.LEFT + 2 + self._part(at) * (width - 4), max(3, (gold + elixir) * height / most)
+            strong = 1 if battle == self.over or at == newest[name] else 0.62
+            beam = QLinearGradient(0, floor - tall, 0, floor)
+            beam.setColorAt(0, colour(shown, strong))
+            beam.setColorAt(1, colour(shown, 0.06))
+            if strong == 1:                                     # the last one of each account glows
+                glow = QLinearGradient(0, floor - tall, 0, floor)
+                glow.setColorAt(0, colour(shown, 0.34))
+                glow.setColorAt(1, colour(shown, 0))
+                p.fillRect(QRectF(x - 4.5, floor - tall - 2, 9, tall + 2), glow)
+            p.fillRect(QRectF(x - 1.5, floor - tall, 3, tall), beam)
+            p.fillRect(QRectF(x - 1.5, floor - tall, 3, 2), QColor(shown).lighter(135) if strong == 1 else colour(shown, 0.95))
+
+    def says(self, battle: tuple) -> str:
+        at, name, _, gold, elixir = battle
+        return f"<b>{plain(name)}, {minute_of(at).partition(', ')[2]}</b><br>{gold:,} gold<br>{elixir:,} elixir"
 
 
 class Shares(QWidget):

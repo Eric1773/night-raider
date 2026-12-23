@@ -1,17 +1,19 @@
 """The page over all accounts: what each of them does, and start and stop for all. And the table with every setting of every
 account side by side, where one can be changed for all of them at once."""
+import time
+
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QMenu, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
-from .farm import Farm
+from .farm import HOUR, Farm
 from .fields import GROUPS, UPGRADES, field
-from .look import CYAN, DIM, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label, rule
-from .plots import clock, short
+from .look import CYAN, DARK, DIM, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label, rule
+from .plots import Pulse, clock, plain, short
 from .reports import count
 from .village import Feed, View
 
 COLOURS = CYAN, MAGENTA, GOLD, "#7CF29A"       # of the accounts, in the list of what happens
-LIST = 100                                      # the least height of the list of what happens
+LIST, PULSE = 100, 148                          # the least height of the list of what happens, and that of the chart above it
 NAMES, CELL, SCROLL = 152, 92, 8                # widths in the table: the names of the settings, a column, the scroll bar
 
 
@@ -118,14 +120,24 @@ class Control(QWidget):
         outer.addLayout(top)
 
         frame = Panel(margins=(16, 11, 16, 11), accent=MAGENTA)
-        row, self.sums = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("an_hour", "AN HOUR", CYAN),
-                                  ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK), ("farming", "FARMING", INK)))
+        row, self.sums = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("dark", "DARK ELIXIR", DARK),
+                                  ("an_hour", "AN HOUR", CYAN), ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK),
+                                  ("farming", "FARMING", INK)))
         frame.box.addLayout(row)
         outer.addWidget(frame)
 
         self.grid = QGridLayout()
         self.grid.setSpacing(12)
         outer.addLayout(self.grid, 1000)
+        self.chart = Panel(4, margins=(14, 11, 12, 8), accent=CYAN)
+        self.chart.setFixedHeight(PULSE)
+        line, self.names, self.pulse = QHBoxLayout(), label("", "caption"), Pulse()
+        line.addWidget(label("LOOT OF EACH BATTLE IN THE LAST HOUR", "tag"), 1)
+        line.addWidget(self.names)
+        self.chart.box.addLayout(line)
+        self.pulse.setAccessibleName("Loot of each battle in the last hour, in millions")
+        self.chart.box.addWidget(self.pulse, 1)
+        outer.addWidget(self.chart)
         self.frame = Panel(4, margins=(14, 11, 8, 11))
         self.frame.setMinimumHeight(1)              # it goes away when there is little room, see resizeEvent()
         self.frame.box.addWidget(label("WHAT HAPPENS", "tag"))
@@ -171,6 +183,7 @@ class Control(QWidget):
             high = card.box.minimumSize().height() - card.view.minimumHeight() + (wide - sides.left() - sides.right()) * 9 / 16
             above = self.layout().itemAt(0).sizeHint().height() + self.layout().itemAt(1).sizeHint().height()
             room = self.height() - above - rows * high - (rows + 2) * self.grid.spacing()
+            self.chart.setVisible(room >= LIST + PULSE + self.grid.spacing())
             self.frame.setVisible(room >= LIST or rows == 1)
             self.gap.setVisible(not self.frame.isVisibleTo(self))
 
@@ -179,7 +192,7 @@ class Control(QWidget):
             self.cards[farm].refresh()
         busy = [farm for farm in self.farms if farm.farming]
         now = [farm.results() for farm in self.farms]
-        for name in ("gold", "elixir", "attacks", "walls_built"):
+        for name in ("gold", "elixir", "dark", "attacks", "walls_built"):
             self.sums[name].setText(short(sum(one[name] for one in now)))
         self.sums["an_hour"].setText(short(sum(farm.results()["an_hour"] for farm in busy)))
         self.sums["farming"].setText(f"{len(busy)} of {len(self.farms)}")
@@ -197,17 +210,30 @@ class Control(QWidget):
         for farm, card in self.cards.items():
             card.view.show_frame(*farm.picture(), keep=farm.session.busy)
 
+    def show_battles(self, runs) -> None:
+        """The battles of the last hour of all accounts that are open."""
+        now, made = time.time(), []
+        for farm in self.farms:
+            for run in runs if farm.account else ():
+                if run.end > now - HOUR:
+                    made += [(at, farm.name, colour_of(farm), gold, elixir) for number, start, end in run.parts()
+                             if number == farm.account.number for at, gold, elixir in run.battles
+                             if start <= at < end and at > now - HOUR]
+        self.pulse.show_battles(made, now)
+        self.names.setText("&nbsp;&nbsp;&nbsp;".join(f'<span style="color:{colour_of(farm)}">\u25ae {plain(farm.name)}</span>'
+                                                     for farm in self.farms))
+
     def add_news(self, farm: Farm, news) -> None:
         """What has happened there. Bases that were skipped are only on the page of the account."""
-        shown = COLOURS[(farm.number - 1) % len(COLOURS)]
+        shown = colour_of(farm)
         for at, message in news:
             if not message.startswith("Skipping: "):
                 self.feed.appendHtml(f'<span style="color:{DIM}">{at}</span>&nbsp;&nbsp;<span style="color:{shown}"><b>{plain(farm.name)}'
                                      f'</b></span>&nbsp;&nbsp;{plain(message)}')
 
 
-def plain(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+def colour_of(farm: Farm) -> str:
+    return COLOURS[(farm.number - 1) % len(COLOURS)]
 
 
 class Table(QWidget):

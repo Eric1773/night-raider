@@ -45,17 +45,22 @@ def works(app) -> bool:
     return True
 
 
-def rename(before: str, version: str) -> None:
-    """The shortcuts and the list of programs in Windows say the version, too."""
+def rename(before: str, version: str, app: Path) -> None:
+    """The shortcuts and the list of programs in Windows say the version, too. An app that is missing in that list gets its
+    entry again, the same as from the setup file."""
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
         folders = [os.path.expandvars(winreg.QueryValueEx(key, name)[0]) for name in ("Desktop", "Programs")]
     for folder in folders:
         if (link := Path(folder, f"{NAME} {before}.lnk")).exists():
             link.replace(Path(folder, f"{NAME} {version}.lnk"))
+    if not (remover := app / "Uninstall.exe").exists():
+        return
     path = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + NAME.replace(" ", "")
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as key:
-        winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, version)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
+        for name, value in {"DisplayName": NAME, "DisplayVersion": version, "DisplayIcon": str(app / f"{NAME}.exe"),
+                            "UninstallString": f'"{remover}"'}.items():
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
 
 
 def main(code: str, new: str, before: str, version: str, *program: str) -> int:
@@ -82,7 +87,10 @@ def main(code: str, new: str, before: str, version: str, *program: str) -> int:
         return 2
     note(f"{version} is installed, after {before}")
     if sys.platform == "win32":
-        rename(before, version)
+        try:
+            rename(before, version, Path(program[0]).parent)
+        except OSError as problem:
+            note(f"Windows still calls it {before} somewhere: {problem}")
     return 0
 
 

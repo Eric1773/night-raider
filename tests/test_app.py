@@ -294,8 +294,10 @@ def test_problem_is_shown_to_the_player(window):
 def test_keeps_a_table_of_the_attacks(window, folder):
     window.farm.session.keep_record({"league": 21, "gold won": 5})
     window.farm.session.keep_record({"league": "", "gold won": 7})
-    lines = (folder / "attacks.csv").read_text().splitlines()
-    assert lines[0] == "time,league,gold won" and lines[1].endswith(",21,5") and lines[2].endswith(",,7")
+    window.farm.session.keep_record({"league": 3, "gold won": 9, "dark elixir won": 1})         # by a newer version
+    names, *lines = (folder / "attacks.csv").read_text().splitlines()
+    assert names == "time,league,gold won,dark elixir won"
+    assert [line.partition(",")[2] for line in lines] == ["21,5", ",7", "3,9,1"]
 
 
 def test_reports_in_discord(window, folder, monkeypatch):
@@ -433,19 +435,22 @@ def test_the_history_page(window, folder):
         line(80, "Started, version 1.8.0.") + line(79.9, "Attacking: 900,000 gold, 900,000 elixir.")
         + line(79.8, "Battle 1 over: 800,000 gold, 700,000 elixir, bonus included.")
         + line(3, "Started, version 1.8.0.") + line(2.9, "Attacking: 900,000 gold, 900,000 elixir.")
-        + line(2.5, "Battle 1 over: 1,000,000 gold, 500,000 elixir, bonus included.")
+        + line(2.5, "Battle 1 over: 1,000,000 gold, 500,000 elixir, 7,236 dark elixir, bonus included.")
         + line(2.4, "Upgraded 12 walls for 1,200,000 gold.")
         + line(1, "Reached the time limit. Attacks: 1. Loot taken: about 1,000,000 gold, 500,000 elixir. Walls upgraded: 12."))
     page = window.past
     window.go(ui.HISTORY)
     window.refresh()
-    assert [row[1:] for row in rows(page.runs)] == [["", "2:00:00", "1", "1.0 M", "500,000", "12", "750,000", "Reached the time limit."]]
+    assert [row[1:] for row in rows(page.runs)] == [
+        ["", "2:00:00", "1", "1.0 M", "500,000", "7,236", "12", "750,000", "Reached the time limit."]]
     assert page.runs.item(0, 4).toolTip() == "1,000,000"
-    assert page.sums["gold"].text() == "1,000,000" and page.sums["walls"].text() == "12"
-    assert len(page.chart.bars) == 24 and "1,000,000 gold" in "".join(map(page.chart.says, range(24)))
+    assert [page.sums[name].text() for name in ("gold", "dark", "walls")] == ["1,000,000", "7,236", "12"]
+    said = "".join(map(page.chart.says, range(24)))
+    assert len(page.chart.bars) == 24 and "1,000,000 gold<br>500,000 elixir<br>7,236 dark elixir<br>1 attack" in said
     page.period.buttons()[1].click()
     window.refresh()
-    assert [row[-1] for row in rows(page.runs)] == ["Reached the time limit.", "The app or the PC was shut down."]
+    assert [(row[6], row[-1]) for row in rows(page.runs)] == [
+        ("7,236", "Reached the time limit."), ("", "The app or the PC was shut down.")]
     assert page.sums["gold"].text() == "1,800,000" and len(page.chart.bars) == 7
     window.farm.start()
     until(window, lambda: page.runs.rowCount() == 3 and rows(page.runs)[0][1])
@@ -484,7 +489,7 @@ def test_the_lifetime_page(window, folder):
     assert (page.kinds["gold"].text(), page.kinds["elixir"].text()) == ("2,400,000 gold", "3,000,000 elixir")
     assert {name: value.text() for name, value in page.all_time.items()} == {
         "attacks": "3", "walls": "12", "skipped": "1", "time": "3:30:00", "an_attack": "1.8 M", "an_hour": "1.5 M",
-        "mined": "11,000", "paid": "1.2 M"}
+        "dark": "5,100", "mined": "11,000", "paid": "1.2 M"}
     assert {name: (when.text(), value.text()) for name, (when, value) in page.records.items()} == {
         "attack": ("Dec 23, 9:30 PM", "3.0 M"), "hour": ("Dec 23, 9 PM to 10 PM", "3.0 M"),
         "day": ("Dec 23", "4.4 M"), "walls": ("Dec 23", "12"), "run": ("Dec 23, 8:00 PM", "2:30:00")}
@@ -548,7 +553,7 @@ LIFE = """\
 2026-12-23 20:00:09  Account 1, level 187
 2026-12-23 20:00:12  Emptied your mines and collectors: 9,835 gold, 1,165 elixir.
 2026-12-23 20:07:00  Skipping: 100,000 gold, 90,000 elixir.
-2026-12-23 20:30:00  Battle 1 over: 400,000 gold, 1,000,000 elixir, bonus included.
+2026-12-23 20:30:00  Battle 1 over: 400,000 gold, 1,000,000 elixir, 5,100 dark elixir, bonus included.
 2026-12-23 20:31:00  Upgraded 12 walls for 1,200,000 gold.
 2026-12-23 21:00:00  Account 2, level 42
 2026-12-23 21:30:00  Battle 2 over: 1,000,000 gold, 2,000,000 elixir, bonus included.
@@ -670,7 +675,7 @@ def test_each_window_of_the_game_has_its_own_settings_start_and_stop(several, fo
     assert second.session.busy and second.session.mode == "running" and "Stopped by you" not in two.activity.toPlainText()
     several.go(ui.HISTORY)
     until(several, lambda: several.past.runs.rowCount() == 2)
-    assert sorted((row[1], row[8]) for row in rows(several.past.runs)) == \
+    assert sorted((row[1], row[9]) for row in rows(several.past.runs)) == \
         [("Night Raider", "Stopped by you."), ("Somebody", "It is still farming.")]
     second.stop()
     until(several, lambda: not second.session.busy)
@@ -894,6 +899,33 @@ def test_shows_the_game_live(several):
     several.go(ui.HISTORY)
     until(several, lambda: not any(farm.session._watcher and farm.session._watcher.is_alive() for farm in several.farms))
     assert all(farm.session.live is None for farm in several.farms)
+
+
+def test_the_battles_of_the_last_hour(several, folder):
+    """One bar for each on the control page, in the colour of its account. The mouse says what it was."""
+    first, second = several.farms
+    pulse, page = several.control.pulse, several.control
+    several.refresh()
+    assert pulse.battles == [] and pulse.at(0.5) is None
+    (folder / "log.txt").write_text("".join([
+        line(5, "Started, version 2.0."), line(5, f"Account {first.account.number}, level 42"),
+        line(1.2, "Battle 1 over: 1,000,000 gold, 900,000 elixir, bonus included."),
+        line(0.75, "[2] Started, version 2.0."), line(0.75, f"[2] Account {second.account.number}, level 187"),
+        line(0.5, "Battle 2 over: 1,200,000 gold, 800,000 elixir, bonus included."),
+        line(0.25, "[2] Battle 1 over: 500,000 gold, 400,000 elixir, bonus included."),
+        line(0.2, "[2] Account 9, level 71"), line(0.1, "[2] Battle 2 over: 700,000 gold, 1 elixir, bonus included.")]), encoding="utf-8")
+    several.refresh()
+    assert [(name, *loot) for _, name, _, *loot in pulse.battles] == [("Night Raider", 1_200_000, 800_000), ("Somebody", 500_000, 400_000)]
+    assert len({colour for _, _, colour, *_ in pulse.battles}) == 2 and pulse.scale() == pytest.approx((2_000_000, 500_000))
+    assert all(name in page.names.text() for name in ("Night Raider", "Somebody"))
+    page.resize(720, 900)
+    pulse.resize(680, 100)
+    assert pulse.at(0.25) is None and pulse.at(0.5) is pulse.battles[0] and pulse.at(0.752) is pulse.battles[1]
+    assert pulse.says(pulse.at(0.5)).startswith("<b>Night Raider, ") and "1,200,000 gold<br>800,000 elixir" in pulse.says(pulse.at(0.5))
+    pulse.over = pulse.at(0.5)
+    assert not pulse.grab().isNull()
+    several.refresh()                                       # it stays on what is under the mouse
+    assert pulse.over == pulse.battles[0]
 
 
 def test_the_window_opens_where_it_was(window, folder):

@@ -152,8 +152,8 @@ const Copy = (() => {
       return !this.farming ? "Not farming" : waits ? (this.player.game.screen === "lost" ? "Waits for the connection" : "Open on another device") : this.bot.enough ? "Farming, until this battle is over" : "Farming";
     }
     get results() {
-      const b = this.bot || { gold: 0, elixir: 0, attacks: 0, walls: 0, skipped: 0, seconds: 0 };
-      return { gold: b.gold, elixir: b.elixir, attacks: b.attacks, walls: b.walls, skipped: b.skipped, seconds: b.seconds, an_hour: b.seconds > 120 ? (b.gold + b.elixir) / b.seconds * 3600 : 0 };
+      const b = this.bot || { gold: 0, elixir: 0, dark: 0, attacks: 0, walls: 0, skipped: 0, seconds: 0 };
+      return { gold: b.gold, elixir: b.elixir, dark: b.dark, attacks: b.attacks, walls: b.walls, skipped: b.skipped, seconds: b.seconds, an_hour: b.seconds > 120 ? (b.gold + b.elixir) / b.seconds * 3600 : 0 };
     }
     /* How many walls are left at their lowest level, and how long they take at the pace of this run. */
     get toGo() {
@@ -178,8 +178,8 @@ const Copy = (() => {
     }
     run() { return { account: this, battles: this.battles, walls: this.walls, start: this.player.began, end: this.player.began + this.bot.seconds, reason: this.farming ? "It is still farming." : this.bot.reason }; }
     said(time, text) {
-      const over = /^Battle \d+ over: ([\d,]+) gold, ([\d,]+) elixir/.exec(text), built = /^Upgraded (a|\d+) walls? for/.exec(text), num = n => Number(n.replace(/,/g, ""));
-      if (over) this.battles.push([this.player.clock, num(over[1]), num(over[2])]);
+      const over = /^Battle \d+ over: ([\d,]+) gold, ([\d,]+) elixir(?:, ([\d,]+) dark)?/.exec(text), built = /^Upgraded (a|\d+) walls? for/.exec(text), num = n => Number(n.replace(/,/g, ""));
+      if (over) this.battles.push([this.player.clock, num(over[1]), num(over[2]), num(over[3] || "0")]);
       if (built) this.walls.push([this.player.clock, built[1] === "a" ? 1 : +built[1]]);
       if (!/^(Skipping|Checked)/.test(text)) this.news = { text, at: this.bot ? this.bot.seconds : 0 };
       const line = { at: this.player.clock, time, text, who: this };
@@ -270,9 +270,60 @@ const Copy = (() => {
     told();
   };
 
+  /* The loot of each battle of the last hour: a bar in the colour of its account. Every account has a clock of its own here. */
+  const pulse = () => {
+    const names = accounts.map(a => make("b", { className: `n-who${a.number}`, textContent: a.name })), right = make("span", {}, ...names);
+    const canvas = named(make("canvas"), { role: "img" }), c = canvas.getContext("2d"), LEFT = 24, BOTTOM = 20, TOP = 6;
+    let bars = [], over = null, was = "";
+    const paint = (w, h) => {
+      const shades = names.map(b => getComputedStyle(b).color), font = getComputedStyle(right).fontFamily, high = h - TOP - BOTTOM, across = w - LEFT - 4;
+      const most = Math.max(1e6, ...bars.map(b => b.gold + b.elixir)), step = [2e5, 5e5, 1e6, 2e6, 5e6].find(n => most <= 5 * n) || 1e7, top = Math.ceil(most / step) * step;
+      c.clearRect(0, 0, w, h);
+      c.font = `500 11px ${font}`; c.textBaseline = "middle";
+      for (let n = 0; n <= top / step; n++) {
+        const y = Math.round(TOP + high - high * n * step / top);
+        c.fillStyle = `rgba(139, 92, 246, ${n ? .16 : .55})`; c.fillRect(LEFT, y, across, 1);
+        c.fillStyle = "#8d82b3"; c.textAlign = "right"; c.fillText(String(n * step / 1e6), LEFT - 7, y);
+      }
+      c.textAlign = "center";
+      for (const [part, text] of [[.25, "45 min ago"], [.5, "30 min ago"], [.75, "15 min ago"]]) {
+        c.fillStyle = "rgba(139, 92, 246, .16)"; c.fillRect(Math.round(LEFT + part * across), TOP, 1, high);
+        c.fillStyle = "#a89dcb"; c.fillText(text, LEFT + part * across, h - 7);
+      }
+      for (const bar of bars) {
+        const tall = Math.max(3, (bar.gold + bar.elixir) * high / top), x = LEFT + 2 + bar.part * (across - 4), y = TOP + high - tall, strong = bar.last || bar === over, shade = c.createLinearGradient(0, y, 0, y + tall);
+        bar.x = x;
+        shade.addColorStop(0, shades[bar.of]); shade.addColorStop(1, "transparent");
+        c.fillStyle = shade; c.globalAlpha = strong ? 1 : .62; c.fillRect(x - 1.5, y, 3, tall);
+        if (strong) { c.globalAlpha = .3; c.fillRect(x - 4.5, y - 2, 9, tall + 2); }
+        c.globalAlpha = 1; c.fillStyle = shades[bar.of]; c.fillRect(x - 1.5, y, 3, 2);
+      }
+      if (!bars.length) { c.fillStyle = "#a89dcb"; c.fillText("No battle in the last hour", LEFT + across / 2, TOP + high / 2); }
+    };
+    const tell = () => {
+      const w = canvas.clientWidth, h = canvas.clientHeight, scale = Math.min(2, devicePixelRatio || 1);
+      const made = accounts.flatMap((a, of) => [...a.runs.flatMap(run => run.battles), ...a.battles].map(([at, gold, elixir], k, all) => ({ of, gold, elixir, part: 1 - (a.player.clock - at) / 3600, last: k === all.length - 1 })).filter(b => b.part > 0 && b.part <= 1));
+      const now = [w, h, scale, made.length, over && `${over.of} ${over.gold}`, ...accounts.map(a => Math.floor(a.player.clock / 20))].join(" ");
+      if (!w || now === was) return;
+      was = now;
+      over = over && made.find(b => b.of === over.of && b.gold === over.gold && b.elixir === over.elixir) || null;
+      bars = made;
+      canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale); c.setTransform(scale, 0, 0, scale, 0, 0);
+      paint(w, h);
+      canvas.setAttribute("aria-label", `Loot of each battle in the last hour, in millions: ${accounts.map((a, of) => `${a.name} ${some(bars.filter(b => b.of === of).length, "battle", "battles")}`).join(", ")}`);
+      right.replaceChildren(...(over ? [names[over.of], ` ${short(over.gold)} gold, ${short(over.elixir)} elixir`] : names));
+    };
+    canvas.addEventListener("pointermove", e => {
+      const x = e.offsetX, near = bars.reduce((best, b) => Math.abs(b.x - x) < Math.abs((best ? best.x : 1e9) - x) ? b : best, null);
+      over = near && Math.abs(near.x - x) < 7 ? near : null; tell();
+    });
+    canvas.addEventListener("pointerleave", () => { over = null; tell(); });
+    return { box: plate(`${CYAN} n-pulse`, make("div", {}, tag("Loot of each battle in the last hour"), right), canvas), tell };
+  };
+
   /* All accounts at a glance. */
   const CONTROL = () => {
-    const status = says(""), sums = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"], ["farming", "Farming"]]);
+    const status = says(""), sums = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["dark", "Dark elixir", "d"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"], ["farming", "Farming"]]);
     const soon = button("Stop all after battle", () => { for (const a of accounts) if (a.farming) a.bot.enough = true; refresh(); }), stop = button("Stop all", () => { for (const a of accounts) a.player.stop(); }, "n-large n-stop");
     const start = button("Start all", () => { for (const a of accounts) a.start(); }, "n-large n-go");
     const cards = accounts.map(a => {
@@ -296,14 +347,16 @@ const Copy = (() => {
       } };
     });
     const { box, add } = list("What happens in all accounts", "Attacks, loot and upgrades of all accounts are listed here.", [...feed].sort((a, b) => a.at - b.at), line => !line.text.startsWith("Skipping: "), true);
+    const chart = pulse();
     heard.add(add);
-    return { children: [head("Control", status, soon, stop, start), plate("m", sums.box), make("div", { className: `n-cards n-of${cards.length}` }, ...cards.map(c => c.box)), plate("", tag("What happens"), box)], tell: () => {
+    return { children: [head("Control", status, soon, stop, start), plate("m", sums.box), make("div", { className: `n-cards n-of${cards.length}` }, ...cards.map(c => c.box)), chart.box, plate("", tag("What happens"), box)], tell: () => {
       const on = accounts.filter(a => a.farming), all = accounts.map(a => a.results), sum = key => all.reduce((n, r) => n + r[key], 0);
       status.textContent = `${some(accounts.length, "account is", "accounts are")} open, ${on.length ? `${on.length} farming` : "none is farming"}`;
-      sums.tell({ gold: short(sum("gold")), elixir: short(sum("elixir")), an_hour: short(on.reduce((n, a) => n + a.results.an_hour, 0)), attacks: fmt(sum("attacks")), walls: fmt(sum("walls")), farming: `${on.length} of ${accounts.length}` });
+      sums.tell({ gold: short(sum("gold")), elixir: short(sum("elixir")), dark: short(sum("dark")), an_hour: short(on.reduce((n, a) => n + a.results.an_hour, 0)), attacks: fmt(sum("attacks")), walls: fmt(sum("walls")), farming: `${on.length} of ${accounts.length}` });
       soon.hidden = stop.hidden = !on.length; start.hidden = on.length === accounts.length; start.textContent = on.length ? "Start the others" : "Start all";
       soon.disabled = on.every(a => a.bot.enough);
       cards.forEach(card => card.tell());
+      chart.tell();
     } };
   };
 
@@ -339,13 +392,13 @@ const Copy = (() => {
     })), { role: "tablist", "aria-label": `Pages of ${a.name}` });
     let tell = () => {}, parts = [];
     if (tab === "Live") {
-      const now = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"], ["skipped", "Skipped"], ["time", "Running"]]), toGo = says(""), done = meter(), left = make("span", { className: "n-left" }), seen = make("span", { className: "n-seen" });
+      const now = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["dark", "Dark elixir", "d"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"], ["skipped", "Skipped"], ["time", "Running"]]), toGo = says(""), done = meter(), left = make("span", { className: "n-left" }), seen = make("span", { className: "n-seen" });
       const { box, add } = list("Activity", "Skipped bases, attacks and loot are listed here.", a.lines, line => line.who === a, false);
       heard.add(add);
       parts = [plate("m", now.box, make("div", { className: "n-end" }, done.box, left), toGo), make("div", { className: "n-view" }, a.canvas, seen), plate("", tag("Activity"), box)];
       tell = () => {
         const r = a.results, ends = a.ends;
-        now.tell({ gold: fmt(r.gold), elixir: fmt(r.elixir), an_hour: short(r.an_hour), attacks: fmt(r.attacks), walls: fmt(r.walls), skipped: fmt(r.skipped), time: lasted(r.seconds) });
+        now.tell({ gold: fmt(r.gold), elixir: fmt(r.elixir), dark: fmt(r.dark), an_hour: short(r.an_hour), attacks: fmt(r.attacks), walls: fmt(r.walls), skipped: fmt(r.skipped), time: lasted(r.seconds) });
         done.tell(ends ? ends[0] : 0); left.textContent = ends ? `${ends[1]} left` : a.farming ? "No limit" : ""; seen.textContent = a.player.seen;
         toGo.textContent = a.toGo; toGo.hidden = !a.toGo;
       };
@@ -401,9 +454,9 @@ const Copy = (() => {
   const zero = NIGHT.zero - 81_900 + DAY, date = t => new Date((zero + t) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const hour = t => { const s = (t % DAY + DAY) % DAY, h = Math.floor(s / 3600); return `${h % 12 || 12}:${String(Math.floor(s / 60) % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; }, hourOf = t => hour(t).replace(":00", "");
   const sums = (list, a = -Infinity, b = Infinity) => {
-    const s = { gold: 0, elixir: 0, attacks: 0, walls: 0, seconds: 0 };
+    const s = { gold: 0, elixir: 0, dark: 0, attacks: 0, walls: 0, seconds: 0 };
     for (const r of list) {
-      for (const [t, g, e] of r.battles) if (t >= a && t < b) { s.gold += g; s.elixir += e; s.attacks++; }
+      for (const [t, g, e, d = 0] of r.battles) if (t >= a && t < b) { s.gold += g; s.elixir += e; s.dark += d; s.attacks++; }
       for (const [t, n] of r.walls) if (t >= a && t < b) s.walls += n;
       s.seconds += Math.max(0, Math.min(r.end, b) - Math.max(r.start, a));
     }
@@ -428,15 +481,15 @@ const Copy = (() => {
       input.addEventListener("change", () => { past.period = value; refresh(); });
       return make("label", {}, input, make("span", { textContent: text }));
     })), { role: "radiogroup", "aria-label": "Show" });
-    const made = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["attacks", "Attacks"], ["walls", "Walls"], ["time", "Farmed for"], ["an_hour", "An hour", CYAN]]);
-    const title = heading(""), bars = named(make("div", { className: "n-bars" }), { role: "img" }), about = says(""), all = table("All runs", ["Account", "Started", "Farmed for", "Attacks", "Gold", "Elixir", "Walls", "An hour", "Stopped because"]);
+    const made = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["dark", "Dark elixir", "d"], ["attacks", "Attacks"], ["walls", "Walls"], ["time", "Farmed for"], ["an_hour", "An hour", CYAN]]);
+    const title = heading(""), bars = named(make("div", { className: "n-bars" }), { role: "img" }), about = says(""), all = table("All runs", ["Account", "Started", "Farmed for", "Attacks", "Gold", "Elixir", "Dark", "Walls", "An hour", "Stopped because"]);
     const tell = once(key, () => {
       const list = runs(), hours = past.period === "hours", step = hours ? 3600 : DAY, last = Math.floor(latest() / step) * step, edges = Array.from({ length: hours ? 25 : 8 }, (_, k) => last + step * (k + 2 - (hours ? 25 : 8)));
       const slots = edges.slice(0, -1).map((a, k) => ({ a, b: edges[k + 1], ...sums(list, a, edges[k + 1]) })), all_of = sums(list, edges[0]);
       const most = Math.max(1e6, ...slots.map(s => s.gold + s.elixir)), grid = [1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9].find(n => most / n <= 5) ?? 1e9, top = Math.ceil(most / grid) * grid;
-      made.tell({ gold: fmt(all_of.gold), elixir: fmt(all_of.elixir), attacks: fmt(all_of.attacks), walls: fmt(all_of.walls), time: lasted(all_of.seconds), an_hour: short(all_of.rate) });
+      made.tell({ gold: fmt(all_of.gold), elixir: fmt(all_of.elixir), dark: fmt(all_of.dark), attacks: fmt(all_of.attacks), walls: fmt(all_of.walls), time: lasted(all_of.seconds), an_hour: short(all_of.rate) });
       title.textContent = `Loot of each ${hours ? "hour" : "day"}, in millions`;
-      const about_it = s => `${hours ? `${hourOf(s.a)} to ${hourOf(s.b)}` : date(s.a)}: ${s.attacks ? `${some(s.attacks, "attack", "attacks")}, ${fmt(s.gold)} gold and ${fmt(s.elixir)} elixir` : "no attack"}`;
+      const about_it = s => `${hours ? `${hourOf(s.a)} to ${hourOf(s.b)}` : date(s.a)}: ${s.attacks ? `${some(s.attacks, "attack", "attacks")}, ${fmt(s.gold)} gold${s.dark ? "," : " and"} ${fmt(s.elixir)} elixir${s.dark ? ` and ${fmt(s.dark)} dark elixir` : ""}` : "no attack"}`;
       const marks = Array.from({ length: Math.round(top / grid) + 1 }, (_, k) => { const line = make("i", { textContent: fmt(k * grid / 1e6) }); line.style.bottom = `${k * grid / top * 100}%`; return line; });
       bars.replaceChildren(make("div", { className: "n-grid" }, ...marks), ...slots.map((s, k) => {
         const part = (n, name) => { const el = make("b", { className: name }); el.style.height = `${n / top * 100}%`; return n ? el : null; };
@@ -446,14 +499,14 @@ const Copy = (() => {
       }));
       bars.setAttribute("aria-label", slots.filter(s => s.attacks).map(about_it).join(". "));
       if (!about.textContent || !bars.matches(":hover")) about.textContent = about_it(slots.reduce((a, s) => s.gold + s.elixir > a.gold + a.elixir ? s : a));
-      all.tell([...list].reverse().filter(r => r.end >= edges[0]).map(r => { const s = sums([r]); return [r.account.name, `${date(r.start)}, ${hour(r.start)}`, lasted(s.seconds), fmt(s.attacks), fmt(s.gold), fmt(s.elixir), fmt(s.walls), short(s.rate), r.reason]; }));
+      all.tell([...list].reverse().filter(r => r.end >= edges[0]).map(r => { const s = sums([r]); return [r.account.name, `${date(r.start)}, ${hour(r.start)}`, lasted(s.seconds), fmt(s.attacks), fmt(s.gold), fmt(s.elixir), s.dark ? fmt(s.dark) : "", fmt(s.walls), short(s.rate), r.reason]; }));
     });
     return { children: [head("History", "What the last hours, days and runs have brought.", whose(refresh), pick), plate("m", made.box), plate(CYAN, make("div", { className: "n-top" }, title, legend()), bars, about), plate("", heading("Runs"), all.box)], tell };
   };
 
   const LIFETIME = () => {
     const since = tag(""), ever = make("p", { className: "n-ever" }), share = named(make("div", { className: "n-share" }, make("i"), make("i")), { "aria-hidden": "true" }), kinds = make("p", { className: "n-kinds" }), made = figures([["attacks", "Attacks"], ["walls", "Walls"], ["time", "Farmed for"], ["each", "An attack"], ["an_hour", "An hour", CYAN]]);
-    const curve = named(make("div", { className: "n-bars n-curve" }), { role: "img" }), records = make("dl", { className: "n-records" }), all = table("Your accounts", ["Account", "Attacks", "Gold", "Elixir", "Walls", "Farmed for", "An hour", "Last open"]);
+    const curve = named(make("div", { className: "n-bars n-curve" }), { role: "img" }), records = make("dl", { className: "n-records" }), all = table("Your accounts", ["Account", "Attacks", "Gold", "Elixir", "Dark", "Walls", "Farmed for", "An hour", "Last open"]);
     const tell = once(key, () => {
       const list = runs(), s = sums(list), loot = s.gold + s.elixir, battles = list.flatMap(r => r.battles).sort((a, b) => a[0] - b[0]);
       if (!battles.length) { ever.textContent = "0"; since.textContent = "Loot"; for (const el of [kinds, curve, records]) el.replaceChildren(); made.tell({ attacks: "0", walls: "0", time: "0:00:00", each: "0", an_hour: "0" }); all.tell([]); return; }
@@ -465,7 +518,7 @@ const Copy = (() => {
       made.tell({ attacks: fmt(s.attacks), walls: fmt(s.walls), time: lasted(s.seconds), each: amount(loot / s.attacks), an_hour: short(s.rate) });
       const attack = battles.reduce((a, b) => b[1] + b[2] > a[1] + a[2] ? b : a), best = most(battles.map(([t, g, e]) => [hours(t), g + e])), today = most(battles.map(([t, g, e]) => [day(t), g + e])), walls = most(list.flatMap(r => r.walls).map(([t, n]) => [day(t), n])), long = list.reduce((a, r) => r.end - r.start > a.end - a.start ? r : a);
       records.replaceChildren(...[["Best attack", when(attack[0]), short(attack[1] + attack[2])], ["Best hour", `${date(best[0])}, ${hourOf(best[0])} to ${hourOf(best[0] + 3600)}`, short(best[1])], ["Best day", date(today[0]), short(today[1])],
-        ...(walls[1] ? [["Most walls in a day", date(walls[0]), fmt(walls[1])]] : []), ["Longest run", when(long.start), lasted(long.end - long.start)]].map(([name, at, value]) => make("div", {}, make("dt", {}, name, make("small", { textContent: at })), make("dd", { textContent: value }))));
+        ...(walls[1] ? [["Most walls in a day", date(walls[0]), fmt(walls[1])]] : []), ["Longest run", when(long.start), lasted(long.end - long.start)], ["Dark elixir", "Since version 2.4", short(s.dark)]].map(([name, at, value]) => make("div", {}, make("dt", {}, name, make("small", { textContent: at })), make("dd", { textContent: value }))));
       const grid = [1e8, 2e8, 5e8].find(n => loot / n <= 5) ?? 1e9, top = Math.ceil(loot / grid) * grid, steps = 200, line = [];
       for (let k = 0, n = 0, g = 0, e = 0; k <= steps; k++) { const t = from + (to - from) * k / steps; while (n < battles.length && battles[n][0] <= t) { g += battles[n][1]; e += battles[n++][2]; } line.push([k / steps * 600, 150 - g / top * 150, 150 - (g + e) / top * 150]); }
       const path = k => line.map(p => `${p[0].toFixed(1)},${p[k].toFixed(1)}`).join("L"), back = [...line].reverse().map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("L");
@@ -474,7 +527,7 @@ const Copy = (() => {
       const every = to - from > 1.5 * DAY ? 43_200 : 21_600;
       for (let t = Math.ceil(from / every) * every; t < to; t += every) { const part = (t - from) / (to - from); if (part > 0.04 && part < 0.96) { const el = make("small", { textContent: t % DAY ? hourOf(t) : date(t) }); el.style.left = `${part * 100}%`; curve.append(el); } }
       curve.setAttribute("aria-label", `The loot grew to ${amount(s.gold)} gold and ${amount(s.elixir)} elixir from ${when(from)} to ${when(to)}.`);
-      all.tell(accounts.map(a => [a, list.filter(r => r.account === a)]).filter(([, own]) => own.length).map(([a, own]) => { const o = sums(own); return [a.title, fmt(o.attacks), fmt(o.gold), fmt(o.elixir), fmt(o.walls), lasted(o.seconds), short(o.rate), date(Math.max(...own.map(r => r.end)))]; }));
+      all.tell(accounts.map(a => [a, list.filter(r => r.account === a)]).filter(([, own]) => own.length).map(([a, own]) => { const o = sums(own); return [a.title, fmt(o.attacks), fmt(o.gold), fmt(o.elixir), o.dark ? fmt(o.dark) : "", fmt(o.walls), lasted(o.seconds), short(o.rate), date(Math.max(...own.map(r => r.end)))]; }));
     });
     return { children: [head("Lifetime", "Everything since your first run.", whose(refresh)), plate("m", make("div", { className: "n-total" }, make("div", {}, since, ever, share, kinds), made.box)),
       make("div", { className: "n-middle" }, plate(CYAN, make("div", { className: "n-top" }, heading("All loot so far, in millions"), legend()), curve), plate("g", heading("Records"), records)), plate("", heading("Accounts"), all.box)], tell };
@@ -484,10 +537,10 @@ const Copy = (() => {
   const REPORTS = () => {
     const report = make("div", { className: "n-report" }), a = accounts[0];
     const tell = () => {
-      const bot = a.bot || { gold: 34_250_000, elixir: 35_810_000, attacks: 33, skipped: 45, walls: 6, seconds: 0 }, [gold, elixir] = a.bot ? a.player.game.stored : [17_600_000, 18_100_000], news = a.news || { text: "Battle 33 over: 1,240,000 gold, 1,185,000 elixir, bonus included.", at: -120 };
+      const bot = a.bot || { gold: 34_250_000, elixir: 35_810_000, dark: 231_400, attacks: 33, skipped: 45, walls: 6, seconds: 0 }, [gold, elixir] = a.bot ? a.player.game.stored : [17_600_000, 18_100_000], news = a.news || { text: "Battle 33 over: 1,240,000 gold, 1,185,000 elixir, 7,150 dark elixir, bonus included.", at: -120 };
       const ago = Math.floor((bot.seconds - news.at) / 60), line = (...parts) => make("p", {}, ...parts), much = n => make("b", { textContent: fmt(n) });
       report.classList.toggle("n-over", !!a.bot && !a.farming);
-      report.replaceChildren(make("strong", { textContent: `Level ${a.level}: ${a.bot && !a.farming ? "stopped" : "farming"}` }), line(much(bot.gold), " gold"), line(much(bot.elixir), " elixir"),
+      report.replaceChildren(make("strong", { textContent: `Level ${a.level}: ${a.bot && !a.farming ? "stopped" : "farming"}` }), line(much(bot.gold), " gold"), line(much(bot.elixir), " elixir"), ...(bot.dark ? [line(much(bot.dark), " dark elixir")] : []),
         line([some(bot.attacks, "attack", "attacks"), some(bot.skipped, "base skipped", "bases skipped"), some(bot.walls, "wall upgraded", "walls upgraded")].join(", ")),
         ...(a.bot && bot.seconds < 600 ? [] : [line(`Loot an hour: ${amount((bot.gold + bot.elixir) / (a.bot ? bot.seconds : 4800) * 3600)}`)]),
         line(`In your storages: ${fmt(gold)} gold, ${fmt(elixir)} elixir`), make("p", { className: "n-news", textContent: `${ago < 1 ? "just now" : ago === 1 ? "a minute ago" : `${ago} minutes ago`}: ${news.text}` }),
@@ -583,6 +636,12 @@ const Copy = (() => {
   const add = own => { const now = accounts.length ? latest() : null, a = new Account(own); if (now) a.player.clock = now; accounts.push(a); buildWays(); return a; };
   add({ min_gold: 700_000, min_elixir: 700_000, deploy: "all_sides", heroes: true, lab: true, max_attacks: 0, max_minutes: 480, resume_minutes: 1 });
   add({ walls_keep: 200_000, max_attacks: 0, max_minutes: 360, daily: true, daily_stop: true });
+  /* Both have farmed for a while before the page was opened. */
+  accounts.forEach((a, of) => {
+    const end = a.player.clock - 65 - 20 * of, part = (k, by) => ((k + 1) * by + of * 389) % 997 / 997, battles = [];
+    for (let at = end - 3_300, k = 0; at < end; at += 72 + 60 * part(k++, 577)) battles.push([Math.round(at), Math.round((of ? 480 : 820) * 1e3 + part(k, 353) * (of ? 8e5 : 12e5)), Math.round((of ? 390 : 700) * 1e3 + part(k, 769) * (of ? 8e5 : 12e5)), Math.round(4e3 + part(k, 211) * 7e3)]);
+    a.runs.push({ account: a, battles, walls: battles.filter((_, k) => k % 6 === 4).map(([at]) => [at + 9, 4 - of]), start: battles[0][0] - 40, end, reason: "You pressed Stop." });
+  });
   const put = change => {                              // from other parts of the page: the settings of all accounts
     for (const a of accounts) Object.assign(a.cfg, change);
     changed();

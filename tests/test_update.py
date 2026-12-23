@@ -6,7 +6,9 @@ import shutil
 import sys
 import time
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -179,6 +181,27 @@ def test_a_version_that_does_not_work_goes_away_again(installed, monkeypatch, ve
         assert swap.main(str(folder), str(here / "cocfarm"), "1.0", NEW, *program) == code
         assert opened(here, times * len(order)) == order * times and (folder / "version").read_text() == stays
     assert (here / "changes.txt").read_text().count(f"{NEW} is installed" if code == 0 else f"{NEW} was not installed, 1.0 is back") == 2
+
+
+def test_windows_knows_the_new_version(tmp_path, monkeypatch):
+    desktop, menu, app = folders = [tmp_path / name for name in ("Desktop", "Programs", "NightRaider")]
+    for folder in folders:
+        folder.mkdir()
+    (desktop / "Night Raider 1.0.lnk").write_text("")                   # somebody threw away the one in the Start menu
+    version = "Software\\Microsoft\\Windows\\CurrentVersion\\"
+    keys, listed = {version + "Explorer\\User Shell Folders": {f.name: str(f) for f in folders}}, version + "Uninstall\\NightRaider"
+    monkeypatch.setitem(sys.modules, "winreg", SimpleNamespace(
+        HKEY_CURRENT_USER=0, REG_SZ=1, OpenKey=lambda _, path: nullcontext(keys[path]),
+        CreateKey=lambda _, path: nullcontext(keys.setdefault(path, {})), QueryValueEx=lambda key, name: (key[name], 1),
+        SetValueEx=lambda key, name, _, kind, value: key.update({name: value})))
+    swap.rename("1.0", NEW, app)
+    assert [f.name for f in (*desktop.iterdir(), *menu.iterdir())] == [f"Night Raider {NEW}.lnk"]
+    assert listed not in keys                                           # it did not come from the setup file
+    (app / "Uninstall.exe").write_text("")
+    for now in (NEW, "99.1"):                                           # missing in the list of programs, then there
+        swap.rename("1.0", now, app)
+        assert keys[listed] == {"DisplayName": "Night Raider", "DisplayVersion": now, "UninstallString": f'"{app / "Uninstall.exe"}"',
+                                "DisplayIcon": str(app / "Night Raider.exe")}
 
 
 def test_waits_until_the_app_is_closed(installed, online):

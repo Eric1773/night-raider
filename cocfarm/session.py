@@ -138,15 +138,19 @@ class Session:
         self.note("A picture of that screen is in the log folder (page App).")
 
     def keep_record(self, row: dict) -> None:
-        """A line about one attack in a table that a spreadsheet can open."""
+        """A line about one attack in a table that a spreadsheet can open. Whatever a new version adds is its last column, so
+        that the lines from before stay as they are."""
         row = {"time": time.strftime("%Y-%m-%d %H:%M"), **row}
+        names = ",".join(row) + "\r\n"
         try:
             DATA.mkdir(parents=True, exist_ok=True)
-            with WRITING, open(DATA / "attacks.csv", "a", encoding="utf-8", newline="") as f:
-                table = csv.DictWriter(f, row)
-                if not f.tell():
-                    table.writeheader()
-                table.writerow(row)
+            with WRITING, open(DATA / "attacks.csv", "a+", encoding="utf-8", newline="") as f:
+                f.seek(0)
+                if f.readline() != names:
+                    lines = f.read()
+                    f.truncate(0)
+                    f.write(names + lines)
+                csv.writer(f).writerow(row.values())
         except OSError:
             pass                                # open in a spreadsheet: that attack is only in the log
 

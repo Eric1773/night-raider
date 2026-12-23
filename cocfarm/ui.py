@@ -279,9 +279,9 @@ class Window(QMainWindow):
 
     def _sample(self) -> QFrame:
         """A report as Discord shows it, with made-up numbers."""
-        bot = SimpleNamespace(gold=34_250_000, elixir=35_810_000, attacks=33, skipped=45, walls_built=6, upgrades_started=2,
-                              stored=(17_600_000, 18_100_000), account=SimpleNamespace(level=120))
-        news = "Battle 33 over: 1,240,000 gold, 1,185,000 elixir, bonus included."
+        bot = SimpleNamespace(gold=34_250_000, elixir=35_810_000, dark=231_400, attacks=33, skipped=45, walls_built=6,
+                              upgrades_started=2, stored=(17_600_000, 18_100_000), account=SimpleNamespace(level=120))
+        news = "Battle 33 over: 1,240,000 gold, 1,185,000 elixir, 7,150 dark elixir, bonus included."
         sent = reports.card(bot, 0, news, 80 * 60)["embeds"][0]
         text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", re.sub("<t:.*?>", "2 minutes ago", sent["description"]))
         frame = QFrame(objectName="card")
@@ -371,7 +371,7 @@ class Window(QMainWindow):
 
     def _show_history(self, page: QWidget) -> None:
         """Read what is new in the log, and write the page again if that changes a number on it."""
-        if page not in (self.past, self.life) and not isinstance(page, Village):
+        if page not in (self.control, self.past, self.life) and not isinstance(page, Village):
             return
         while self.history.read():
             if self.history.read_to % history.PIECE == 0:           # a long log: the rest comes with the next look
@@ -379,6 +379,9 @@ class Window(QMainWindow):
         runs = self.history.runs
         now = page, len(runs), [farm.session.busy for farm in self.farms], int(time.time() // 60), sum(
             len(run.battles) + len(run.walls) + len(run.upgrades) + len(run.accounts) + bool(run.reason) for run in runs)
+        if page is self.control:
+            page.show_battles(runs)                                 # they move to the left all the time
+            return
         if isinstance(page, Village):
             page.show_limits(runs)                                  # the limits on the page may be new
         if now == self.told:

@@ -55,7 +55,7 @@ def card(bot, started: float, news: str, now: float, kind=FARMING, ever=None) ->
     """The message with the numbers of this run and what happened last. `ever`: the sums of all runs."""
     title, colour = kind
     title += whose(bot, ", ")
-    lines = [f"**{bot.gold:,}** gold", f"**{bot.elixir:,}** elixir",
+    lines = [f"**{bot.gold:,}** gold", f"**{bot.elixir:,}** elixir", *[f"**{bot.dark:,}** dark elixir"] * bool(bot.dark),
              ", ".join((count(bot.attacks, "attack", "attacks"), count(bot.skipped, "base skipped", "bases skipped"),
                         count(bot.walls_built, "wall upgraded", "walls upgraded"),
                         *[count(bot.upgrades_started, "other upgrade", "other upgrades")] * bool(bot.upgrades_started)))]

@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QHeaderView, QVBoxLayout, 
 from . import history, reports
 from .farm import DAY, HOUR
 from .fields import Number, Segments, Setting
-from .look import CYAN, ELIXIR, GOLD, INK, MAGENTA, Line, Meter, Panel, figures, label, rule
+from .look import CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, Line, Meter, Panel, figures, label, rule
 from .plots import Chart, Curve, Shares, clock, day_of, fill, hour_of, legend, minute_of, short, table, titled
 
 EVERYONE = -1                                   # instead of the number of an account
@@ -72,8 +72,9 @@ class Past(QWidget):
         top, _ = head("HISTORY", "What each hour, day and run has brought.", self.whose, self.period)
         box.addLayout(top)
         frame = Panel(margins=(16, 11, 16, 11), accent=MAGENTA)
-        row, self.sums = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("attacks", "ATTACKS", INK),
-                                  ("walls", "WALLS", INK), ("time", "FARMED FOR", INK), ("an_hour", "AN HOUR", CYAN)), small=True)
+        row, self.sums = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("dark", "DARK ELIXIR", DARK),
+                                  ("attacks", "ATTACKS", INK), ("walls", "WALLS", INK), ("time", "FARMED FOR", INK),
+                                  ("an_hour", "AN HOUR", CYAN)), small=True)
         frame.box.addLayout(row)
         box.addWidget(frame)
         frame, _ = titled("", legend(), accent=CYAN)
@@ -81,9 +82,9 @@ class Past(QWidget):
         frame.box.addWidget(self.chart, 1)
         box.addWidget(frame, 3)
         frame = Panel(4, margins=(8, 8, 6, 10))
-        self.runs = table("All runs", ("Started", "Account", "Time", "Attacks", "Gold", "Elixir", "Walls", "An hour",
-                                       "Stopped because"), range(2, 8))
-        self.runs.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.Stretch)
+        self.runs = table("All runs", ("Started", "Account", "Time", "Attacks", "Gold", "Elixir", "Dark", "Walls", "An hour",
+                                       "Stopped because"), range(2, 9))
+        self.runs.horizontalHeader().setSectionResizeMode(9, QHeaderView.ResizeMode.Stretch)
         frame.box.addWidget(self.runs)
         box.addWidget(frame, 4)
 
@@ -109,7 +110,7 @@ class Past(QWidget):
         self.title.setText(f"LOOT OF EACH {every}, IN MILLIONS")
         self.chart.show_bars(bars)
         made = history.total(runs, edges[0])
-        for name in ("gold", "elixir", "attacks", "walls"):
+        for name in ("gold", "elixir", "dark", "attacks", "walls"):
             self.sums[name].setText(f"{getattr(made, name):,}")
         self.sums["time"].setText(clock(made.seconds))
         self.sums["an_hour"].setText(short(made.an_hour))
@@ -122,7 +123,7 @@ class Past(QWidget):
                 whose = dict.fromkeys(names.get(number, f"Level {level}") for _, number, level in one.accounts
                                       if one is run or number == self.whose.number())
                 rows.append((minute_of(run.start), ", ".join(whose), clock(made.seconds), f"{made.attacks:,}", made.gold,
-                             made.elixir, f"{made.walls:,}", made.an_hour, one.reason or (
+                             made.elixir, made.dark or "", f"{made.walls:,}", made.an_hour, one.reason or (
                                  "It is still farming." if any(one is other for other in still)
                                  else "The app or the PC was shut down.")))
         fill(self.runs, rows)
@@ -189,7 +190,7 @@ class Life(QWidget):
             frame.box.addLayout(line)
             self.records[name] = when, value
         frame.box.addWidget(rule())
-        for name, title in (("mined", "From mines and collectors"), ("paid", "Paid for walls")):
+        for name, title in (("dark", "Dark elixir since version 2.4"), ("mined", "From mines and collectors"), ("paid", "Paid for walls")):
             line, self.all_time[name] = QHBoxLayout(), label("", "small")
             line.addWidget(label(title), 1)
             line.addWidget(self.all_time[name])
@@ -199,8 +200,8 @@ class Life(QWidget):
         box.addLayout(middle, 5)
 
         frame = Panel(4, margins=(8, 8, 6, 10))
-        self.villages = table("Your accounts", ("Account", "Attacks", "Gold", "Elixir", "Walls", "Farmed for", "An hour",
-                                                "Last open"), range(1, 7))
+        self.villages = table("Your accounts", ("Account", "Attacks", "Gold", "Elixir", "Dark", "Walls", "Farmed for", "An hour",
+                                                "Last open"), range(1, 8))
         self.villages.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         frame.box.addWidget(self.villages)
         box.addWidget(frame, 2)
@@ -271,7 +272,7 @@ class Life(QWidget):
             text.setText(f"{getattr(made, name):,} {name}")
         for name in ("attacks", "walls", "skipped"):
             self.all_time[name].setText(f"{getattr(made, name):,}")
-        for name in ("an_attack", "an_hour", "mined", "paid"):
+        for name in ("an_attack", "an_hour", "dark", "mined", "paid"):
             self.all_time[name].setText(short(getattr(made, name)))
         self.all_time["time"].setText(clock(made.seconds))
         self.curve.show_growth(start, max(run.end for run in runs) if runs else now, history.growth(runs))
@@ -284,6 +285,6 @@ class Life(QWidget):
         for run in all_runs:
             for at, number, level in run.accounts or [(run.start, None, 0)]:
                 seen[number] = names.get(number, f"Account {number}, level {level}" if number else "Before version 1.9.1"), at
-        fill(self.villages, [(seen[number][0], f"{one.attacks:,}", f"{one.gold:,}", f"{one.elixir:,}", f"{one.walls:,}",
+        fill(self.villages, [(seen[number][0], f"{one.attacks:,}", one.gold, one.elixir, one.dark or "", f"{one.walls:,}",
                               clock(one.seconds), one.an_hour, day_of(seen[number][1]))
                              for number, one in history.by_account(all_runs).items()])
