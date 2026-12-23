@@ -116,6 +116,7 @@ class App:
     """What belongs to the app, and to none of the accounts."""
     discord: str = ""                  # address of a webhook that takes the reports; empty = no reports
     place: list = field(default_factory=list)       # of its window: left, top, width and height
+    full: bool = False                 # the window filled the screen there
     phone_on: bool = False             # listen to what the player writes on their phone
     channel: str = ""                  # the name of the channel for that, which only they should know
     updates: bool = False              # look for new versions, and install them between two battles

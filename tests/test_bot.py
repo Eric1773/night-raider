@@ -135,6 +135,21 @@ def test_everything_is_dropped_and_cast_although_a_counter_is_seldom_read(lost):
     assert game.troops == [0] and game.spells == [0]
 
 
+@pytest.mark.parametrize("troops, spells", [((18,), (11,)), ((12, 7), (4, 1))])
+@pytest.mark.parametrize("deploy", ["all_sides", "one_side"])
+def test_takes_no_spells_for_troops(deploy, troops, spells):
+    """Seen on 2026-12-23: with a single card between them, it tried to drop the spells for 45 seconds."""
+    game, tapped, said = FakeGame([RICH], troops=troops, spells=spells, between=1, trickle=0.004), [], []
+    drop, find = game.drop, game.find
+    game.drop = lambda x, y: (tapped.append(game.selected) if len(game.heroes) < 4 else None, drop(x, y))
+    game.find = lambda: (tapped.append("new"), find())
+    play(game, max_attacks=3, deploy=deploy, trace=said.append)
+    assert game.troops == [0] * len(troops) and game.spells == [0, 0][:len(spells)] and game.heroes == set("QWER")
+    counts = [len(taps.split()) for taps in " ".join(map(str, tapped)).split("new")[1:]]
+    assert counts[2] <= counts[0] < sum(troops) + 70 and counts[2] < sum(troops) + 40
+    assert not any("Spells 1/3" in line and "[4, 4, 4, 4]" in line for line in said)        # it knows how many there are
+
+
 def test_a_map_that_cannot_be_moved_takes_all_troops_on_the_part_that_is_seen():
     game = FakeGame([RICH], troops=(21,), reach=0)
     play(game, max_attacks=1, deploy="all_sides")

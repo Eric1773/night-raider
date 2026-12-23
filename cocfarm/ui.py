@@ -579,7 +579,10 @@ class Window(QMainWindow):
         except TypeError:
             return
         if area.width() > 300 and any(screen.availableGeometry().contains(area.center()) for screen in QApplication.screens()):
-            self.setGeometry(area)
+            edge = area.height() // 8 if self.app.full else 0       # a window that fills the screen can be made smaller
+            self.setGeometry(area.adjusted(edge, edge, -edge, -edge))
+            if self.app.full:
+                self.setWindowState(Qt.WindowState.WindowMaximized)
 
     def open_folder(self) -> None:
         DATA.mkdir(parents=True, exist_ok=True)
@@ -592,8 +595,8 @@ class Window(QMainWindow):
         super().changeEvent(event)
 
     def closeEvent(self, event) -> None:
-        if self.isVisible() and not self.isMaximized() and not self.isMinimized():
-            self.app.place = [*self.geometry().getRect()]
+        if self.isVisible() and not self.isMinimized():
+            self.app.place, self.app.full = [*self.geometry().getRect()], self.isMaximized()
         self.save()
         for farm in self.farms:
             farm.session.watch(False)

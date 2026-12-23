@@ -1015,6 +1015,24 @@ def test_the_window_opens_where_it_was(window, folder):
     window.place()
 
 
+def test_the_window_fills_the_screen_again(window, folder):
+    window.app.place = [40, 30, 1100, 700]
+    window.place()
+    window.showMaximized()
+    QApplication.processEvents()
+    window.close()
+    saved = App.load(folder / "app.json")[0]
+    assert saved.full and saved.place == [*window.geometry().getRect()] != [40, 30, 1100, 700]
+    window.showNormal()
+    assert not window.isMaximized()
+    window.app = saved
+    window.place()
+    assert window.isMaximized()
+    window.showNormal()
+    window.close()
+    assert not App.load(folder / "app.json")[0].full
+
+
 def test_whose_window_is_whose():
     def farm(window=None, title="", busy=False):
         return SimpleNamespace(window=window, title=title, busy=busy)

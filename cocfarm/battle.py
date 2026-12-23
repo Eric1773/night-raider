@@ -1,6 +1,6 @@
 """One battle: drop the army along a side of the base, follow it with the spells, count the loot."""
 import random
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from math import hypot
 
 from . import screen
@@ -114,6 +114,14 @@ class Armies:
 
     def __init__(self):
         self.seen = {}
+        self.shown = defaultdict(lambda: deque(maxlen=5))       # {places(bar): how many of its cards were troops}, by battle
+
+    def troops(self, bar: dict[float, int]) -> dict[float, int]:
+        """The cards of this bar that are troops: as many as in two of the last battles, or else up to the first gap."""
+        if not bar or min(bar) >= FIRST:
+            return {}
+        often = [n for n, times in Counter(self.shown[places(bar)]).items() if times > 1]
+        return dict(list(bar.items())[:max(often, default=troop_types(bar))])
 
     def whole(self, account, bar: dict[float, int]) -> dict[float, int]:
         """This bar, with what is missing on it: the largest number that stood at a place at least twice."""
@@ -129,6 +137,11 @@ class Armies:
             at = next((at for at in full if abs(at - x) < 0.02), x)
             full[at] = max(n, full.get(at, 0))
         return dict(sorted(full.items()))
+
+
+def places(bar: dict[float, int]) -> tuple[int, ...]:
+    """Where the cards with a counter are on this bar, as cards from the first one."""
+    return tuple(round((x - min(bar)) / CARD) for x in bar)
 
 
 def troop_types(bar: dict[float, int]) -> int:
@@ -211,11 +224,12 @@ class Battle:
         """Drop the whole army, or what is still there of it when the player has interrupted this."""
         sides = list(SIDES)
         random.shuffle(sides)                       # another side of the base each time
-        left, again = self.bar() or self.bar(), self.army is not None
+        start = left = self.bar() or self.bar()
+        again = self.army is not None
         army = left if again else self.bot.army(left)
         if not again:
             self.army = army
-            self.troops = dict(list(army.items())[:troop_types(army)]) if army and min(army) < FIRST else {}
+            self.troops = self.bot.armies.troops(army)
         self.wait(max(0, self.begun + ZOOM - self.clock()))
         self.bot.trace(f"On the troop bar: {list(left.values())}" + (f", most likely {list(army.values())}" if army != left else ""))
         if self.cfg.deploy == "loot_side":
@@ -231,6 +245,9 @@ class Battle:
             self._drop_blind(sides[0])
         elif not done:
             left = self._drop(sides, left)
+        if down := [x for x, n in self.troops.items() if left_at(left, x) not in {n, left_at(start, x)} - {0}]:
+            self.troops = {x: n for x, n in self.troops.items() if x <= down[-1]}       # the counters after it are of spells
+            self.bot.armies.shown[places(self.army)].append(len(self.troops))
         self.side = sides[0]
         for key, spot in zip(SIEGE_KEY + HERO_KEYS, along(self.side, 7)[1:6]):
             if key in self.sent:
@@ -258,11 +275,19 @@ class Battle:
         first = min(troops, default=0.2)
         known = {round((x - first) / CARD): n for x, n in troops.items()}
         cards = [(key, first + i * CARD, known.get(i, SOME)) for i, key in enumerate(TROOP_KEYS[:max(known, default=0) + 1])]
-        rest = {}
-        for key, card, many in cards:
+        rest, landed = {}, False
+        for i, (key, card, many) in enumerate(cards):
             seen = round(many * UPPER) or 1
-            left = self._drop_at(key, around(seen))
+            before, left = left, self._drop_at(key, around(seen))
+            if landed and left_at(before, card) == left_at(left, card) > 0:
+                before, left = left, self._drop_at(key, around(2))      # once more: a press can get lost
+                if left_at(before, card) == left_at(left, card):
+                    last = max(k for k in known if k < i)       # it is a spell. Right before it are the siege machine and heroes
+                    cards, known = cards[:last + 1], {k: n for k, n in known.items() if k <= last}
+                    break
+            landed = landed or bool(spent(before, left))
             rest[card] = max(many - seen, left_at(left, card))
+        rest = {card: rest[card] for _, card, _ in cards}
         moved = self._move_map(*MOVE_UP)
         up = self.up = moved[1] if moved else MOVE_UP[1][1] - MOVE_UP[0][1]     # as far as it was dragged, if that is not seen
         if moved and up < -0.05:
@@ -300,7 +325,7 @@ class Battle:
     def _drop(self, sides: list, left: dict[float, int]) -> dict[float, int]:
         """Drop all troops, on the first of these sides. Another one comes to the front if nothing lands there. Returns
         what is left on the bar."""
-        types, idle, landed, cards = troop_types(left), 0, False, {}
+        types, idle, landed, cards = len(self.troops) or troop_types(left), 0, False, {}
         for number, key in enumerate(TROOP_KEYS, 1):
             self.press(key)
             self.wait(0.1)
@@ -321,7 +346,7 @@ class Battle:
                 cards[key], idle = used[0], 0
             else:
                 idle += 1
-                if idle == (1 if number > types else 2):
+                if idle >= (1 if number > types else 2):
                     break                           # that was all of them
         for key, x in cards.items():                # a counter that was not read once looked used up: finish it
             while before := left_at(left, x):

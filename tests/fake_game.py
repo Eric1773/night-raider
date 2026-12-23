@@ -65,7 +65,7 @@ class FakeGame(Menu):
     `away`: (when, seconds): the window is minimized for so long, as soon as `when(game)` is true.
     `elsewhere`: the same, but the input goes to another window of the game for so long.
     `boat`: the player left the game in the Builder Base, and this is where the boat to the village is, once the map is zoomed
-    out and moved down. `reach`: how far the map of a battle can be moved up, as a part of the picture. `fee`: the gold that
+    out and moved down. `between`: how many cards without a counter are between the troops and the spells. `reach`: how far the map of a battle can be moved up, as a part of the picture. `fee`: the gold that
     each base costs which it shows. `most`: what fits into each storage. `lost`: the price of a wall that costs more than there
     is cannot be read. `bored`: after so many seconds without a press the game wants to be loaded again. `lag`: seconds until the picture shows what a press has done. `slides`: seconds that a new page takes
     until it is in its place."""
@@ -78,9 +78,9 @@ class FakeGame(Menu):
                  label="", dark=0, hangs=False, cooldown=0,
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
                  alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1),
-                 elsewhere=None, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
+                 elsewhere=None, between=2, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
                  reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0):
-        self.most, self.lost, self.bored, self.last = most, lost, bored, 0.0
+        self.most, self.lost, self.bored, self.last, self.between = most, lost, bored, 0.0, between
         self.lag, self.slides, self.late, self.hasty = lag, slides, -slides, 0
         self.set_up(menu, lab, pets, dark_elixir, ores, reduced)
         self.sale, self.alone, self.selects, self.smeared, self.rings = sale, alone, selects, smeared, rings
@@ -622,7 +622,7 @@ class FakeGame(Menu):
                 if y < 0.8 * H:
                     d.rectangle((x, y, x + 17, y + 4), (80, 230, 40), (20, 20, 20))
             counters(self.troops, 246, "123456789", (70, 130, 60))
-            counters(self.spells, 246 + 82 * (len(self.troops) + 2), "AS", (96, 74, 200))       # after a siege machine and a hero
+            counters(self.spells, 246 + 82 * (len(self.troops) + self.between), "AS", (96, 74, 200))
         if self.offer:
             text("Pick a Reward!", 640, 122)
             text("Full!", 0.26 * W, 268, 18)
