@@ -1,0 +1,433 @@
+"""The farming loop. It looks at the screen, decides which one it is, and does the one thing that screen needs."""
+import time
+
+from . import screen
+from .accounts import Accounts
+from .battle import Battle
+from .screen import ARMY, AWAY, BATTLE, BLOCKED, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
+from .stop import Problem, Stop, Unseen
+from .walls import Walls
+
+STOPPED = "Stopped by you."
+ENOUGH = "Stopped after the battle, as you wished."
+UNKNOWN_LIMIT = 90          # seconds on a screen it does not recognise before it stops
+LEAVING = 30                # the second time: seconds on such a screen before it uses the back key of Android
+COUNTDOWN_LIMIT = 300       # seconds it waits until the game allows the next attack
+STUCK_LIMIT = 12            # presses of one button without the screen changing before it stops
+HANGING = 5                 # presses that do nothing before it uses the back key of Android
+VILLAGE_LOOKS = 8           # looks at the village, back from a battle, until its numbers can be read
+UNREADABLE_LIMIT = 5        # bases in a row whose loot cannot be read before it attacks without knowing it
+LANDING_LIMIT = 3           # tries to drop troops on one base before it stops
+RETRY_MINUTES = 3           # after a problem it waits this long, then starts again with what is on the screen
+RETRY_LIMIT = 5             # problems without a battle in between before it stops
+PASSING_LIMIT = 40          # looks at a message that should go away by itself before it stops
+BETWEEN = 20                # seconds from one battle to the next, about
+PATIENCE = 30               # seconds without a game window before it calls the player
+LOST_WAITS = (15, 60, 300)  # seconds it waits before it loads the game again, each time the connection is lost
+
+
+class Bot:
+    """`trace` gets details that are only for the log file. `keep_picture(name, image)` saves a screen it did not
+    understand. `keep_record(row)` gets what there is to know about every attack. `call(message)` reaches the player
+    wherever they are."""
+
+    def __init__(self, game, reader, cfg, log=print, should_stop=lambda: False, clock=time.monotonic,
+                 sleep=time.sleep, trace=lambda message: None, keep_picture=lambda name, image: None,
+                 keep_record=lambda row: None, call=lambda message: None, accounts=None):
+        self.game, self.reader, self.cfg, self.log = game, reader, cfg, log
+        self.accounts = accounts or Accounts()
+        self.account = None             # whose village it is
+        self.stranger = False           # it cannot tell, or this account was opened while it farms and has no settings yet
+        self.trace, self.keep_picture, self.keep_record, self.call = trace, keep_picture, keep_record, call
+        self.should_stop, self.clock, self._sleep = should_stop, clock, sleep
+        self.attacks = self.gold = self.elixir = 0
+        self.fought = self.earned = 0.0         # seconds in battles so far, and what they brought. An event can triple
+        self.times, self.bonus = 1.0, 0.0       # the loot: this and the last bonus count as on the screen of the battle
+        self.skips = self.unreadable = self.not_landed = 0
+        self.lost = 0                   # times in a row that the game lost its connection
+        self.passing = 0                # looks in a row at a message that goes away by itself
+        self.troubles = 0               # problems since the last battle
+        self.normal = False             # this search was started by the bot, so it is not a ranked battle
+        self.started = 0.0
+        self.problem = False
+        self.enough = False             # the player wants it to stop after the next battle
+        self.last_loot = self.league = None     # of the last base
+        self.skipped = 0                # all bases skipped this run
+        self.state = UNKNOWN            # the last screen it recognised, and its picture: shown by the app
+        self.frame = self.shape = None
+        self.walls, self.looks = Walls(self), VILLAGE_LOOKS
+        self.uncollected, self.collected = True, [0, 0]     # gold and elixir from the mines and collectors
+        self.stored = None              # gold and elixir in the storages, as last read
+
+    @property
+    def walls_built(self) -> int:
+        return self.walls.built
+
+    # --- basics -------------------------------------------------------------------------------------------------
+    def check(self) -> None:
+        if self.should_stop():
+            raise Stop(STOPPED)
+
+    def wait(self, seconds: float) -> None:
+        end = self.clock() + seconds
+        while (left := end - self.clock()) > 0:
+            self.check()
+            self._sleep(min(left, 0.1))
+        self.check()
+
+    def look(self) -> screen.Seen:
+        self.check()
+        try:
+            self.frame = self.game.grab()
+        except Unseen as unseen:
+            self._wait_for_game(unseen)
+            return self.look()
+        if self.frame.shape != self.shape:
+            self.shape = self.frame.shape
+            self.trace("The picture of the game is {1} x {0}".format(*self.shape))
+        seen = screen.classify(self.reader.words(self.frame))
+        if seen.state == UNKNOWN and not seen.reason and self.frame.shape[0] < screen.LARGE:
+            seen = screen.classify(self.reader.words(screen.enlarged(self.frame)))      # in a small window, words get lost
+        if seen.state != self.state:
+            self.trace(f"Screen: {seen.state}")
+            self.state = seen.state
+        return seen
+
+    def tap(self, point) -> None:
+        self.check()
+        self.game.tap(*point)
+
+    def press(self, key) -> None:
+        self.check()
+        self.game.key(key)
+
+    def drag(self, start, end) -> None:
+        self.check()
+        self.game.drag(start, end)
+
+    # --- the loop -----------------------------------------------------------------------------------------------
+    def run(self) -> str:
+        """Farm until a limit, F8 or a screen that needs the player. Returns the reason."""
+        self.started = self.clock()
+        try:
+            while True:
+                try:
+                    self._loop()
+                except Problem as problem:
+                    self._try_again(problem)
+                except Unseen as unseen:        # in the middle of something that is out of date by now
+                    self._wait_for_game(unseen)
+        except Stop as stop:
+            reason, self.problem = str(stop), isinstance(stop, Problem)
+        self.log(f"{reason} Attacks: {self.attacks}. Loot taken: about {self.gold:,} gold, {self.elixir:,} elixir."
+                 + " From your mines and collectors: {:,} gold, {:,} elixir.".format(*self.collected) * any(self.collected)
+                 + f" Walls upgraded: {self.walls_built}." * bool(self.walls_built))
+        return reason
+
+    def _try_again(self, problem: Problem) -> None:
+        """Nobody may be there to press Start again: wait a little, then go on with what is on the screen."""
+        self.troubles += 1
+        if problem.lasting or not self.cfg.keep_trying or self.troubles > RETRY_LIMIT:
+            raise problem
+        self.log(f"{problem} I try again in {RETRY_MINUTES} minutes.")
+        self.keep_picture("last_problem.png", self.frame)
+        self.skips = self.unreadable = self.not_landed = self.lost = 0
+        if self.state in (HOME, MENU, RESULTS, DIALOG, BLOCKED):
+            self.normal = False                 # from here a new search begins; one the player opens is not the bot's own
+        self.wait(RETRY_MINUTES * 60)
+
+    def _wait_for_game(self, unseen: Unseen) -> None:
+        """Only the player can open the window again. Until then there is nothing to see and nothing to press."""
+        message, since = f"{unseen} Open it again and I go on by myself. It can stay behind other windows.", self.clock()
+        self.log(message)
+        self.state, called = AWAY, False
+        while not self.game.back():
+            self._check_time()
+            self.wait(1)
+            if not called and self.clock() - since > PATIENCE:
+                called = True
+                self.call(message)
+        self.log("I can see the game again.")
+        self.wait(2)
+
+    def _loop(self) -> None:
+        known_at = self.clock()
+        last_state, repeats = None, 0
+        reacts = False                          # a press has changed the screen, so this way of sending input works
+        while True:
+            seen = self.look()
+            now = self.clock()
+            if seen.state == UNKNOWN:           # clouds, loading, animations
+                if seen.reason == screen.COUNTDOWN and now - known_at < COUNTDOWN_LIMIT:
+                    self.wait(2)
+                    continue
+                if now - known_at > UNKNOWN_LIMIT:
+                    raise Problem("I do not recognise this screen, so I stopped.")
+                if now - known_at > 6 and not screen.about_money(seen.words):
+                    if at := screen.close_button(self.frame, seen.words):
+                        self.tap(at)            # a window or list the player left open
+                    elif last_state not in (ARMY, SCOUT) and (at := screen.way_home(seen.words)):
+                        self.tap(at)            # the page of the clan war, for example. In a search, this would end it
+                        self.wait(2)
+                    elif last_state in (RESULTS, DIALOG) and now - known_at < 25:
+                        self.tap((0.5, 0.5))    # after a battle: a chest or reward that opens with a tap
+                    elif self.troubles and now - known_at > LEAVING:
+                        self.press("back")      # still there after minutes, so nothing is loading: this key leaves most
+                        self.wait(5)            # pages, and it buys nothing
+                self.wait(1)
+                continue
+            if seen.state == last_state and seen.state != SCOUT:
+                repeats += 1
+            else:
+                repeats, reacts = 0, reacts or last_state is not None
+            last_state = seen.state
+            if repeats > STUCK_LIMIT:
+                raise Problem(f"The game does not react to clicks on this screen ({seen.state}), so I stopped.")
+            opening = reacts and seen.state == DIALOG       # a chest can take many taps
+            if repeats and repeats % (8 if reacts else 2) == 0 and not opening:
+                self.game.switch_input()        # presses do nothing: send them another way
+            if seen.state in (RESULTS, HOME) and repeats == HANGING:
+                self.press("back")              # after a long wait on the results, only this key leaves them. It also closes
+                self.wait(5)                    # a window in front of the village that the bot does not know, and buys nothing
+                continue
+            if seen.state == BLOCKED:
+                self._give_way(seen)
+                last_state, self.normal, known_at = None, False, self.clock()
+                continue
+            self.passing = 0
+            if seen.state == LOST:
+                if self.lost == len(LOST_WAITS):
+                    raise Problem("The game keeps losing its connection, so I stopped.")
+                seconds, self.lost, self.normal = LOST_WAITS[self.lost], self.lost + 1, False
+                self.log(f"The game lost its connection. I load it again in {seconds} seconds.")
+                self.wait(seconds)
+            if seen.state == SCOUT and not self.normal:
+                raise Stop("Go back to your village and start there, so that I do not use up a ranked attack.")
+            if seen.state == ARMY and not self.normal:
+                self.press("back")              # opened by the player, maybe for a ranked attack: back to the village
+                self.wait(2)
+                known_at = self.clock()
+                continue
+            if seen.state == HOME:
+                self.normal = False
+                if self.looks and self._look_after(seen):
+                    last_state, known_at = None, self.clock()
+                    self.wait(1)
+                    continue
+                self._check_limits()
+            if seen.state == SCOUT:
+                self._scout(seen)
+            elif seen.state == BATTLE:          # the player's own battle, or one from before a stop
+                Battle(self, None).fight()
+            else:                               # home, menu, army, results, dialog, lost: one button moves it on
+                self.tap(seen.button)
+                self.normal = self.normal or seen.state == MENU
+                self.wait(2)
+            known_at = self.clock()
+
+    def _give_way(self, seen) -> None:
+        """A message for the player. Some are over after a while: that they play on another device, that the game wants
+        them to take a break, or maintenance. One about gems is never pressed, but when nobody plays for a few minutes,
+        the game wants to be loaded again, and then it is gone."""
+        minutes = self.cfg.resume_minutes if seen.reason == screen.OTHER_DEVICE else screen.PASSING.get(seen.reason)
+        if not minutes or self.passing == PASSING_LIMIT:
+            raise Problem(f"The game shows a message I leave to you ({seen.reason}).",
+                          lasting=seen.reason not in (screen.MONEY, screen.NO_CONNECTION))
+        if seen.reason == screen.OTHER_DEVICE:
+            self.log(f"The game is open on another device. I load it here again in {minutes:g} minute{"s" * (minutes != 1)}.")
+        else:
+            if not self.passing:
+                self.log("The game shows a login. I press nothing there and go on when you are done." if
+                         seen.reason == screen.LOGIN else
+                         f"The game cannot be played for a while ({seen.reason}). I go on when that is over.")
+            self.passing += 1
+        self.wait(minutes * 60)
+        now = self.look()
+        if now.reason == seen.reason and now.button:
+            self.tap(now.button)
+        self.wait(5)
+
+    # --- the village -------------------------------------------------------------------------------------------
+    def _look_after(self, seen) -> bool:
+        """What there is to do in the village between two attacks. True if it has to look at the screen again."""
+        self.looks -= 1
+        stored = self._read_storages()
+        if stored is None and self.looks:
+            return True                         # after a battle, its numbers show up later than its buttons
+        self._meet()
+        if self.uncollected:
+            self.uncollected = False
+            if self.cfg.collect and self._collect(stored):
+                return True
+        done = self.walls.visit(stored, last_look=not self.looks)
+        if done is not None:
+            self.looks = 0
+        return done is not False
+
+    def _meet(self) -> None:
+        """Look whose village this is. Each account has settings of its own. One that has none yet gets those of this run,
+        if it was open at the start. If not, the player may not know that the bot is there, so it spends nothing."""
+        player = screen.player(self.reader, self.frame)
+        if self.account and (player is None or not self.account.is_another(player)):
+            return
+        player = screen.read_player(self.reader, self._grab, self.wait)
+        if player is None:
+            self.stranger = self.stranger or self.account is None and len(self.accounts.all) > 1
+            return
+        if self.account and not self.account.is_another(player):
+            return
+        first, self.account = self.account is None, self.accounts.meet(player)
+        self.trace(f"Account {self.account.number}, level {self.account.level}")
+        self.walls.forget()
+        cfg = self.accounts.settings(self.account, self.cfg)
+        self.stranger = cfg is None and not first
+        if self.stranger:
+            self.log("An account that is new to me is open. I farm there with the settings of the last one, but I do not "
+                     "spend its gold and elixir. Press Stop and Start farming if I may.")
+        elif cfg is None:
+            self.accounts.keep(self.account, self.cfg)
+        elif cfg != self.cfg:
+            self.cfg = cfg
+            self.log(f"The account with level {self.account.level} is open. I use its own settings.")
+
+    def _grab(self):
+        self.frame = self.game.grab()
+        return self.frame
+
+    def _read_storages(self) -> tuple[int, int] | None:
+        """Gold and elixir in the storages. They count up after a battle, and a coin that flies by can hide a digit or look
+        like one, so two pictures in a row have to agree. After four, the last one counts."""
+        last = screen.read_storages(self.reader, self.frame)
+        for _ in range(3):
+            if last is None:
+                return None
+            self.stored = last
+            self.wait(0.3)
+            self.frame = self.game.grab()
+            now = screen.read_storages(self.reader, self.frame)
+            if now == last:
+                break
+            last = now
+        return last
+
+    def _collect(self, stored) -> bool:
+        """Empty the mines, collectors and drills: tap one bubble of each kind, until there are none or a tap makes no
+        difference. True if there was anything."""
+        left = dict.fromkeys(screen.IN_BUBBLE, 99)          # how many bubbles of each kind there were
+        while todo := {kind: places for kind, places in screen.bubbles(self.frame).items() if len(places) < left[kind]}:
+            for kind, places in todo.items():
+                left[kind], at = len(places), min(places, key=lambda at: abs(at[0] - 0.5) + abs(at[1] - 0.5))
+                self.trace(f"Collecting {kind} at ({at[0]:.3f}, {at[1]:.3f}), one of {len(places)}")
+                self.tap(at)
+                self.wait(0.3)
+            self.wait(1.5)                                  # the numbers count up for a second
+            self.frame = self.game.grab()
+        if min(left.values()) == 99:
+            return False
+        now = screen.read_storages(self.reader, self.frame)
+        got = [max(0, b - a) for a, b in zip(stored, now)] if stored and now else [0, 0]
+        if max(got) > screen.MOST_LOOT:                     # mines do not hold that much: a number was read wrong
+            got = [0, 0]
+        self.collected = [a + b for a, b in zip(self.collected, got)]
+        self.log("Emptied your mines and collectors" + f": {got[0]:,} gold, {got[1]:,} elixir" * any(got) + ".")
+        return True
+
+    def _check_time(self) -> None:
+        if self.cfg.max_minutes and self.clock() - self.started >= self.cfg.max_minutes * 60:
+            raise Stop("Reached the time limit.")
+
+    def _check_limits(self) -> None:
+        c = self.cfg
+        if self.enough:
+            raise Stop(ENOUGH)
+        if c.max_attacks and self.attacks >= c.max_attacks:
+            raise Stop("Reached the attack limit.")
+        self._check_time()
+        if c.stop_at_gold and c.stop_at_elixir:
+            have = self._read_storages()
+            if have and have[0] >= c.stop_at_gold and have[1] >= c.stop_at_elixir:
+                raise Stop("Storages reached your target.")
+
+    # --- choosing a base ---------------------------------------------------------------------------------------
+    def good(self, loot) -> bool:
+        checks = (loot[0] >= self.cfg.min_gold, loot[1] >= self.cfg.min_elixir)
+        return all(checks) if self.cfg.loot_rule == "both" else any(checks)
+
+    def _scout(self, seen) -> None:
+        loot = screen.loot(seen.words)
+        if loot is None:
+            self.wait(0.7)
+            seen = self.look()                  # numbers may still have been fading in
+            if seen.state != SCOUT:
+                return
+            loot = screen.loot(seen.words)
+        if loot is not None and loot == self.last_loot:
+            self.wait(1)                        # still the base that was just skipped, or Next did not register
+            again = self.look()
+            if again.state != SCOUT:
+                return
+            seen, loot = again, screen.loot(again.words)
+        if loot is None:
+            self.unreadable += 1
+            if self.unreadable >= UNREADABLE_LIMIT:
+                self.log("I cannot read the loot, so I attack without knowing it. A larger game window can help.")
+                if self.unreadable == UNREADABLE_LIMIT:
+                    self.keep_picture("loot_problem.png", self.frame)
+                self.skips, self.last_loot, self.league = 0, None, None
+                self._attack((0, 0))
+                return
+            self.log("Could not read the loot, skipping this base.")
+        else:
+            self.unreadable = 0
+            if self.good(loot):
+                self.league = screen.league(seen.words)
+                self.log(f"Attacking: {loot[0]:,} gold, {loot[1]:,} elixir"
+                         + (f", league {self.league}." if self.league else "."))
+                self.skips, self.last_loot = 0, None
+                self._attack(loot)
+                return
+            self.log(f"Skipping: {loot[0]:,} gold, {loot[1]:,} elixir.")
+        self.skips += 1
+        self.skipped += 1
+        if self.skips > self.cfg.max_skips:
+            raise Stop(f"Skipped {self.cfg.max_skips} bases in a row. Lower your loot minimums.")
+        self.last_loot = loot
+        self.tap(seen.button)
+        self.wait(2)
+
+    # --- fighting ----------------------------------------------------------------------------------------------
+    def _attack(self, loot) -> None:
+        self.game.zoom_out()
+        self.wait(1)
+        battle = Battle(self, loot)
+        battle.deploy()
+        if self.look().state == SCOUT:          # still waiting for the first troop
+            self.not_landed += 1
+            if self.not_landed == LANDING_LIMIT:
+                raise Problem("My troops do not land on this base, so I stopped.")
+            self.game.switch_input()
+            return
+        self.not_landed = self.lost = 0
+        self.looks, self.uncollected = VILLAGE_LOOKS, True
+        self.attacks += 1
+        battle.fight()
+
+    def pace(self) -> float:
+        """Loot per second of this run so far, or 0 while there are too few battles to tell."""
+        return self.earned / self.fought if self.attacks > 3 else 0
+
+    def finished(self, battle, won, sure: bool) -> None:
+        """A battle is over. `won` is (gold, elixir, how much of it was the bonus)."""
+        self.troubles = 0
+        self.gold, self.elixir, seconds = self.gold + won[0], self.elixir + won[1], self.clock() - battle.begun
+        if sure and battle.taken > 100_000:
+            self.times = max(1.0, (won[0] + won[1] - won[2]) / battle.taken)
+        self.bonus = won[2] / self.times or self.bonus
+        taken = battle.taken if any(battle.loot) else (won[0] + won[1] - won[2]) / self.times
+        self.earned += taken + won[2] / self.times
+        self.fought += seconds + BETWEEN
+        self.log(f"Battle {self.attacks} over: {won[0]:,} gold, {won[1]:,} elixir"
+                 + (", bonus included." if sure else ", at least."))
+        self.keep_record({"league": self.league or "", "gold offered": battle.loot[0], "elixir offered": battle.loot[1],
+                          "gold won": won[0], "elixir won": won[1], "destroyed %": battle.destroyed,
+                          "seconds": round(seconds), "side": battle.where, "ended early": battle.ended})

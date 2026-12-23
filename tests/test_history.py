@@ -1,0 +1,137 @@
+import time
+
+import pytest
+
+from cocfarm import history
+from cocfarm.history import History, by_account, growth, records, total
+
+LOG = """\
+2026-12-22 01:10:00  Attacking: 805,310 gold, 690,220 elixir.
+2026-12-22 01:12:00  Battle 1 over: 8,805,310 gold, 700,000 elixir, bonus included.
+2026-12-22 01:12:09  Upgraded a wall for 3,200,000 gold.
+2026-12-22 01:12:30  I cannot read the loot numbers. Make the game window larger. Attacks: 1. Loot taken: about 8,805,310 gold, 700,000 elixir.
+2026-12-22 01:20:00  Checked: Your village.
+2026-12-22 02:00:00  Started, version 1.6.0.
+2026-12-22 02:00:05  Screen: scout
+2026-12-22 02:00:06  Skipping: 100,000 gold, 90,000 elixir.
+2026-12-22 02:00:12  Could not read the loot, skipping this base.
+2026-12-22 02:00:20  Battle 1 over: 400,000 gold, 300,000 elixir, at least.
+2026-12-22 02:30:00  Screen: home
+2026-12-22 03:00:00  Started, version 1.8.0.
+2026-12-22 03:00:09  Emptied your mines and collectors: 9,835 gold, 1,165 elixir.
+2026-12-22 03:10:00  Attacking: 1,000,000 gold, 1,000,000 elixir.
+2026-12-22 03:12:00  Battle 1 over: 900,000 gold, 800,000 elixir, bonus included.
+2026-12-22 03:12:20  Upgraded 14 walls for 3,500,000 elixir.
+2026-12-22 03:12:30  Walls: not enough loot for the next one yet. It costs 250,000.
+2026-12-22 04:00:00  Stopped by you. Attacks: 1. Loot taken: about 900,000 gold, 800,000 elixir. Walls upgraded: 14.
+"""
+
+
+def moment(text: str) -> float:
+    return time.mktime(time.strptime("2026-12-22 " + text, "%Y-%m-%d %H:%M:%S"))
+
+
+@pytest.fixture
+def log(tmp_path):
+    path = tmp_path / "log.txt"
+    path.write_bytes(LOG.replace("\n", "\r\n").encode())
+    return path
+
+
+def test_the_runs_in_a_log(log):
+    made = History(log)
+    assert made.read() and not made.read()
+    old, cut_off, last = made.runs
+    # a version without a line for the start, and a number that was read with a digit too many
+    assert old.battles == [(moment("01:12:00"), 880_531, 700_000)] and old.reason.startswith("I cannot read the loot")
+    assert (old.start, old.end) == (moment("01:10:00"), moment("01:12:30"))
+    assert old.walls == [(moment("01:12:09"), 1, 3_200_000)]
+    # the PC was shut down: no last words
+    assert cut_off.reason == "" and cut_off.end == moment("02:30:00") and cut_off.seen == [(moment("02:00:06"), 100_000, 90_000, False)]
+    assert cut_off.battles == [(moment("02:00:20"), 400_000, 300_000)]
+    assert last.reason == "Stopped by you." and last.walls == [(moment("03:12:20"), 14, 3_500_000)]
+    assert last.mines == [(moment("03:00:09"), 9_835, 1_165)]
+    assert last.seen == [(moment("03:10:00"), 1_000_000, 1_000_000, True)] and cut_off.fights == []
+    assert last.fights == [(moment("03:12:00"), 2_000_000, 1_700_000)]
+
+
+def test_it_goes_on_where_it_stopped_reading(log, monkeypatch):
+    whole = History(log)
+    whole.read()
+    monkeypatch.setattr(history, "PIECE", 37)
+    slowly = History(log)
+
+    def rest(made):
+        while made.read():
+            pass
+
+    rest(slowly)
+    assert slowly.runs == whole.runs
+    with open(log, "ab") as file:
+        file.write(b"2026-12-22 05:00:00  Started, ver")
+    rest(whole)
+    assert len(whole.runs) == 3
+    with open(log, "ab") as file:
+        file.write("sion 1.8.0.\n2026-12-22 05:01:00  Screen: h\u00f6me\nno time\n".encode())
+    rest(whole)
+    assert len(whole.runs) == 4 and whole.runs[-1].end == moment("05:01:00")
+    log.write_text(LOG.splitlines()[0] + "\n")          # the player has emptied it
+    rest(whole)
+    assert len(whole.runs) == 1
+
+
+def test_sums(log, tmp_path):
+    made = History(log)
+    made.read()
+    everything = total(made.runs)
+    assert (everything.gold, everything.elixir, everything.attacks) == (2_180_531, 1_800_000, 3)
+    assert (everything.walls, everything.paid, everything.skipped, everything.mined) == (15, 6_700_000, 1, 11_000)
+    assert everything.loot == 3_980_531 and round(everything.an_attack) == 1_326_844
+    assert everything.seconds == 150 + 1800 + 3600
+    part = total(made.runs, moment("02:15:00"), moment("03:12:00"))     # from the first moment on, up to the last
+    assert (part.attacks, part.walls, part.seconds) == (0, 0, 15 * 60 + 12 * 60) and part.an_hour == 0
+    assert total(made.runs, moment("03:12:00"), moment("04:12:00")).gold == 900_000
+    assert total(made.runs[2:]).an_hour == 1_700_000 and total([]).an_hour == 0
+    nothing = History(tmp_path / "none.txt")
+    assert not nothing.read() and nothing.runs == []
+
+
+SWITCHED = """\
+2026-12-23 23:50:00  Started, version 1.9.1.
+2026-12-23 23:50:09  Account 1, level 42
+2026-12-23 23:58:00  Battle 1 over: 100,000 gold, 200,000 elixir, bonus included.
+2026-12-24 00:05:00  Battle 2 over: 300,000 gold, 300,000 elixir, bonus included.
+2026-12-24 00:06:00  Account 2, level 187
+2026-12-24 00:07:00  Skipping: 100,000 gold, 90,000 elixir.
+2026-12-24 00:16:00  Battle 3 over: 1,000,000 gold, 2,000,000 elixir, bonus included.
+2026-12-24 00:17:00  Upgraded a wall for 4,000,000 gold.
+2026-12-24 00:20:00  Account 1, level 51
+2026-12-24 00:30:00  Reached the time limit. Attacks: 3. Loot taken: about 1,400,000 gold, 2,500,000 elixir. Walls upgraded: 1.
+"""
+
+
+def test_the_sums_of_each_account(log):
+    with open(log, "ab") as file:
+        file.write(SWITCHED.encode())
+    made = History(log)
+    made.read()
+    sums = by_account(made.runs)
+    assert list(sums) == [1, 2, None]                   # the last one used is the first
+    assert (sums[1].loot, sums[1].attacks, sums[1].skipped, sums[1].seconds) == (900_000, 2, 0, 26 * 60)
+    assert (sums[2].loot, sums[2].walls, sums[2].skipped, sums[2].seconds) == (3_000_000, 1, 1, 14 * 60)
+    assert sums[None] == total(made.runs[:3]) and total(made.runs) == sums[None] + sums[1] + sums[2]
+
+
+def test_records_and_growth(log):
+    with open(log, "ab") as file:
+        file.write(SWITCHED.encode())
+    made = History(log)
+    made.read()
+    best, at = records(made.runs), lambda text: time.mktime(time.strptime(text, "%Y-%m-%d %H:%M"))
+    assert best.attack == (at("2026-12-24 00:16"), 3_000_000) and best.hour == (at("2026-12-24 00:00"), 3_600_000)
+    assert best.day == (at("2026-12-22 00:00"), 3_980_531) and best.walls == (at("2026-12-22 00:00"), 15)
+    assert best.run == (moment("03:00:00"), 3600)
+    grown = growth(made.runs)
+    assert len(grown) == 6 and grown[0][1:] == (880_531, 700_000)
+    assert grown[-1] == (at("2026-12-24 00:16"), total(made.runs).gold, total(made.runs).elixir)
+    assert records([]).run == (0, 0) and growth([]) == [] and by_account([]) == {}

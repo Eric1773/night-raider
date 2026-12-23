@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Raider</title>
+<meta name="claude:search" content="Website for Night Raider, a Windows app that farms Clash of Clans in Google Play Games. You can try a working copy of the app on a drawn village, follow an attack step by step, play back one real night or your own log with all its numbers, and find out how much loot a base must have. There is help through Discord tickets that are open 24/7, every option, how to install it, what each message means and the risk of a ban.">
+<meta name="description" content="A Windows app that farms Clash of Clans in Google Play Games: it finds bases with loot, attacks, empties your mines and upgrades your walls.">
+<meta property="og:title" content="Night Raider">
+<meta property="og:description" content="A Windows app that farms Clash of Clans in Google Play Games while you sleep. Try it on the page.">
+<meta name="theme-color" content="#0b0911">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='100' fill='%230b0911'/%3E%3Cpath d='M20 512C26 440 60 400 92 368 52 230 128 78 300 10 296 48 310 78 334 108 402 190 432 284 400 368 436 402 476 446 486 512Z' fill='%238e5bff'/%3E%3Cpath d='M300 10C296 48 310 78 334 108 402 190 432 284 400 368 436 402 476 446 486 512H250V120C268 84 286 46 300 10Z' fill='%236a39d9'/%3E%3Cpath d='M250 132C166 176 122 256 130 338 138 412 186 464 250 478 314 464 362 412 370 338 378 256 334 176 250 132Z' fill='%230b0911'/%3E%3Cpath d='M146 284C186 284 222 306 236 350 196 362 156 338 146 284ZM354 284C314 284 278 306 264 350 304 362 344 338 354 284Z' fill='%23f3edff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 512 512"><rect width="512" height="512" rx="100" fill="#0b0911" stroke="#43337a" stroke-width="10"/><path d="M20 512C26 440 60 400 92 368 52 230 128 78 300 10 296 48 310 78 334 108 402 190 432 284 400 368 436 402 476 446 486 512Z" fill="#8e5bff"/><path d="M300 10C296 48 310 78 334 108 402 190 432 284 400 368 436 402 476 446 486 512H250V120C268 84 286 46 300 10Z" fill="#6a39d9"/><path d="M250 132C166 176 122 256 130 338 138 412 186 464 250 478 314 464 362 412 370 338 378 256 334 176 250 132Z" fill="#0b0911"/><path d="M146 284C186 284 222 306 236 350 196 362 156 338 146 284ZM354 284C314 284 278 306 264 350 304 362 344 338 354 284Z" fill="#f3edff"/></symbol>
+</svg>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="#top"><svg width="34" height="34" aria-hidden="true"><use href="#logo"/></svg>Night Raider</a>
+    <nav aria-label="Page" id="pages">
+      <a href="#try">Try it</a>
+      <a href="#attack">An attack</a>
+      <a href="#night">One night</a>
+      <a href="#options">Options</a>
+      <a href="#help">Help</a>
+      <a href="#install" class="listed">Install</a>
+    </nav>
+    <a class="button small" href="#install">Install</a>
+    <button type="button" class="menu" id="menu" aria-expanded="false" aria-controls="pages">Menu</button>
+  </div>
+</header>
+
+<noscript><p class="noscript">This page draws its pictures and lists with JavaScript. Please switch it on to see them.</p></noscript>
+
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <div class="say">
+      <h1>Farms Clash of Clans on your PC while you sleep</h1>
+      <p class="lead">Night Raider is a Windows app that plays the game for you in Google Play Games. It looks for bases with a lot of loot, attacks them with your army, empties your mines and turns the loot into walls.</p>
+      <p class="actions"><a class="button" href="#install">Install it</a><a class="button line" href="#try">Try it on this page</a></p>
+      <p class="note">Bots break Supercell’s rules and can cost you the account for good. <a href="#risk">Read about the risk</a> first.</p>
+      <p class="note open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0a10 10 0 0 0 0 20Z" fill="#ffc83d"/><path d="M10 0a10 10 0 0 1 0 20Z" fill="#a57bff"/></svg><span>Tickets are open 24/7 on Discord. <a href="#help">Get help</a></span></p>
+      <p class="note" data-source hidden>Free and open source. <a>Read the code</a> before you trust it.</p>
+    </div>
+    <div class="room"><canvas id="room" role="img" aria-label="A drawing of a room at night. Someone sleeps in bed, a cat sleeps on the desk chair, and on the monitor dragons attack a village."></canvas></div>
+  </div>
+</section>
+
+<section class="try purple" id="try" aria-labelledby="try-title">
+  <div class="wrap">
+    <div class="intro">
+      <h2 id="try-title">Try the app</h2>
+      <p>This is a working copy of its window. The village and the bases are made up, the rules and the messages are the app’s own. Six seconds of the game pass in one second here, and the white rings show where the bot clicks.</p>
+      <div class="reads screen">
+        <label><input type="checkbox" role="switch" id="reads" aria-describedby="reads-text"><span>Show what the bot reads</span></label>
+        <ul id="reads-text" hidden><li class="white">Words and numbers it reads</li><li class="gold">Where it clicks next, and the side it attacks from</li><li class="pink">Elixir storages</li><li class="green">Health bars, there it casts the spells</li></ul>
+      </div>
+    </div>
+
+    <div class="window" id="app">
+      <div class="titlebar" aria-hidden="true"><svg width="16" height="16"><use href="#logo"/></svg><span>Night Raider 1.10.0</span><i></i><i></i><i></i></div>
+      <div class="appbar">
+        <strong>Night Raider 1.10.0</strong>
+        <div role="tablist" aria-label="Pages of the app">
+          <button type="button" role="tab" id="tab-farm" aria-controls="page-farm" aria-selected="true">Farm</button>
+          <button type="button" role="tab" id="tab-history" aria-controls="page-history" aria-selected="false" tabindex="-1">History</button>
+          <button type="button" role="tab" id="tab-lifetime" aria-controls="page-lifetime" aria-selected="false" tabindex="-1">Lifetime</button>
+          <button type="button" role="tab" id="tab-setup" aria-controls="page-setup" aria-selected="false" tabindex="-1">Settings</button>
+          <button type="button" role="tab" id="tab-reports" aria-controls="page-reports" aria-selected="false" tabindex="-1">Reports</button>
+        </div>
+        <span class="status" id="status" role="status">Not running</span>
+      </div>
+
+      <div class="page farm" id="page-farm" role="tabpanel" aria-labelledby="tab-farm">
+        <div class="left">
+          <div class="view"><canvas id="game" role="img" aria-label="The game as the bot sees it: a drawn village"></canvas></div>
+          <p class="caption" id="seen">The bot sees: Your village</p>
+          <dl class="stats" id="stats"></dl>
+          <div class="log" id="log" tabindex="0" role="log" aria-live="off" aria-label="Activity"><p class="empty">Skipped bases, attacks and loot are listed here.</p></div>
+        </div>
+        <form class="panel side" id="side" autocomplete="off"></form>
+      </div>
+
+      <div class="page history" id="page-history" role="tabpanel" aria-labelledby="tab-history" hidden></div>
+      <div class="page history lifetime" id="page-lifetime" role="tabpanel" aria-labelledby="tab-lifetime" hidden></div>
+      <div class="page setup" id="page-setup" role="tabpanel" aria-labelledby="tab-setup" hidden></div>
+      <div class="page setup" id="page-reports" role="tabpanel" aria-labelledby="tab-reports" hidden></div>
+    </div>
+
+    <div class="events" role="group" aria-labelledby="events-title">
+      <h3 id="events-title">What happens when</h3>
+      <div class="choices">
+        <button type="button" class="button line" id="phone">you open the game on your phone</button>
+        <button type="button" class="button line" id="cut">the connection breaks</button>
+        <button type="button" class="button line" id="ahead">half an hour goes by</button>
+      </div>
+      <p id="why" aria-live="polite">Press one and watch the app above.</p>
+    </div>
+  </div>
+</section>
+
+<section class="attack purple" id="attack" aria-labelledby="attack-title">
+  <div class="wrap">
+    <h2 id="attack-title">How an attack goes</h2>
+    <div class="way"><svg id="trail" aria-hidden="true"></svg><ol class="path" id="path"></ol></div>
+  </div>
+</section>
+
+<section class="band" id="night" aria-labelledby="night-title">
+  <div class="wrap">
+    <div class="intro">
+      <h2 id="night-title">One real night</h2>
+      <p id="night-text">These numbers are from the bot’s own log: one account with a level 17 Town Hall, <span id="night-span">from 10:45 PM to 1:47 AM</span>. The army was ten electro dragons, four balloons, the Grand Warden and six spells. An account with other storages, another army or another league gets other numbers.</p>
+    </div>
+    <div class="mine" id="mine" hidden>
+      <label><span>Night</span><select id="which"></select></label>
+      <button type="button" class="button line" id="back">Close my log</button>
+      <div class="every" id="every" hidden>
+        <p id="every-sum"></p>
+        <figure class="chart">
+          <figcaption><span class="chart-title" id="every-title">Loot per night, in millions</span><span class="legend"><span><i class="gold"></i>Gold</span><span><i class="elixir"></i>Elixir</span></span></figcaption>
+          <div class="plot" id="every-plot"></div>
+          <p class="readout" id="every-readout"></p>
+        </figure>
+      </div>
+    </div>
+    <div class="film">
+      <div class="stage"><canvas id="film" role="img" aria-label="A drawn village in a wood under the sky of that hour. Dragons fly out, gold and elixir come in, and the wall gets its new colour piece by piece."></canvas><span id="film-time" aria-hidden="true"></span></div>
+      <div class="reel"><button type="button" class="button" id="film-play">Play the night</button><input type="range" id="film-at" min="0" max="1000" step="5" value="1000" aria-label="Time of the night"></div>
+      <p class="readout" id="film-says"></p>
+    </div>
+    <dl class="totals" id="totals"></dl>
+    <figure class="chart">
+      <figcaption>
+        <span class="chart-title" id="chart-title">Loot of each attack, in millions</span>
+        <span class="legend"><span><i class="gold"></i>Gold</span><span><i class="elixir"></i>Elixir</span><span><i class="brick"></i><span id="brick">Wall upgraded</span></span><span id="sign" hidden><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0l6 6-6 6-6-6z" fill="#f3edff"/></svg>New version<svg class="next" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0h3.500v10H0zM6.500 0H10v10H6.500z" fill="#f3edff"/></svg>Interruption</span></span>
+      </figcaption>
+      <div class="plot" id="plot"></div>
+      <p class="readout" id="readout" aria-live="polite"></p>
+    </figure>
+    <dl class="facts" id="facts"></dl>
+    <p class="aside" id="gaps">The signs above the bars say why there are gaps: a new version was installed, the game was open on a phone, or the bot stopped at something it did not know and waited until someone started it again. Walls came with version 1.4, shortly before midnight.</p>
+    <p class="aside" id="stopped" hidden></p>
+    <div class="card-maker">
+      <div class="buttons"><button type="button" class="button line" id="make">Make a picture of this night</button><button type="button" class="button line" id="shoot">Make a short film of it</button><button type="button" class="button line" id="words">Copy it as text</button></div>
+      <p id="copied" aria-live="polite"></p>
+      <figure id="made" hidden>
+        <img id="picture" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" width="1200" height="675" alt="">
+        <figcaption><span id="keep"></span> It shows no names, but whoever sees it knows that you use a bot.</figcaption>
+      </figure>
+    </div>
+    <details class="table" id="between"><summary>What happened between the attacks</summary><dl id="events"></dl></details>
+    <details class="table"><summary>All attacks as a table</summary><div class="scroll" tabindex="0" role="region" aria-label="All attacks as a table"><table id="attacks"></table></div><p id="corrected" hidden>* The app read one of these numbers with digits too many. They are cut off here.</p></details>
+    <section class="picky" id="picky" aria-labelledby="picky-title">
+      <div class="picky-head">
+        <h3 id="picky-title">How much must a base have?</h3>
+        <p id="picky-text"></p>
+      </div>
+      <figure class="map">
+        <figcaption class="legend"><span><i class="taken"></i>Attacked</span><span><i class="left"></i>Skipped</span></figcaption>
+        <div class="plot" id="map"></div>
+        <p class="readout" id="map-readout" aria-live="polite"></p>
+      </figure>
+      <form class="picky-side" id="limits" autocomplete="off">
+        <div class="by" role="radiogroup" aria-label="How many of the two a base must have">
+          <label><input type="radio" name="rule" value="either"><span>Either one</span></label>
+          <label><input type="radio" name="rule" value="both"><span>Both</span></label>
+        </div>
+        <label class="slide"><span>Gold, at least</span><b id="least-gold"></b><input type="range" name="gold" min="0" step="50000"></label>
+        <label class="slide"><span>Elixir, at least</span><b id="least-elixir"></b><input type="range" name="elixir" min="0" step="50000"></label>
+        <dl class="brings"><div><dt>per hour, without pauses</dt><dd id="brings"></dd></div><div><dt>bases attacked</dt><dd id="share-taken"></dd></div><div><dt>per attack</dt><dd id="brings-each"></dd></div></dl>
+        <div class="hour" id="hour" aria-hidden="true"><i></i><i></i></div>
+        <p id="hour-text"></p>
+        <p id="verdict" aria-live="polite"></p>
+        <div class="buttons"><button type="button" class="button line" id="best">Show the best limits</button><button type="button" class="button" id="take">Use them in the app above</button></div>
+      </form>
+      <p class="aside" id="picky-note"></p>
+    </section>
+    <div class="own" id="own">
+      <div>
+        <h3>See your own nights here</h3>
+        <p>The app writes a log on your PC. Choose <b>log.txt</b> or drop it on this page, and the replay, the numbers and the chart above show your nights. “Open log folder” in the settings of the app shows where it is. When you choose a file, you can also paste <b>%APPDATA%\NightRaider</b> into the field for its name. The page reads the file in your browser and sends it nowhere.</p>
+        <p id="own-text" aria-live="polite"></p>
+      </div>
+      <button type="button" class="button" id="choose">Choose your log</button>
+      <input type="file" id="file" accept=".txt,.csv,text/plain,text/csv" aria-label="Your log" tabindex="-1" hidden>
+    </div>
+    <form class="reckon" id="reckon" autocomplete="off">
+      <h3>How long would it take?</h3>
+      <div class="by" role="radiogroup" aria-label="What you count">
+        <label><input type="radio" name="by" value="loot" checked><span>Count loot</span></label>
+        <label><input type="radio" name="by" value="walls"><span>Count walls</span></label>
+      </div>
+      <div class="asks" id="asks">
+        <label data-by="loot"><span>Loot you still need, in millions</span><input name="need" type="text" inputmode="decimal" value="500"></label>
+        <label data-by="walls" hidden><span>Walls to upgrade</span><input name="walls" type="text" inputmode="numeric" value="100"></label>
+        <label data-by="walls" hidden><span>Price of one, in millions</span><input name="price" type="text" inputmode="decimal" value="3.2"></label>
+        <label><span>Hours of farming per night</span><input name="hours" type="text" inputmode="decimal" value="6"></label>
+        <label><span>Loot per hour, in millions</span><input name="rate" type="text" inputmode="decimal" value="44"></label>
+      </div>
+      <div class="answer"><p id="reckoned" aria-live="polite"></p><div class="moons" id="moons" aria-hidden="true"></div></div>
+      <p class="aside" id="rate-text"></p>
+    </form>
+  </div>
+</section>
+
+<section class="band purple" id="does" aria-labelledby="does-title">
+  <div class="wrap">
+    <h2 id="does-title">What it takes care of</h2>
+    <div class="cares" id="cares"></div>
+  </div>
+</section>
+
+<section class="band" id="options" aria-labelledby="options-title">
+  <div class="wrap">
+    <div class="intro">
+      <h2 id="options-title">Every option</h2>
+      <p>The app remembers what you set. <span class="screen">You can try all of these in the copy of the app <a href="#try">further up</a>.</span></p>
+    </div>
+    <div class="options" id="list"></div>
+  </div>
+</section>
+
+<section class="warn" id="risk" aria-labelledby="risk-title">
+  <div class="wrap">
+    <h2 id="risk-title">You can lose the account</h2>
+    <div>
+      <p>Supercell’s rules forbid programs that play for you. Supercell writes that it bans every account it recognises as a bot, that this is permanent, and that it looks for them regularly. This app does nothing to hide itself, and no setting makes it safe.</p>
+      <p>Use it only with an account that you can afford to lose.</p>
+      <p class="sources">In Supercell’s own words: <a href="https://supercell.com/en/games/clashofclans/blog/misc/update-to-our-fair-play-policy-and-next-steps/" target="_blank" rel="noopener">April 2024</a> and <a href="https://supercell.com/en/games/clashofclans/blog/news/fair-play-update-upcoming-bans-4/" target="_blank" rel="noopener">June 2024</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band purple" id="install" aria-labelledby="install-title">
+  <div class="wrap">
+    <div class="get">
+      <h2 id="install-title">Install it</h2>
+      <div class="card">
+        <p class="file"><svg width="52" height="52" aria-hidden="true"><use href="#logo"/></svg><span><strong>Night Raider 1.10.0</strong>Setup for Windows, 5 MB. It downloads 116 MB more while it installs.</span></p>
+        <div id="download"></div>
+        <p class="handheld screen">To install it, open this page on your PC.</p>
+        <h3>What you need</h3>
+        <ul>
+          <li>A PC with Windows 10 or later that is fast enough for Google Play Games. <a href="https://support.google.com/googleplay/answer/11358071">What Google asks for</a></li>
+          <li>Clash of Clans in Google Play Games, with the language set to English. <a href="https://play.google.com/googleplaygames/com.supercell.clashofclans">Get the game for the PC</a></li>
+          <li>An army that is ready in the game</li>
+        </ul>
+        <p class="tested">Last tested with the game on December 22, 2026.</p>
+      </div>
+    </div>
+    <ol class="steps">
+      <li><h3>Get the game ready</h3><p>Open Clash of Clans in Google Play Games and choose English in the settings of the game. Put together the army that you want to attack with. The bot uses what is loaded.</p></li>
+      <li><h3>Run the setup file</h3><p>It installs only for you and needs no administrator rights. The file is not signed, so your browser and Windows warn you about an unknown app. If you trust where you got it from, keep the file, then choose “More info” and “Run anyway”.</p></li>
+      <li><h3>Check the screen</h3><p>With your village open, press “Check screen”. The app looks at the game once, clicks nothing, and tells you what it sees.</p></li>
+      <li><h3>Say what a base must have</h3><p>Set the least gold and elixir that make a base worth an attack, and when to stop: after a number of attacks, after a time, or both. <span class="screen"><a href="#picky">The bases of one night</a> show which limits bring the most.</span></p></li>
+      <li><h3>Start farming</h3><p>The game window can have any shape and be behind other windows. While it is minimized, the bot waits. F8 stops the bot from anywhere.</p></li>
+    </ol>
+    <div class="overnight">
+      <h3>For a whole night</h3>
+      <ul>
+        <li>Set “Attacks” to 0, which means no limit, and “Time” to the hours you want, such as 360 min for six.</li>
+        <li>If you want to look at your village from your phone meanwhile, set “When you open the game on another device, go on after” to 1 min or more.</li>
+        <li>Stay signed in to Windows and leave the game window open. The app keeps the PC awake, but a laptop still goes to sleep when you close it.</li>
+      </ul>
+      <button type="button" class="button" id="whole">Try these settings above</button>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="help" aria-labelledby="help-title">
+  <div class="wrap">
+    <div class="helping">
+      <canvas data-scene="help" role="img" aria-label="A small house with a lit window and a sign with a question mark. The sun stands on its left, the moon on its right."></canvas>
+      <div>
+        <h2 id="help-title">Help, 24/7</h2>
+        <p>The app farms at night, so you can ask at night, too. A ticket on Discord can be opened at any hour of any day. A person answers it, so that can take a while.</p>
+        <ol class="ways">
+          <li><h3>Look up the message</h3><p>Most of the time the app has told you what is wrong. <a href="#messages">Paste its message</a> and see what it means and what helps.</p></li>
+          <li><h3>Open a ticket</h3><p>Go to the channel “open-a-ticket” of the Night Raider server. Discord asks new members for a verified phone number, and the server checks once that you are a person.</p><div id="discord"></div></li>
+          <li class="screen"><h3>Take the facts along</h3><p>With these five lines somebody can help you faster.</p><button type="button" class="button line" id="five">Copy the five lines</button><p id="five-copied" role="status"></p></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band late" id="questions" aria-labelledby="questions-title">
+  <div class="wrap">
+    <h2 id="questions-title">Questions</h2>
+    <div class="answers" id="answers"></div>
+    <div class="messages" id="messages">
+      <h2>What its messages mean</h2>
+      <label class="find"><span>Type or paste a message from the app</span><input type="search" id="find" autocomplete="off" spellcheck="false"></label>
+      <p id="found-text" aria-live="polite"></p>
+      <dl class="said" id="found" hidden></dl>
+      <div class="answers" id="groups"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band purple" id="versions" aria-labelledby="versions-title">
+  <div class="wrap">
+    <h2 id="versions-title">What changed</h2>
+    <dl class="versions" id="changes"></dl>
+    <details class="table screen"><summary>Older versions</summary><dl class="versions" id="older"></dl></details>
+  </div>
+</section>
+
+</main>
+
+
+<footer>
+  <canvas id="strip" role="img" aria-label="A drawing of the village in a pine wood. The sun rises behind the trees."></canvas>
+  <div class="wrap">
+    <a class="brand" href="#top"><svg width="34" height="34" aria-hidden="true"><use href="#logo"/></svg>Night Raider</a>
+    <nav aria-label="Page, again"><a href="#try">Try it</a><a href="#attack">An attack</a><a href="#night">One night</a><a href="#options">Options</a><a href="#install">Install</a><a href="#help">Help</a><a href="#questions">Questions</a><a href="#messages">Messages</a><a href="#versions">What changed</a><a data-source hidden>Source code</a></nav>
+    <p>Not made, endorsed or supported by Supercell. Clash of Clans is a trademark of Supercell, Google Play Games one of Google. All pictures on this page are drawn for it and show nothing from the game itself.</p>
+    <p>This page sets no cookies, counts no visitors and loads nothing from other servers.</p>
+  </div>
+</footer>
+
+<script src="world.js"></script>
+<script src="demo.js"></script>
+<script src="room.js"></script>
+<script src="scenes.js"></script>
+<script src="nights.js"></script>
+<script src="night.js"></script>
+<script src="gif.js"></script>
+<script src="card.js"></script>
+<script src="limits.js"></script>
+<script src="replay.js"></script>
+<script src="messages.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

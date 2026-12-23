@@ -1,0 +1,77 @@
+"""Settings, stored in the user's own app data folder."""
+import json
+import os
+import shutil
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+
+from . import NAME, reports
+
+DATA = Path(os.environ.get("APPDATA") or Path.home() / ".config") / NAME.replace(" ", "")
+BEFORE = DATA.with_name("ClashFarmBot")            # up to version 1.6 the app was called Clash Farm Bot
+PATH = DATA / "config.json"
+
+
+def bring_along(old=BEFORE, new=DATA) -> None:
+    """The first start under the new name goes on with the settings and the log of the old one."""
+    if old.is_dir() and not new.exists():
+        try:
+            shutil.copytree(old, new)
+        except OSError:
+            pass                                    # it starts with what could be copied, or with the defaults
+
+
+@dataclass
+class Config:
+    min_gold: int = 400_000
+    min_elixir: int = 400_000
+    loot_rule: str = "either"          # "either" or "both" minimums must be met
+    max_skips: int = 60                # stop after skipping this many bases in a row
+    deploy: str = "loot_side"          # "loot_side" (closest to the storages), "one_side" (any) or "all_sides"
+    spells: bool = True
+    hero_ability_seconds: float = 12   # after the heroes land; 0 = never
+    end_when_idle_seconds: float = 25  # end the battle when nothing is destroyed any more; 0 = wait for the timer
+    end_early: bool = True             # end it as soon as a new attack would bring more in the same time
+    collect: bool = True               # empty the mines, collectors and drills between attacks
+    walls: bool = True                 # upgrade walls between attacks
+    walls_with: str = "either"         # "gold", "elixir" or "either"
+    walls_keep: int = 100_000          # gold and elixir that stay in the storages
+    max_attacks: int = 20              # 0 = no limit
+    max_minutes: float = 60            # 0 = no limit
+    resume_minutes: float = 0          # go on this long after another device took over the game; 0 = stop
+    keep_trying: bool = True           # after a problem, wait a little and try again
+    stop_at_gold: int = 0              # stop once BOTH storages reach these; 0 = off
+    stop_at_elixir: int = 0
+    daily: bool = False                # start by itself once a day
+    daily_at: int = 22 * 60            # at this time: minutes since midnight
+    goal: float = 0                    # gold and elixir that the player wants to get; 0 = no goal
+    goal_since: float = 0              # when they set it: what came before does not count
+    discord: str = ""                  # address of a webhook that takes the reports; empty = no reports
+
+    def __post_init__(self):
+        if self.loot_rule not in ("either", "both"):
+            raise ValueError('loot_rule must be "either" or "both"')
+        if self.deploy not in ("loot_side", "one_side", "all_sides"):
+            raise ValueError('deploy must be "loot_side", "one_side" or "all_sides"')
+        if self.walls_with not in ("gold", "elixir", "either"):
+            raise ValueError('walls_with must be "gold", "elixir" or "either"')
+        for f in fields(self):
+            if f.type in (int, float) and getattr(self, f.name) < 0:
+                raise ValueError(f"{f.name} cannot be negative")
+        if self.daily_at >= 24 * 60:
+            raise ValueError("daily_at must be less than 1440, the minutes of a day")
+        self.discord = reports.clean(self.discord)
+
+    @classmethod
+    def load(cls, path=PATH) -> "Config":
+        if not Path(path).exists():
+            return cls()
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        unknown = set(data) - {f.name for f in fields(cls)}
+        if unknown:
+            raise ValueError(f"Unknown setting in config.json: {', '.join(sorted(unknown))}")
+        return cls(**data)
+
+    def save(self, path=PATH) -> None:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")

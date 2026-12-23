@@ -1,0 +1,616 @@
+"""Turns a picture of the game into: which screen is this, where are the buttons, what are the numbers.
+
+Everything is read as text with OCR, so there are no button images to calibrate. The game must be in English.
+All coordinates are fractions of the game area (0..1).
+"""
+import os
+import re
+from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
+
+import cv2
+import numpy as np
+
+HOME, MENU, ARMY, SCOUT, BATTLE, RESULTS, DIALOG, LOST, BLOCKED, UNKNOWN = (
+    "home", "menu", "army", "scout", "battle", "results", "dialog", "lost", "blocked", "unknown")
+AWAY = "away"           # not a screen: the window of the game is minimized or closed
+
+LABELS = {HOME: "Your village", MENU: "Battle menu", ARMY: "Army screen", SCOUT: "Looking at a base",
+          BATTLE: "In battle", RESULTS: "Battle results", DIALOG: "A message", LOST: "Connection lost",
+          BLOCKED: "A message for you",
+          UNKNOWN: "Loading, or a screen I do not know", AWAY: "Nothing, the game window is not open"}
+
+# Screens where the right thing to do is stop and leave the decision to the player.
+OTHER_DEVICE, COUNTDOWN, LOGIN = "another device", "countdown", "login"
+BREAKS = {"take a break": 2, "personal break": 2, "break time": 2, "maintenance": 10}
+PASSING = {**BREAKS, LOGIN: 1}          # over after a while: look again after this many minutes
+BLOCKED_WORDS = (*BREAKS, OTHER_DEVICE, "banned", "suspended", "update available")
+# Nothing is ever pressed on a page with these. The village is behind it, so the buttons there can still be read.
+LOGIN_WORDS = re.compile(r"verification code|login instructions|log ?in (with|to)\b|enter (your|the) (e-?mail|code)")
+# The game went offline. It has a button to load it again.
+LOST_WORDS = ("inactive", "inactivity", "connection lost", "connection error", "out of sync", "try again", "reload")
+# Never press anything on a dialog that talks about spending.
+MONEY_WORDS = ("gem", "buy", "purchase", "price", "missing resources", "not enough")
+CURRENCY = re.compile(r"[$€£¥]|\b(usd|cad|eur|gbp)\b", re.IGNORECASE)
+OFFER = re.compile("youneedmore|buythemissing")     # what it says when something costs more than there is, without spaces
+SEVERAL = "upgradetheselected"      # in the question about several walls, without spaces: only walls.py says yes to it
+MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
+# Your own gold and elixir, up to their coin and drop, which can look like one more digit: from left to right, the middles
+# of the two lines, and half their height. Then where the last digit begins at the earliest. The open Build list moves them
+# to the left.
+STORAGES, LAST_DIGIT, LIST_WIDTH = ((0.857, 0.963), (0.0443, 0.1006), 0.017), 0.935, 0.27
+# The corner at the top left, up to here: a player and their clan. Their names can hold any word or sign.
+NAMES = (0.25, 0.13)
+BAR, HALF = (0.8, 0.95), 0.54    # where the counters of the troop bar are, and how wide a half of it is
+PLAYER, NAME = (0, 0, 0.3, 0.16), 0.081     # the own level and name in the village, and the line with the name
+BADGE = (0.0083, 0.026, 0.044, 0.066)   # the star with the level
+COUNTER = (0.031, 0.007), 0.853, 0.882      # on the troop bar: from its last digit to the left and right, top and bottom
+LINE = 48                   # pixels: how high a line of text is for the reader
+MOST_LOOT = 5_000_000       # no base offers that much gold or elixir: such a number was read with a digit too many
+MOST_BONUS = 1_000_000      # the same for the bonus after a battle, gold and elixir together
+EVENT = 3                   # an event can bring this many times as much
+LARGE = 996                 # pixels: the height of the game in a large window
+THREADS = 4                 # of the processor for reading, and never more than half of them: the game needs it too
+
+
+@dataclass(frozen=True)
+class Word:
+    text: str
+    x: float
+    y: float
+    w: float = 0        # its width
+
+    @property
+    def key(self) -> str:
+        return re.sub(r"[^a-z0-9 ]", "", self.text.lower()).strip()
+
+
+@dataclass
+class Seen:
+    state: str
+    button: tuple[float, float] | None = None      # what moves this screen forward
+    words: list[Word] = field(default_factory=list)
+    reason: str = ""
+
+
+class Reader:
+    """OCR over a BGR image."""
+
+    def __init__(self):
+        from rapidocr import RapidOCR
+        threads = min(THREADS, (os.cpu_count() or 2) // 2) or 1
+        self._ocr = RapidOCR(params={"Global.log_level": "error", "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+                                     "EngineConfig.onnxruntime.intra_op_num_threads": threads})
+
+    def words(self, image) -> list[Word]:
+        h, w = image.shape[:2]
+        out = self._ocr(image, use_det=True, use_cls=False)     # it remembers what it was told last
+        if out.boxes is None:
+            return []
+        return [Word(t, float(b[:, 0].mean()) / w, float(b[:, 1].mean()) / h, float(b[:, 0].max() - b[:, 0].min()) / w)
+                for b, t in zip(out.boxes, out.txts)]
+
+    def line(self, image, sure=0.8) -> str:
+        """The text on a picture that shows one line of it, or "" if it is not as sure as this. On a small window, words()
+        cuts off a digit where the colour behind the number changes, or misses the number."""
+        scale = LINE / image.shape[0]
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA)
+        out = self._ocr(image, use_det=False, use_cls=False)
+        return out.txts[0] if out.txts and out.scores[0] > sure else ""
+
+
+def enlarged(image):
+    """This picture of a small window, as high as in a large one."""
+    scale = LARGE / image.shape[0]
+    return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+
+
+def _part(image, box):
+    """One part (x0, y0, x1, y1) of the image."""
+    (x0, y0, x1, y1), (h, w) = box, image.shape[:2]
+    return image[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
+
+
+def read_part(reader, image, box: tuple[float, float, float, float]) -> list[Word]:
+    """The words in one part of the image. On the whole image, small text is sometimes missed."""
+    x0, y0, x1, y1 = box
+    return [Word(v.text, x0 + v.x * (x1 - x0), y0 + v.y * (y1 - y0), v.w * (x1 - x0))
+            for v in reader.words(_part(image, box))]
+
+
+def _bar_again(h: int, w: int):
+    """Where the troop bar is on a picture of this size (its top and bottom), and how it is put below the picture once
+    more: how much larger, and for each half the left edge in the picture and the top below it."""
+    scale, top, bottom = min(LARGE / h, 1.85), round(BAR[0] * h), round(BAR[1] * h)
+    tall, wide = round((bottom - top) * scale) + 8, round(HALF * w)
+    return top, bottom, scale, tall, ((0, h), (w - wide, h + tall))
+
+
+def read_battle(reader, image) -> list[Word]:
+    """The words on the picture of a battle. The counters on the troop bar of a small window are too small to be read, so
+    the two halves of the bar are read as large as in a large window, together with the picture."""
+    h, w = image.shape[:2]
+    if h >= LARGE:
+        return reader.words(image)
+    top, bottom, scale, tall, halves = _bar_again(h, w)
+    whole = np.zeros((h + 2 * tall, w, 3), np.uint8)
+    whole[:h] = image
+    for left, below in halves:
+        half = cv2.resize(image[top:bottom, left:left + round(HALF * w)], None, fx=scale, fy=scale,
+                          interpolation=cv2.INTER_CUBIC)[:tall, :w]
+        whole[below:below + half.shape[0], :half.shape[1]] = half
+    words = []
+    for word in reader.words(whole):
+        x, y = word.x * w, word.y * whole.shape[0]
+        if y < h:
+            if not top <= y < bottom:
+                words.append(replace(word, y=y / h))
+            continue
+        left, below = halves[y >= h + tall]
+        x = (left + x / scale) / w
+        if (x < 0.5) == (left == 0):                        # the middle is on both halves
+            words.append(Word(word.text, x, (top + (y - below) / scale) / h, word.w / scale))
+    return words
+
+
+def same(image, other, box) -> bool:
+    """Nothing moved in this part between two pictures. Small animations and a pressed row do not count."""
+    return image.shape == other.shape and cv2.absdiff(_part(image, box), _part(other, box)).mean() < 8
+
+
+def said(words) -> list[Word]:
+    """What the game says: all words but the names of players."""
+    return [w for w in words if w.x > NAMES[0] or w.y > NAMES[1]]
+
+
+def _together(words) -> str:
+    """All letters and digits in a row. Between small words the spaces often get lost."""
+    return "".join(w.key.replace(" ", "") for w in words)
+
+
+def about_money(words) -> bool:
+    words = said(words)
+    return any(m in " ".join(w.key for w in words) for m in MONEY_WORDS) or any(CURRENCY.search(w.text) for w in words)
+
+
+def offers_gems(words) -> bool:
+    """The game says that there is too little gold or elixir, and offers to sell what is missing for gems."""
+    return bool(OFFER.search(_together(said(words))))
+
+
+def find_all(words, *labels, x=(0, 1), y=(0, 1)) -> list[tuple[float, float]]:
+    """Centres of these labels inside the given area. OCR may return a label in two parts, side by side or on two
+    lines ("Return" above "Home"), so neighbouring words are also tried together."""
+    wanted = {label.replace(" ", "") for label in labels}
+    named = [(w, w.key.replace(" ", "")) for w in words if w.key]
+    found = [(w.x, w.y) for w, key in named if key in wanted]
+    for a, first in named:
+        for b, second in named:
+            dx, dy = b.x - a.x, b.y - a.y
+            neighbours = (abs(dy) < 0.015 and 0 < dx < 0.12) or (abs(dx) < 0.04 and 0 < dy < 0.05)
+            if neighbours and first + second in wanted:
+                found.append(((a.x + b.x) / 2, (a.y + b.y) / 2))
+    return [at for at in found if x[0] <= at[0] <= x[1] and y[0] <= at[1] <= y[1]]
+
+
+def find(words, *labels, x=(0, 1), y=(0, 1)) -> tuple[float, float] | None:
+    return next(iter(find_all(words, *labels, x=x, y=y)), None)
+
+
+def _normal_match(words) -> tuple[float, float] | None:
+    """The "Find a Match" of the normal battle. The ranked card beside it has a button with the same label, and
+    pressing that one would use up a ranked attack."""
+    for at in find_all(words, "find a match", "find match", x=(0, 0.25)):
+        card = [w.key for w in words if abs(w.x - at[0]) < 0.1 and 0 < at[1] - w.y < 0.25]
+        if not any("ranked" in key for key in card):
+            return at
+    return None
+
+
+def classify(words: list[Word]) -> Seen:
+    text = " ".join(w.key for w in said(words))
+
+    def seen(state, at=None, reason=""):
+        return Seen(state, at, words, reason)
+
+    if LOGIN_WORDS.search(text):
+        return seen(BLOCKED, reason=LOGIN)
+    # When the connection is lost, the game says so on top of any screen, and nothing else on it can be pressed.
+    middle = {"x": (0.25, 0.75), "y": (0.4, 0.95)}
+    load = find(words, "reload", "reload game", **middle)
+    again = load or find(words, "try again", **middle)
+    # Only in the middle: while it searches, the game has a small "Return Home" in the corner that cancels the search.
+    if (at := find(words, "return home", x=(0.35, 0.65), y=(0.6, 1))) and not again:
+        return seen(RESULTS, at)
+    if (at := find(words, "next", x=(0.75, 1), y=(0.6, 0.95))) and not again:
+        return seen(SCOUT, at)
+    okay = find(said(words), "okay", "ok", "continue")
+    end = find(words, "surrender", "end battle", x=(0, 0.25), y=(0.6, 0.95))
+    if end and not okay and not again:
+        return seen(BATTLE, end)
+    money = about_money(words)
+    for phrase in BLOCKED_WORDS:
+        if phrase in text:
+            return seen(BLOCKED, again or (None if money else okay), phrase)
+    if again or any(phrase in text for phrase in LOST_WORDS):
+        at = again or okay                      # to load the game again costs nothing, also when an offer is behind it
+        return seen(LOST, at) if load or at and not money else seen(BLOCKED, reason=NO_CONNECTION)
+    if okay and (re.search(r"\b(quit|exit)\b", text) or SEVERAL in _together(words)) and (cancel := find(words, "cancel", "no")):
+        return seen(DIALOG, cancel)
+    if okay:
+        return seen(BLOCKED, reason=MONEY) if money else seen(DIALOG, okay)
+    if at := find(words, "attack", x=(0.6, 1), y=(0.6, 1)):
+        return seen(ARMY, at)
+    if "attack available in" in text:           # the battle menu, while a battle that was cut off is still going on
+        return seen(UNKNOWN, reason=COUNTDOWN)
+    if find(words, "find a match", "find match"):
+        at = _normal_match(words)
+        return seen(MENU, at) if at else seen(UNKNOWN)
+    home = find(words, "attack", "battle", x=(0, 0.2), y=(0.75, 1))
+    # The star bonus: a chest to tap open, in the middle below the word "Tap!", then its reward. The village can often be
+    # read behind it. A mine that is selected there has a "Collect" of its own.
+    prompt = next((w for w in words if re.match(r"(tap|claim|collect)\b", w.key) and not
+                   (home and (w.key.startswith("collect") or not 0.35 < w.x < 0.65))), None)
+    if prompt and not money:
+        return seen(DIALOG, (0.5, 0.5) if prompt.key.startswith("tap") else (prompt.x, prompt.y))
+    return seen(HOME, home) if home else seen(UNKNOWN)
+
+
+def _number(text: str) -> int | None:
+    """The number in this word. A snowflake behind it can add a dot or a dash."""
+    digits = re.sub(r"[^\w/%+]", "", text.replace("O", "0").replace("o", "0")).removeprefix("+")
+    return int(digits) if digits.isdecimal() else None
+
+
+def _rows(words: list[Word]) -> list[int]:
+    """Numbers from top to bottom. Pieces on one line ('553' '706') are one number."""
+    rows: list[list[Word]] = []
+    for w in sorted((w for w in words if _number(w.text) is not None), key=lambda w: w.y):
+        if rows and abs(rows[-1][0].y - w.y) < 0.015:
+            rows[-1].append(w)
+        else:
+            rows.append([w])
+    return [_number("".join(w.text for w in sorted(r, key=lambda w: w.x))) for r in rows]
+
+
+def _prices(words: list[Word]) -> list[Word]:
+    """The numbers among these words, from left to right. Pieces of one number, side by side, are put together."""
+    found: list[Word] = []
+    for w in sorted((w for w in words if _number(w.text) is not None), key=lambda w: w.x):
+        for i, n in enumerate(found):
+            left, right = n.x - n.w / 2, w.x + w.w / 2
+            if abs(n.y - w.y) < 0.012 and w.x - w.w / 2 - (n.x + n.w / 2) < 0.01:
+                found[i] = Word(n.text + w.text, (left + right) / 2, n.y, right - left)
+                break
+        else:
+            found.append(w)
+    return found
+
+
+def loot(words: list[Word]) -> tuple[int, int] | None:
+    """(gold, elixir) offered by the enemy base, or None if it cannot be read. While the loot is tripled, the game says
+    "Loot Available 3x:" instead of "Available Loot:", with a "3x" behind each number."""
+    label = next((w for w in words if re.search("available ?loot|loot ?available", w.key)), None)
+    if label is None:
+        return None
+    rows = _rows([replace(w, text=re.sub(r"\W*\d ?x$", "", w.text)) for w in words
+                  if w.x < 0.125 and label.y < w.y < label.y + 0.16])
+    most = MOST_LOOT * (EVENT if label.key.startswith("loot") else 1)
+    return (rows[0], rows[1]) if len(rows) >= 2 and max(rows[:2]) < most else None
+
+
+def winnings(words: list[Word]) -> tuple[int, int, int] | None:
+    """What was won, from the results screen: gold and elixir, both with the bonus from the column on the right, and how
+    much of the two together was that bonus."""
+    got = _rows([w for w in words if 0.38 < w.x < 0.6 and 0.42 < w.y < 0.62])
+    bonus = (_rows([w for w in words if 0.66 < w.x < 0.85 and 0.42 < w.y < 0.62]) + [0, 0])[:2]
+    return (got[0] + bonus[0], got[1] + bonus[1], sum(bonus)) if len(got) >= 2 else None
+
+
+def read_storages(reader, image) -> tuple[int, int] | None:
+    """(gold, elixir) in your own storages."""
+    (left, right), lines, half = STORAGES
+    aside = LIST_WIDTH * list_open(image)
+
+    def amount(y) -> int | None:
+        for start in (left, LAST_DIGIT):                    # one digit alone, such as 0, is not sure in the wide picture
+            text = reader.line(_part(image, (start - aside, y - half, right - aside, y + half)))
+            if (number := _number(text)) is not None and (start == left or len(text) == 1):
+                return number
+    gold, elixir = map(amount, lines)
+    return None if gold is None or elixir is None else (gold, elixir)
+
+
+def player(reader, image) -> tuple[int, str] | None:
+    """The level and the name at the top left of the village. The name can be "": some cannot be read."""
+    level = int(re.sub(r"\D", "", reader.line(_part(image, BADGE))) or 0)       # the tip of the star can look like a letter
+    names = [w for w in read_part(reader, image, PLAYER) if w.x - w.w / 2 > 0.05] if level else []
+    # the clan is on the line below, and the timers of buildings can shine through on the lines above
+    return (level, " ".join(w.text for w in names if abs(w.y - NAME) < 0.013)) if level else None
+
+
+def read_player(reader, grab, wait) -> tuple[int, str] | None:
+    """Whose village this is, if two pictures in a row say the same: a coin that flies by can hide a letter or a digit."""
+    last = player(reader, grab())
+    for _ in range(3):
+        wait(0.5)
+        now = player(reader, grab())
+        if last and now and last[0] == now[0] and not another_player(last, now):
+            return now
+        last = now
+    return None
+
+
+def another_player(one, other) -> bool:
+    """Whether these two are different accounts. Many people give all their accounts nearly the same name, and some names
+    can hardly be read, so the levels have to fit, too."""
+    names = [re.sub(r"[\W_]", "", name.lower()) for _, name in (one, other)]
+    apart = abs(one[0] - other[0])
+    if all(len(name) > 2 and name.isascii() for name in names):
+        if SequenceMatcher(None, *names).ratio() <= 0.35:
+            return True
+        if names[0] == names[1]:
+            return apart > 10                           # it can have gone up some levels without the bot
+    return apart > 2
+
+
+def counters(reader, image, places=()) -> dict[float, int]:
+    """What is left on the troop bar: where each "x12" counter ends -> its number. Used-up cards are left out. `places` are
+    those that are known already. The others are found by their white digits."""
+    (left, right), top, bottom = COUNTER
+    h, w = image.shape[:2]
+    white = image[int(0.857 * h):int(0.9 * h)].min(axis=2) > 170
+    framed = white.mean(axis=0) > 0.9                       # the chosen card has a white frame
+    columns = np.flatnonzero(white[:int(0.028 * h)].any(axis=0) & ~framed) / w
+    groups = np.split(columns, np.flatnonzero(np.diff(columns) > 0.008) + 1) if len(columns) else []
+    new = [float(group[-1]) for group in groups if 0.009 < group[-1] - group[0] < 0.045]
+    found = {}
+    for at in [*places, *(at for at in new if all(abs(at - known) > 0.02 for known in places))]:
+        text = reader.line(_part(image, (at - left, top, at + right, bottom)), sure=0.7).lower()
+        if counter := re.fullmatch(r"[x×]([\dil|]{1,3})", text):
+            if n := int(re.sub(r"\D", "1", counter[1])):               # a 1 can look like a letter
+                found[at] = n
+    return dict(sorted(found.items()))
+
+
+def bar_counts(words: list[Word]) -> dict[float, int]:
+    """The same as counters(), from the words on the picture. It finds most of the counters, also on the chosen card."""
+    left = {}
+    for w in sorted(words, key=lambda w: w.x):
+        counter = re.fullmatch(r"[x×](\d+)", w.text.lower().replace(" ", ""))
+        if w.y > 0.8 and counter and int(counter[1]):
+            left[w.x + w.w / 2] = int(counter[1])
+    return left
+
+
+def reward(words: list[Word]) -> tuple[str, tuple[float, float]] | None:
+    """What to take when the game lets you pick a reward in a battle: the most gold or elixir. Without any, the card in
+    the middle: until one is picked, the game can hold up the results for half a minute."""
+    if not any("pick a reward" in w.key for w in words):
+        return None
+    offers = []
+    for w in words:
+        if w.key in ("gold", "elixir") and 0.5 < w.y < 0.8:
+            above = [o for o in words if abs(o.x - w.x) < 0.09 and o.y < w.y]
+            amount = max((_number(o.text) or 0 for o in above if w.y - o.y < 0.12), default=0)
+            if not any(o.key == "full" for o in above):
+                offers.append((amount, w.key, (w.x, w.y)))
+    return max(offers)[1:] if offers else ("the middle card", (0.5, 0.5))
+
+
+def damage(words: list[Word]) -> int | None:
+    """Percent destroyed, from the "Overall Damage" on the right."""
+    return next((int(w.text[:-1]) for w in words if w.x > 0.9 and 0.7 < w.y < 0.87
+                 and re.fullmatch(r"\d{1,3}%", w.text)), None)
+
+
+def league(words: list[Word]) -> int | None:
+    """The number of the league on the badge in the top left corner. Players who do not fight for a league have none."""
+    return next((int(w.text) for w in words if w.x < 0.05 and w.y < 0.09 and re.fullmatch(r"\d{1,2}", w.text)), None)
+
+
+# --- the fight --------------------------------------------------------------------------------------------------
+# Health bars: the colours, and the least width. Green ones are above your troops, purple ones above what they attack.
+HEALTH = (((22, 190, 120), (62, 255, 255), 6), ((128, 215, 130), (153, 255, 255), 3))
+
+
+def fight(image) -> list[tuple[float, float]]:
+    """Where your troops fight. Troops and buildings that were hit have a small health bar above them for a moment: an
+    even strip of colour in a dark frame, 25 x 5 pixels on a picture 996 high."""
+    high, wide = image.shape[:2]
+    frame, bright, found = round(25 * high / 996), image.max(axis=2), []
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    for low, top, least in HEALTH:
+        strips = cv2.connectedComponentsWithStats(cv2.inRange(hsv, low, top), connectivity=4)[2]
+        w, h, area = strips[:, 2], strips[:, 3], strips[:, 4]
+        fits = (w >= least) & (w <= 2 * frame) & (h >= 2) & (h <= 1 + frame / 5) & (area >= 0.8 * w * h)
+        for x, y, w, h, _ in strips[fits].tolist():
+            at = (x + frame / 2) / wide, y / high + 0.035       # what it belongs to is below the bar
+            if y < 3 or abs(at[0] - 0.5) / 0.42 + abs(at[1] - 0.46) / 0.56 > 1:
+                continue                                        # not on the map of the base
+            strip = image[y:y + h, x:x + w].astype(int)
+            uneven = abs(strip[:, 1:] - strip[:, :-1]).mean()
+            dark = 0.62 * bright[y:y + h, x:x + w].mean()
+            rims = [bright[a:b, max(0, x - 1):x - 1 + frame].mean(axis=1).min() for a, b in ((y - 3, y), (y + h, y + h + 3))]
+            if uneven < 6 and min(rims) < dark and max(rims) < 1.6 * dark:
+                found.append(at)
+    return found
+
+
+# --- where the loot is ------------------------------------------------------------------------------------------
+def elixir_storages(image) -> list[tuple[float, float]]:
+    """Where the elixir storages of a base are, with the camera zoomed all the way out: large pink globes."""
+    high, wide = image.shape[:2]
+    scale, found = high / 996, []
+    pink = cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), (143, 90, 120), (158, 255, 255))
+    pink = cv2.morphologyEx(pink, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (round(5 * scale) or 1,) * 2))
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(pink, connectivity=4)[2][1:].tolist():
+        x, y = (x + w / 2) / wide, (y + h / 2) / high
+        on_the_map = abs(x - 0.5) / 0.4 + abs(y - 0.44) / 0.52 < 1
+        if on_the_map and 26 < w / scale < 75 and 14 < h / scale < 70 and 0.7 < w / h < 2.6 and area > 0.55 * w * h:
+            found.append((x, y))
+    return found
+
+
+# --- mines and collectors ---------------------------------------------------------------------------------------
+LIGHT = (0, 0, 125), (179, 120, 255)                    # the box of a bubble
+IN_BUBBLE = {"gold": ((17, 150, 140), (33, 255, 255)), "elixir": ((140, 120, 60), (170, 255, 255)),
+             "dark elixir": ((0, 0, 0), (179, 255, 75))}
+
+
+def _in_village(x: float, y: float) -> bool:
+    """Away from the edges, where the game has buttons of its own in front of the village: the chat and the clan war on
+    the left, the player at the top left, the way to the gem shop at the top right, Battle, the shop and Build below."""
+    return 0.09 < x < 0.91 and 0.07 < y < 0.84 and not (y < 0.26 and x > 0.78) and not (y < 0.15 and x < 0.3)
+
+
+def bubbles(image) -> dict[str, list[tuple[float, float]]]:
+    """Where a mine, a collector or a drill in the village has something to collect: a light box with a coin or a drop
+    in it, by what is in it. When the storage is full the box is orange, and it is not among these."""
+    scale = LARGE / image.shape[0]                      # the sizes below are for a picture this high
+    if scale < 0.99:
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    elif scale > 1.01:
+        image = enlarged(image)
+    hsv, found = cv2.cvtColor(image, cv2.COLOR_BGR2HSV), {}
+    boxes = cv2.connectedComponentsWithStats(cv2.inRange(hsv, *LIGHT), connectivity=4)[2]
+    for x, y, w, h, area in boxes[1:].tolist():
+        if 32 <= w <= 50 and 0.8 < w / h < 1 and area > 0.3 * w * h:
+            cx, cy, r = x + w // 2, y + int(w * 0.45), int(w * 0.32)
+            inside = hsv[cy - r:cy + r, cx - r:cx + r]
+            for kind, colours in IN_BUBBLE.items():
+                at = cx / image.shape[1], cy / image.shape[0]
+                if _in_village(*at) and cv2.countNonZero(cv2.inRange(inside, *colours)) > 0.4 * (2 * r) ** 2:
+                    found.setdefault(kind, []).append(at)
+    return found
+
+
+# --- walls ------------------------------------------------------------------------------------------------------
+LIST_X, WINDOW_X = (0.984, 0.032), (0.884, 0.077)       # the red X of the Build list, and of the window to upgrade
+
+
+def free_builders(words: list[Word]) -> int | None:
+    """From the "1/6" above the Build button. The "0/1" to the right of it is the laboratory's: the two can be read
+    as one word, but the laboratory's alone says nothing about builders."""
+    for w in words:
+        counter = re.match(r"([\dOo])/\d", w.text)
+        if 0.88 < w.x < 0.955 and 0.75 < w.y < 0.87 and counter:
+            return int(counter[1]) if counter[1].isdigit() else 0
+    return None
+
+
+def list_rows(words: list[Word]) -> list[Word]:
+    return [w for w in words if w.x > 0.76 and 0.1 < w.y < 0.87]
+
+
+def wall_rows(words: list[Word]) -> list[tuple[int, tuple[float, float], int]]:
+    """(price, place, how many) of every wall level in the Build list: "Wall x 137", or just "Wall" for one."""
+    rows = []
+    for name in list_rows(words):
+        if one := re.fullmatch(r"walls?( ?x? ?([\dilo][\dilo ]*))?", name.key):
+            beside = [w for w in list_rows(words) if w.x > name.x and -0.02 < w.y - name.y < 0.05]
+            prices = [p for p in (_number(w.text) for w in _prices(beside)) if p >= 1000]
+            if prices:
+                rows.append((prices[0], (name.x, name.y), _count(one[2]) if one[2] else 1))
+    return rows
+
+
+def _count(text: str) -> int:
+    """A small number in which a 1 can look like an l or an I, and a 0 like an O."""
+    return int(text.translate(str.maketrans("ilo", "110", " ")))
+
+
+def selected_walls(words: list[Word]) -> int | None:
+    """How many walls are selected after "Upgrade More", from the line above the buttons: "Wall (Level 9) x 12"."""
+    for title in words:
+        if title.key.startswith("wall"):
+            line = sorted((w for w in words if abs(w.y - title.y) < 0.015), key=lambda w: w.x)
+            text = re.sub(r"[^a-z\d]", "", "".join(w.text for w in line).lower().replace("×", "x"))
+            if many := re.search(r"level[\dilo]+x([\dilo]+)$", text):
+                return _count(many[1])
+    return None
+
+
+def walls_question(words: list[Word], price: int, kind: str) -> tuple[float, float] | None:
+    """Where Okay is, if the game asks "Do you really want to upgrade the selected Walls for ... Elixir?", for exactly this
+    much gold or elixir."""
+    middle = sorted((w for w in words if 0.25 < w.x < 0.75 and 0.38 < w.y < 0.58), key=lambda w: (round(w.y * 40), w.x))
+    asked = re.search(r"selectedwallsfor(.+)(gold|elixir)$", _together(middle))
+    if asked is None or _number(asked[1]) != price or asked[2] != kind:
+        return None
+    return find(words, "okay", x=(0.5, 0.7), y=(0.5, 0.75))
+
+
+def _share(image, box, *hues, saturation=140, value=130) -> float:
+    """How much of a box (x0, y0, x1, y1) has one of these hues, 0..1."""
+    h, w = image.shape[:2]
+    x0, y0, x1, y1 = (max(0.0, min(1.0, v)) for v in box)
+    part = image[int(y0 * h):int(y1 * h) + 1, int(x0 * w):int(x1 * w) + 1]
+    hsv = cv2.cvtColor(part, cv2.COLOR_BGR2HSV)
+    masks = [cv2.inRange(hsv, (low, saturation, value), (high, 255, 255)) for low, high in hues]
+    return sum(int(cv2.countNonZero(m)) for m in masks) / (part.shape[0] * part.shape[1])
+
+
+def _money(image, x0: float, x1: float, y: float, high=0.018) -> str | None:
+    """What is drawn on this line: a gold coin, an elixir drop, or neither (a gem, an item, nothing)."""
+    box = (x0, y - high, x1, y + high)
+    gold = _share(image, box, (18, 34), saturation=150, value=170)
+    elixir = _share(image, box, (135, 168), saturation=110)
+    return "gold" if gold > 0.03 > elixir else "elixir" if elixir > 0.03 > gold else None
+
+
+def pay_buttons(image, words: list[Word], price: int) -> dict[str, tuple[float, float]]:
+    """The Upgrade buttons of the selected wall, by what they cost: the price is at the top of each button, with its
+    coin or drop on the right, further out behind a long price. Beside the button are golden walls. Upgrade More has no
+    price, and the button for a wall ring has neither coin nor drop."""
+    line = _prices([w for w in words if 0.7 < w.y < 0.8 and 0.2 < w.x < 0.8])
+    line = [w for w in line if str(price) in str(_number(w.text))]      # two prices can be read as one word
+    y, found = line[0].y if line else 1, {}
+    for w in words:
+        if w.key == "upgrade" and y < w.y < y + 0.12 and any(abs(p.x - w.x) < p.w / 2 + 0.01 for p in line):
+            kind = next((k for end in (0.03, 0.036) if (k := _money(image, w.x + 0.018, w.x + end, y, high=0.01))), None)
+            found.setdefault(kind, []).append((w.x, y + 0.045))
+    return {kind: places[0] for kind, places in found.items() if kind and len(places) == 1}
+
+
+def wall_window(image, words: list[Word], price: int, kind: str) -> tuple[float, float] | None:
+    """Where Confirm is, if this is the window to upgrade a wall for exactly this price in gold or elixir. While walls are
+    on sale, the price is as yellow as a coin, and the old one is below it, crossed out: only what comes behind them counts."""
+    title = " ".join(w.key for w in words if w.y < 0.15)
+    confirm = find(words, "confirm", x=(0.5, 0.9), y=(0.7, 1))
+    if confirm is None or "upgrade wall" not in title or "gem" in " ".join(w.key for w in words):
+        return None
+    x, y = confirm
+    costs = sorted(_prices([w for w in words if abs(w.x - x) < 0.08 and 0 < w.y - y < 0.1]), key=lambda w: w.y)
+    if len(costs) not in (1, 2) or _number(costs[0].text) != price:
+        return None
+    end = max(w.x + w.w / 2 for w in costs) + 0.003
+    return confirm if _money(image, end, end + 0.042, (costs[0].y + costs[-1].y) / 2) == kind else None
+
+
+def _red_x(image, x: float, y: float) -> bool:
+    return _share(image, (x - 0.012, y - 0.02, x + 0.012, y + 0.02), (0, 8), (172, 180), saturation=70) > 0.25
+
+
+def list_open(image) -> bool:
+    """The Build list on the right side is open: its red X is in its corner."""
+    return _red_x(image, *LIST_X)
+
+
+def window_open(image) -> bool:
+    """A window like the one to upgrade a wall is open."""
+    return _red_x(image, *WINDOW_X)
+
+
+def way_home(words: list[Word]) -> tuple[float, float] | None:
+    """The "Return Home" at the bottom left of a page that is not for farming, such as the one of the clan war."""
+    at = find(words, "return home", x=(0, 0.15), y=(0.85, 1))
+    return at and (at[0], at[1] - 0.03)                 # the words are at the lower edge of the button
+
+
+def close_button(image, words: list[Word]) -> tuple[float, float] | None:
+    """The red X of an open window, or else of the Build list. The question about several walls has a Cancel instead."""
+    if SEVERAL in _together(words):
+        return find(words, "cancel")
+    places = [(w.x, w.y) for w in words if w.key == "x" and w.x > 0.6 and w.y < 0.25] + [WINDOW_X, LIST_X]
+    return next((at for at in sorted(places) if _red_x(image, *at)), None)
