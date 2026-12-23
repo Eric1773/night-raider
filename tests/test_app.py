@@ -1,3 +1,4 @@
+import json
 import os
 import time
 from contextlib import nullcontext
@@ -7,11 +8,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
+from PySide6.QtCore import QTime
+from PySide6.QtWidgets import QApplication
 
-from cocfarm import config, session, ui, web
+from cocfarm import config, farm, fields, history, plots, session, ui, web
+from cocfarm.accounts import Accounts
+from cocfarm.config import App, Config
 from cocfarm.screen import Word
 from cocfarm.stop import Unseen
 from cocfarm.ui import Window, create_app
+
+WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/" + "aB3_-" * 13
 
 
 class StillGame:
@@ -49,13 +56,20 @@ def app():
 
 
 @pytest.fixture
-def window(app, tmp_path, monkeypatch):
-    monkeypatch.setattr(config.Config.save, "__defaults__", (tmp_path / "config.json",))
+def folder(tmp_path, monkeypatch):
+    """Where the app keeps its files."""
+    monkeypatch.setattr(App.save, "__defaults__", (tmp_path / "app.json",))
     monkeypatch.setattr(session, "DATA", tmp_path)
     monkeypatch.setattr(ui, "DATA", tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def window(app, folder):
     game = StillGame()
-    made = Window(session.Session(lambda find: (game, lambda: False), HomeReader), config.Config(walls=False, collect=False, keep_trying=False))
+    made = Window(session.Session(lambda find: (game, lambda: False), HomeReader), Config(walls=False, collect=False, keep_trying=False))
     made.game = game
+    made.go(made.farm)
     yield made
     made.close()
 
@@ -70,309 +84,443 @@ def until(window, condition):
     window.refresh()
 
 
-def test_start_saves_the_settings_and_new_ones_count_at_once(window, tmp_path):
-    gold = window.fields["min_gold"]
-    gold.setValue(750_000)
-    window.start.click()
+def put(field, value):
+    """The player types it, and goes on to something else."""
+    field.setValue(value)
+    field.editingFinished.emit()
+
+
+def saved(folder, number=1):
+    """The settings of an account in the file."""
+    accounts = json.loads((folder / "accounts.json").read_text(encoding="utf-8"))
+    return Config(**next(one["settings"] for one in accounts if one["number"] == number))
+
+
+def rows(table):
+    return [[table.item(row, column).text() for column in range(table.columnCount())] for row in range(table.rowCount())]
+
+
+# --- one account -------------------------------------------------------------------------------------------------------
+def test_start_and_new_settings_count_at_once(window, folder):
+    village = window.village
+    put(village.fields["min_gold"], 750_000)
+    village.start.click()
     until(window, lambda: window.game.taps > 0)
-    assert config.Config.load(tmp_path / "config.json").min_gold == 750_000 and window.start.text() == "Stop"
-    gold.setValue(1_250_000)
-    gold.editingFinished.emit()                         # as when the player goes on to something else
-    window.fields["spells"].click()
-    window.fields["loot_rule"].buttons()[1].click()
-    cfg = window.session.bot.cfg
-    assert (cfg.min_gold, cfg.spells, cfg.loot_rule) == (1_250_000, False, "both")
-    assert config.Config.load(tmp_path / "config.json") == cfg
-    window.start.click()
-    until(window, lambda: not window.session.busy)
-    assert window.start.text() == "Start farming" and "Stopped by you." in window.activity.toPlainText()
+    assert saved(folder).min_gold == 750_000 and village.start.text() == "Stop"
+    put(village.fields["min_gold"], 1_250_000)
+    village.fields["spells"].click()
+    village.fields["loot_rule"].buttons()[1].click()
+    cfg = window.farm.session.bot.cfg
+    assert (cfg.min_gold, cfg.spells, cfg.loot_rule) == (1_250_000, False, "both") and saved(folder) == cfg == window.farm.cfg
+    village.start.click()
+    until(window, lambda: not window.farm.session.busy)
+    assert village.start.text() == "Start farming" and "Stopped by you." in village.activity.toPlainText()
 
 
 def test_stops_after_the_battle(window):
-    assert window.soon.isHidden() and not window.check.isHidden()
-    window.start.click()
+    village, bot = window.village, lambda: window.farm.session.bot
+    assert village.soon.isHidden() and not village.check.isHidden()
+    village.start.click()
     until(window, lambda: window.game.taps > 0)
-    assert not window.soon.isHidden() and window.check.isHidden() and window.status.text() == "Farming"
-    window.soon.click()
+    assert not village.soon.isHidden() and village.check.isHidden() and village.status.text() == "Level 42 \u00b7 Farming"
+    village.soon.click()
     window.refresh()
-    assert window.soon.isChecked() and window.status.text() == "Farming, until this battle is over"
-    window.soon.click()                                 # the player thinks again
+    assert village.soon.isChecked() and village.status.text().endswith("Farming, until this battle is over")
+    village.soon.click()                                # the player thinks again
     window.refresh()
-    assert not window.soon.isChecked() and not window.session.bot.enough
-    window.soon.click()                                 # nothing is attacked here, so it is as if the battle was over
-    until(window, lambda: not window.session.busy)
-    assert "Stopped after the battle, as you wished." in window.activity.toPlainText() and not window.soon.isChecked()
+    assert not village.soon.isChecked() and not bot().enough
+    village.soon.click()                                # nothing is attacked here, so it is as if the battle was over
+    until(window, lambda: not window.farm.session.busy)
+    assert "Stopped after the battle, as you wished." in village.activity.toPlainText() and not village.soon.isChecked()
 
 
-def test_starts_by_itself_at_its_time(window, tmp_path, monkeypatch):
+def test_starts_by_itself_at_its_time(window, folder, monkeypatch):
     day, clock, real = 86400, [time.mktime((2026, 12, 23, 21, 30, 0, 0, 0, -1))], time.time
-    monkeypatch.setattr(ui.time, "time", lambda: clock[0] + real() - began)
+    monkeypatch.setattr(farm.time, "time", lambda: clock[0] + real() - began)
     began = real()
-    assert window.due is None and window.plan.isHidden()
-    window.fields["daily"].click()
+    village = window.village
+    window.farm.session.accounts.meet((42, "Night Raider"))
     window.refresh()
-    assert window.plan.text() == "Next run: Dec 23, 10:00 PM. Leave the app and the game open."
-    window.fields["daily_at"].setTime(ui.QTime(21, 0))
-    window.fields["daily_at"].editingFinished.emit()    # that is over for today
+    assert window.farm.due is None and village.plan.isHidden()
+    village.fields["daily"].click()
     window.refresh()
-    assert window.plan.text().startswith("Next run: Dec 24, 9:00 PM.") and not window.session.busy
-    assert config.Config.load(tmp_path / "config.json").daily_at == 21 * 60
+    assert village.plan.text() == "Next run: Dec 23, 10:00 PM. Leave the app and the game open."
+    village.fields["daily_at"].setTime(QTime(21, 0))
+    village.fields["daily_at"].editingFinished.emit()   # that is over for today
+    window.refresh()
+    assert village.plan.text().startswith("Next run: Dec 24, 9:00 PM.") and not window.farm.session.busy
+    assert saved(folder).daily_at == 21 * 60
     clock[0] += day                                     # half past nine: the PC was asleep for a while
     until(window, lambda: window.game.taps > 0)
-    assert "It is time, so I start by myself." in window.activity.toPlainText()
-    assert window.plan.text().endswith("Next run on Dec 25, 9:00 PM.")
+    assert "It is time, so I start by myself." in village.activity.toPlainText()
+    assert village.plan.text().endswith("Next run on Dec 25, 9:00 PM.")
     clock[0] += day                                     # it still farms: nothing new begins
     window.refresh()
-    window.start.click()
-    until(window, lambda: not window.session.busy)
+    village.start.click()
+    until(window, lambda: not window.farm.session.busy)
     clock[0] += day + 3600                              # too late for that day
     window.refresh()
-    assert window.activity.toPlainText().count("I start by myself") == 1
-    assert window.plan.text().startswith("Next run: Dec 27, 9:00 PM.")
+    assert village.activity.toPlainText().count("I start by myself") == 1
+    assert village.plan.text().startswith("Next run: Dec 27, 9:00 PM.")
 
 
 def test_stops_by_itself_at_its_time(window, monkeypatch):
     clock, real, began = [time.mktime((2026, 12, 23, 23, 30, 0, 0, 0, -1))], time.time, time.time()
-    monkeypatch.setattr(ui.time, "time", lambda: clock[0] + real() - began)
-    window.fields["daily_stop"].click()
+    monkeypatch.setattr(farm.time, "time", lambda: clock[0] + real() - began)
+    village = window.village
+    village.fields["daily_stop"].click()
     window.refresh()
-    assert window.plan.text() == "If it is farming then, it stops after the battle that is on."
-    window.start.click()
-    until(window, lambda: window.session.mode == "running")
-    assert window.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on."
-    window.fields["daily"].click()
+    assert village.plan.text() == "If it is farming then, it stops after the battle that is on."
+    village.start.click()
+    until(window, lambda: window.farm.session.mode == "running")
+    assert village.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on."
+    village.fields["daily"].click()
     window.refresh()
-    assert window.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on. Next run on Dec 24, 10:00 PM."
+    assert village.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on. Next run on Dec 24, 10:00 PM."
     clock[0] += 7.6 * 3600
-    until(window, lambda: not window.session.busy)
+    until(window, lambda: not window.farm.session.busy)
+    assert "It is time to stop, as you have set. Attacks: 0." in village.activity.toPlainText()
+    put(village.fields["max_minutes"], 480)             # an hour less than from the start to the stop
     window.refresh()
-    assert "It is time to stop, as you have set. Attacks: 0." in window.activity.toPlainText()
-    window.fields["max_minutes"].setValue(480)          # an hour less than from the start to the stop
-    window.fields["max_minutes"].editingFinished.emit()
-    window.refresh()
-    assert window.plan.text() == ("Next run: Dec 24, 10:00 PM to Dec 25, 7:00 AM. Leave the app and the game open. "
-                                  "The time limit above ends it earlier.")
+    assert village.plan.text() == ("Next run: Dec 24, 10:00 PM to Dec 25, 7:00 AM. Leave the app and the game open. "
+                                   "The time limit ends it earlier.")
 
 
 def test_says_on_the_phone_that_it_could_not_start_by_itself(window, monkeypatch):
-    sent, webhook = [], "https://discord.com/api/webhooks/123456789012345678/" + "aB3_-" * 13
+    sent = []
     monkeypatch.setattr(web, "request", lambda method, address, data: (sent.append(data["content"]), (200, {"id": "7"}))[1])
 
     def missing(find):
         raise RuntimeError("Clash of Clans is not open.")
-    window.session._connect = missing
-    window.session.start(config.Config(discord=webhook), on_time=True)
+    window.farm.session._connect = missing
+    window.app.discord = WEBHOOK
+    window.farm.start(on_time=True)
     until(window, lambda: sent)
     assert sent == ["I wanted to start farming, but: Clash of Clans is not open."]
 
 
-def test_says_which_limits_would_bring_more(window, tmp_path):
+def test_says_which_limits_would_bring_more(window, folder):
     def base(n):                                        # every fourth base is a rich one
         gold, at = 1_500_000 if n % 4 == 0 else 300_000, f"2026-12-23 {20 + n // 30}:{n % 30 * 2:02}"
         return (f"{at}:00  Attacking: {gold:,} gold, 200,000 elixir.\n"
                 f"{at}:30  Battle {n + 1} over: {gold // 2:,} gold, 100,000 elixir, bonus included.\n")
 
-    window.fields["min_gold"].setValue(250_000)
+    village = window.village
+    put(village.fields["min_gold"], 250_000)
     window.refresh()
-    assert window.advice.isHidden() and window.use.isHidden()                   # nothing is known yet
-    window.session.accounts.meet((187, "Somebody"))
+    assert village.advice.isHidden() and village.better.isHidden()             # nothing is known yet
+    window.farm.session.accounts.meet((187, "Somebody"))
     start = "2026-12-23 20:00:00  Started, version 1.10.0.\n2026-12-23 20:00:00  Account 1, level 187\n"
-    (tmp_path / "log.txt").write_text(start + "".join(map(base, range(60))))
+    (folder / "log.txt").write_text(start + "".join(map(base, range(60))))
     window.refresh()
-    assert window.advice.text().startswith("By your last 60 bases, this brings about ") and not window.use.isHidden()
-    assert window.use.text() == "Set both to 350,000"
-    window.use.click()
     window.refresh()
-    assert window.fields["min_gold"].value() == window.fields["min_elixir"].value() == 350_000 and window.use.isHidden()
-    assert "It fits well." in window.advice.text() and config.Config.load(tmp_path / "config.json").min_gold == 350_000
+    assert village.advice.text().startswith("By the last 60 bases, this brings about ") and not village.better.isHidden()
+    assert village.better.text() == "Set both to 350,000"
+    village.better.click()
+    window.refresh()
+    assert village.fields["min_gold"].value() == village.fields["min_elixir"].value() == 350_000 and village.better.isHidden()
+    assert "It fits well." in village.advice.text() and saved(folder).min_gold == 350_000
 
 
-def test_each_account_has_its_own_settings(window, tmp_path, monkeypatch):
-    keep = window.fields["walls_keep"]
+def test_each_account_has_its_own_settings(window, folder, monkeypatch):
+    """The player opens another account in the same window of the game."""
+    village, accounts = window.village, window.farm.session.accounts
+    keep = village.fields["walls_keep"]
 
     def switch(level, name):
         monkeypatch.setattr(HomeReader, "player", (level, name))
-        window.session.look_who()
-        until(window, lambda: window.account and window.account.level == int(level))
+        window.farm.session.look_who()
+        until(window, lambda: window.farm.account and window.farm.account.level == int(level))
 
+    put(keep, 300_000)                                  # before anybody knows which account it is
     switch("42", "Night Raider")
-    keep.setValue(0)
-    switch("187", "Some<b>body")                        # new: it begins with the settings of the last one
-    assert keep.value() == 0 and "Some&lt;b&gt;body" in window.whose.text() and "level 187" in window.whose.text()
-    keep.setValue(18_000_000)
+    assert keep.value() == 300_000 and saved(folder).walls_keep == 300_000
+    put(keep, 0)
+    village.fields["daily"].click()
+    switch("187", "Some<b>body")                        # new: it begins with the standard settings, not with those of another
+    assert keep.value() == Config().walls_keep == 100_000 and not village.fields["daily"].isChecked()
+    assert village.title.text() == "SOME<B>BODY" and village.status.text().startswith("Level 187")
+    put(keep, 18_000_000)
     switch("42", "Night Raider")
-    assert keep.value() == 0
-    window.start.click()                                # opened while the bot farms: it changes the settings too
+    assert keep.value() == 0 and village.fields["daily"].isChecked()
+    village.fields["daily"].click()
+    village.start.click()                               # opened while the bot farms: it changes the settings too
     until(window, lambda: window.game.taps > 0)
     monkeypatch.setattr(HomeReader, "player", ("187", "Some<b>body"))
-    window.session.bot.looks = 8                        # as after a battle
-    until(window, lambda: window.session.bot.cfg.walls_keep == 18_000_000)
+    window.farm.session.bot.looks = 8                   # as after a battle
+    until(window, lambda: window.farm.session.bot.cfg.walls_keep == 18_000_000)
     assert keep.value() == 18_000_000
-    keep.setValue(17_000_000)
-    keep.editingFinished.emit()
-    assert window.session.bot.cfg.walls_keep == 17_000_000
-    window.start.click()
-    until(window, lambda: not window.session.busy)
-    assert "The account with level 187 is open. I use its own settings." in window.activity.toPlainText()
-    assert "body" not in (tmp_path / "log.txt").read_text(encoding="utf-8")
-    window.save()                                       # as when the app closes
+    put(keep, 17_000_000)
+    assert window.farm.session.bot.cfg.walls_keep == 17_000_000
+    village.start.click()
+    until(window, lambda: not window.farm.session.busy)
+    assert "The account with level 187 is open. I use its own settings." in village.activity.toPlainText()
+    assert "body" not in (folder / "log.txt").read_text(encoding="utf-8")
     again = session.Session(lambda find: (window.game, lambda: False), HomeReader)
     assert [(a.number, a.level, a.name, a.settings["walls_keep"]) for a in again.accounts.all] == \
         [(2, 187, "Some<b>body", 17_000_000), (1, 42, "Night Raider", 0)] and again.accounts.open is again.accounts.all[0]
+    window.go(ui.APP)                                   # the player does not need that one any more
+    window.refresh()
+    forget, = [button for button in window.app_page.findChildren(ui.Button) if button.text() == "Forget"]
+    forget.click()
+    assert [account.number for account in accounts.all] == [2] and len(json.loads((folder / "accounts.json").read_text())) == 1
 
 
 def test_check_never_clicks(window):
-    window.check.click()
-    until(window, lambda: "Your village" in window.seen.text())
+    window.village.check.click()
+    until(window, lambda: "Checked: Your village." in window.village.activity.toPlainText())
     assert window.game.taps == 0
 
 
-def test_a_problem_leaves_a_picture(window, tmp_path):
+def test_a_problem_leaves_a_picture(window, folder):
     class Blocked:
         def words(self, image):
             return [Word("Your account is suspended", 0.5, 0.5)]
-    window.session._reader = Blocked()
-    window.start.click()
-    until(window, lambda: "log folder" in window.activity.toPlainText())
-    assert (tmp_path / "last_problem.png").stat().st_size > 0
+    window.farm.session._reader = Blocked()
+    window.village.start.click()
+    until(window, lambda: "log folder" in window.village.activity.toPlainText())
+    assert (folder / "last_problem.png").stat().st_size > 0
 
 
 def test_problem_is_shown_to_the_player(window):
     def missing(find):
         raise RuntimeError("Clash of Clans is not open")
-    window.session._connect = missing
-    window.start.click()
-    until(window, lambda: "not open" in window.activity.toPlainText() and not window.session.busy)
-    assert window.start.text() == "Start farming"
+    window.farm.session._connect = missing
+    window.village.start.click()
+    until(window, lambda: "not open" in window.village.activity.toPlainText() and not window.farm.session.busy)
+    assert window.village.start.text() == "Start farming"
 
 
-def test_keeps_a_table_of_the_attacks(window, tmp_path):
-    window.session.keep_record({"league": 21, "gold won": 5})
-    window.session.keep_record({"league": "", "gold won": 7})
-    lines = (tmp_path / "attacks.csv").read_text().splitlines()
+def test_keeps_a_table_of_the_attacks(window, folder):
+    window.farm.session.keep_record({"league": 21, "gold won": 5})
+    window.farm.session.keep_record({"league": "", "gold won": 7})
+    lines = (folder / "attacks.csv").read_text().splitlines()
     assert lines[0] == "time,league,gold won" and lines[1].endswith(",21,5") and lines[2].endswith(",,7")
 
 
-def test_reports_in_discord(window, tmp_path, monkeypatch):
-    sent, webhook = [], "https://discord.com/api/webhooks/123456789012345678/" + "aB3_-" * 13
+def test_reports_in_discord(window, folder, monkeypatch):
+    sent = []
 
     def request(method, address, data):
-        sent.append((method, address.removeprefix(webhook), data))
+        sent.append((method, address.removeprefix(WEBHOOK), data))
         return 200, {"id": "7"}
     monkeypatch.setattr(web, "request", request)
-    window.fields["discord"].setText("https://example.com/webhook")
+    window.go(ui.REPORTS)
+    window.discord.setText("https://example.com/webhook")
     window.refresh()
     assert "not the address" in window.tested.text() and not window.test.isEnabled()
-    window.fields["discord"].setText(webhook)
+    window.discord.setText(WEBHOOK)
     window.refresh()
     window.test.click()
     until(window, lambda: "Look into your channel" in window.tested.text())
-    assert sent.pop()[:2] == ("POST", "") and config.Config.load(tmp_path / "config.json").discord == webhook
-    window.start.click()
+    assert sent.pop()[:2] == ("POST", "") and App.load(folder / "app.json")[0].discord == WEBHOOK
+    window.go(window.farm)
+    window.village.start.click()
     until(window, lambda: sent)
     assert sent[0][:2] == ("POST", "?wait=true") and sent[0][2]["embeds"][0]["title"] == "Farming"
-    window.start.click()
+    window.village.start.click()
     until(window, lambda: sent[-1][2].get("embeds", [{}])[0].get("title", "").startswith("Stopped"))
     assert sent[-1][:2] == ("PATCH", "/messages/7")             # no new message: the player stopped it, and knows
+    many = len(sent)
+    window.report_switches[window.farm].click()                 # not this account any more
+    assert not window.farm.cfg.reports and not window.village.fields["reports"].isChecked() and window.farm.session.address == ""
+    window.village.start.click()
+    until(window, lambda: window.game.taps > 1)
+    window.village.start.click()
+    until(window, lambda: not window.farm.session.busy)
+    assert len(sent) == many
+
+
+def test_what_comes_along_from_older_versions(app, folder):
+    """Up to 1.12, config.json had the settings of the account shown last with those of the app, and all accounts had the same
+    times of the day."""
+    before = dict(vars(Config(min_gold=900_000, daily=True, daily_at=600)), discord=WEBHOOK)
+    del before["reports"]
+    (folder / "config.json").write_text(json.dumps(before))
+    own = {"min_gold": 1_000_000, "walls_keep": 5}
+    (folder / "accounts.json").write_text(json.dumps([{"number": 1, "level": 42, "name": "Night Raider", "settings": own},
+                                                      {"number": 2, "level": 187, "name": "Somebody", "settings": None}]))
+    kept, old = App.load(folder / "app.json", folder / "config.json")
+    assert kept.discord == WEBHOOK and old["min_gold"] == 900_000 and "discord" not in old
+    made = session.Session(lambda find: (StillGame(), lambda: False), HomeReader)
+    window = Window(made, made.accounts.bring_along(old), kept)
+    assert window.farm.name == "Night Raider" and window.farm.cfg == Config(min_gold=1_000_000, walls_keep=5, daily=True, daily_at=600)
+    assert made.accounts.settings(made.accounts.all[1]) is None
+    window.close()
+    assert App.load(folder / "app.json", folder / "config.json") == (kept, {})      # only once
+    assert Accounts().bring_along(old).min_gold == 900_000              # no account yet: they are for the first one
+    assert Accounts().bring_along({"nonsense": 1}) == Config()
 
 
 def test_the_settings_of_the_old_name_come_along(tmp_path):
     old, new = tmp_path / "ClashFarmBot", tmp_path / "NightRaider"
     config.bring_along(old, new)
     assert not new.exists()                                     # there was no old one
-    config.Config(min_gold=900_000).save(old / "config.json")
+    old.mkdir()
+    (old / "config.json").write_text('{"min_gold": 900000}')
     (old / "log.txt").write_text("a night")
     config.bring_along(old, new)
-    assert config.Config.load(new / "config.json").min_gold == 900_000 and (new / "log.txt").read_text() == "a night"
-    config.Config(min_gold=1).save(old / "config.json")
+    assert App.load(new / "app.json", new / "config.json")[1] == {"min_gold": 900_000} and (new / "log.txt").read_text() == "a night"
+    (old / "config.json").write_text('{"min_gold": 1}')
     config.bring_along(old, new)                                # only once
-    assert config.Config.load(new / "config.json").min_gold == 900_000 and (old / "log.txt").exists()
+    assert App.load(new / "app.json", new / "config.json")[1] == {"min_gold": 900_000} and (old / "log.txt").exists()
 
 
-def test_the_history_page(window, tmp_path):
-    def line(hours_ago, text):
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - hours_ago * 3600)) + f"  {text}\n"
+# --- the fields --------------------------------------------------------------------------------------------------------
+def test_what_the_player_can_type():
+    number_of, shown = fields.number_of, fields.shown
+    assert [number_of(text) for text in ("1,250,000", "1 250 000", "1.25m", "800K", "0", "", "m", "12 cows", "-3")] == \
+        [1_250_000, 1_250_000, 1_250_000, 800_000, 0, None, None, None, None]
+    assert [number_of(text, " min") for text in ("90", "6h", "6 h 30 min", "1.5h", "45m", "45 min", "h", "")] == \
+        [90, 360, 390, 90, 45, 45, None, None]
+    assert number_of("12 s", " s") == 12 and number_of("1.5m", " min") is None
+    assert [shown(value, " min") for value in (45, 60, 377, 60_000)] == ["45 min", "1 h", "6 h 17 min", "1,000 h"]
+    assert shown(12, " s") == "12 s" and shown(1_000_000) == "1,000,000"
+    for value in (0, 1, 59, 60, 61, 377, 480, 10_000):
+        assert number_of(shown(value, " min"), " min") == value
 
-    (tmp_path / "log.txt").write_text(
+
+def test_a_field_takes_only_what_it_understands(window):
+    gold, minutes = window.village.fields["min_gold"], window.village.fields["max_minutes"]
+    for text, shows in (("1.5m", "1,500,000"), ("cows", "1,500,000"), ("999m", "20,000,000"), ("0", "0")):
+        gold.setText(text)
+        gold.editingFinished.emit()
+        assert gold.text() == shows
+    for text, shows in (("6h", "6 h"), ("none", "No limit"), ("6 h 5 min", "6 h 5 min")):
+        minutes.setText(text)
+        minutes.editingFinished.emit()
+        assert minutes.text() == shows
+    assert window.farm.cfg.max_minutes == 365 and window.farm.cfg.min_gold == 0
+
+
+def test_the_player_says_what_comes_first(window):
+    village = window.village
+    order, places = village.fields["order"], village.fields["order"].rows
+    assert window.farm.cfg.order == "heroes lab buildings walls pets" and not places["heroes"][2][0].isEnabled()
+    village.fields["heroes"].click()
+    places["walls"][2][0].click()                       # one up
+    places["pets"][2][0].click()
+    places["heroes"][2][1].click()                      # one down
+    cfg = window.farm.cfg
+    assert cfg.order == order.get() == "lab heroes walls pets buildings" and cfg.heroes and not cfg.lab
+    assert not places["lab"][2][0].isEnabled() and not places["buildings"][2][1].isEnabled()
+
+
+# --- what all runs have brought ----------------------------------------------------------------------------------------
+def line(hours_ago, text):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - hours_ago * 3600)) + f"  {text}\n"
+
+
+def test_the_history_page(window, folder):
+    (folder / "log.txt").write_text(
         line(80, "Started, version 1.8.0.") + line(79.9, "Attacking: 900,000 gold, 900,000 elixir.")
         + line(79.8, "Battle 1 over: 800,000 gold, 700,000 elixir, bonus included.")
         + line(3, "Started, version 1.8.0.") + line(2.9, "Attacking: 900,000 gold, 900,000 elixir.")
         + line(2.5, "Battle 1 over: 1,000,000 gold, 500,000 elixir, bonus included.")
         + line(2.4, "Upgraded 12 walls for 1,200,000 gold.")
         + line(1, "Reached the time limit. Attacks: 1. Loot taken: about 1,000,000 gold, 500,000 elixir. Walls upgraded: 12."))
-    window.header.buttons()[ui.PAGES.index("History")].click()
+    page = window.past
+    window.go(ui.HISTORY)
     window.refresh()
-
-    def rows():
-        return [[window.runs.item(r, c).text() for c in range(window.runs.columnCount())] for r in range(window.runs.rowCount())]
-
-    assert [row[1:] for row in rows()] == [["", "2:00:00", "1", "1,000,000", "500,000", "12", "750,000", "Reached the time limit."]]
-    assert window.sums["gold"].text() == "1,000,000" and window.sums["walls"].text() == "12"
-    assert len(window.chart.bars) == 24 and "1,000,000 gold" in "".join(map(window.chart.says, range(24)))
-    window.period.buttons()[1].click()
-    assert [row[-1] for row in rows()] == ["Reached the time limit.", "The app or the PC was shut down."]
-    assert window.sums["gold"].text() == "1,800,000" and len(window.chart.bars) == 7
-    window.start.click()
-    until(window, lambda: window.runs.rowCount() == 3)
-    assert rows()[0][-1] == "It is still farming."
-    window.start.click()
-    until(window, lambda: rows()[0][-1] == "Stopped by you.")
+    assert [row[1:] for row in rows(page.runs)] == [["", "2:00:00", "1", "1.0 M", "500,000", "12", "750,000", "Reached the time limit."]]
+    assert page.runs.item(0, 4).toolTip() == "1,000,000"
+    assert page.sums["gold"].text() == "1,000,000" and page.sums["walls"].text() == "12"
+    assert len(page.chart.bars) == 24 and "1,000,000 gold" in "".join(map(page.chart.says, range(24)))
+    page.period.buttons()[1].click()
+    window.refresh()
+    assert [row[-1] for row in rows(page.runs)] == ["Reached the time limit.", "The app or the PC was shut down."]
+    assert page.sums["gold"].text() == "1,800,000" and len(page.chart.bars) == 7
+    window.farm.start()
+    until(window, lambda: page.runs.rowCount() == 3 and rows(page.runs)[0][1])
+    assert rows(page.runs)[0][1] == "Night Raider" and rows(page.runs)[0][-1] == "It is still farming."
+    window.farm.stop()
+    until(window, lambda: rows(page.runs)[0][-1] == "Stopped by you.")
+    page.whose.setCurrentIndex(1)
+    page.whose.activated.emit(1)
+    window.refresh()
+    assert page.whose.currentText() == "Night Raider, level 42" and [row[-1] for row in rows(page.runs)] == ["Stopped by you."]
     window.grab()
 
 
-def test_the_lifetime_page(window, tmp_path):
-    window.header.buttons()[ui.PAGES.index("Lifetime")].click()
-    window.refresh()
-    assert window.ever.text() == "0" and window.villages.rowCount() == 0 and window.records["day"][0].text() == "None yet"
-    window.grab()
+def test_only_the_runs_of_one_account(tmp_path):
     (tmp_path / "log.txt").write_text(LIFE, encoding="utf-8")
+    past = history.History(tmp_path / "log.txt")
+    past.read()
+    assert [len(history.only(past.runs, number)) for number in (None, 1, 2, 3)] == [1, 1, 1, 0]
+    first, second = history.only(past.runs, 1)[0], history.only(past.runs, 2)[0]
+    assert first.whole is second.whole is past.runs[1] and first.end == second.start
+    assert (history.total([first]).loot, history.total([first]).walls, history.total([second]).loot) == (1_400_000, 12, 3_000_000)
+    assert history.total([first]).seconds == 3600 and history.total([second]).seconds == 5400 and not second.mines
+
+
+def test_the_lifetime_page(window, folder):
+    page = window.life
+    window.go(ui.LIFETIME)
+    window.refresh()
+    assert page.ever.text() == "0" and page.villages.rowCount() == 0 and page.records["day"][0].text() == "None yet"
+    window.grab()
+    (folder / "log.txt").write_text(LIFE, encoding="utf-8")
     for player in ((187, "Some<b>body"), (43, "Night Raider")):
-        window.session.accounts.meet(player)
+        window.farm.session.accounts.meet(player)
     window.refresh()
-    assert window.ever.text() == "5,400,000" and window.since.text() == "Loot since Dec 20, 2026"
-    assert (window.kinds["gold"].text(), window.kinds["elixir"].text()) == ("2,400,000 gold", "3,000,000 elixir")
-    assert {name: value.text() for name, value in window.all_time.items()} == {
-        "attacks": "3", "walls": "12", "skipped": "1", "time": "3:30:00", "an_attack": "1.8 million", "an_hour": "1.5 million",
-        "mined": "11,000", "paid": "1.2 million"}
-    assert {name: (when.text(), value.text()) for name, (when, value) in window.records.items()} == {
-        "attack": ("Dec 23, 9:30 PM", "3.0 million"), "hour": ("Dec 23, 9 PM to 10 PM", "3.0 million"),
-        "day": ("Dec 23", "4.4 million"), "walls": ("Dec 23", "12"), "run": ("Dec 23, 8:00 PM", "2:30:00")}
-    rows = [[window.villages.item(r, c).text() for c in range(window.villages.columnCount())]
-            for r in range(window.villages.rowCount())]
-    assert [row[:2] + row[-1:] for row in rows] == [["Night Raider, level 43", "1", "Dec 23"], ["Some<b>body, level 187", "1", "Dec 23"],
-                                                    ["Before version 1.9.1", "1", "Dec 20"]]
-    assert window.curve.names()[0][1] == "Dec 21" and "1,000,000 gold" in window.curve.says(window.curve.times[1])
-    assert window.curve.at(0) == window.curve.times[0] and window.curve.until(window.curve.at(0.999)) == (2_400_000, 3_000_000)
-    window.curve.over = window.curve.at(0.5)
+    assert page.ever.text() == "5,400,000" and page.since.text() == "Loot since Dec 20, 2026"
+    assert (page.kinds["gold"].text(), page.kinds["elixir"].text()) == ("2,400,000 gold", "3,000,000 elixir")
+    assert {name: value.text() for name, value in page.all_time.items()} == {
+        "attacks": "3", "walls": "12", "skipped": "1", "time": "3:30:00", "an_attack": "1.8 M", "an_hour": "1.5 M",
+        "mined": "11,000", "paid": "1.2 M"}
+    assert {name: (when.text(), value.text()) for name, (when, value) in page.records.items()} == {
+        "attack": ("Dec 23, 9:30 PM", "3.0 M"), "hour": ("Dec 23, 9 PM to 10 PM", "3.0 M"),
+        "day": ("Dec 23", "4.4 M"), "walls": ("Dec 23", "12"), "run": ("Dec 23, 8:00 PM", "2:30:00")}
+    assert [row[:2] + row[-1:] for row in rows(page.villages)] == [
+        ["Night Raider, level 43", "1", "Dec 23"], ["Some<b>body, level 187", "1", "Dec 23"], ["Before version 1.9.1", "1", "Dec 20"]]
+    assert page.curve.names()[0][1] == "Dec 21" and "1,000,000 gold" in page.curve.says(page.curve.times[1])
+    assert page.curve.at(0) == page.curve.times[0] and page.curve.until(page.curve.at(0.999)) == (2_400_000, 3_000_000)
+    page.curve.over = page.curve.at(0.5)
     window.grab()
+    page.whose.setCurrentIndex(page.whose.findData(1))
+    page.whose.activated.emit(0)
+    window.refresh()
+    assert page.whose.currentText() == "Some<b>body, level 187" and page.ever.text() == "1,400,000" and page.villages.rowCount() == 3
 
 
-def test_the_goal(window, tmp_path, monkeypatch):
-    monkeypatch.setattr(ui.time, "time", lambda: time.mktime((2026, 12, 24, 20, 0, 0, 0, 0, -1)))
-    (tmp_path / "log.txt").write_text(LIFE, encoding="utf-8")
-    window.session.accounts.meet((187, "Some<b>body"))
-    window.header.buttons()[ui.PAGES.index("Lifetime")].click()
+def test_the_goal_of_an_account(window, folder, monkeypatch):
+    monkeypatch.setattr(farm.time, "time", lambda: time.mktime((2026, 12, 24, 20, 0, 0, 0, 0, -1)))
+    page = window.life
+    (folder / "log.txt").write_text(LIFE, encoding="utf-8")
+    for player in ((187, "Some<b>body"), (43, "Night Raider")):
+        window.farm.session.accounts.meet(player)
+        window.refresh()
+    window.go(ui.LIFETIME)
     window.refresh()
-    assert window.way.isHidden() and window.to_go.text() == ""
-    window.fields["goal"].setValue(7e6)
-    window.fields["goal"].editingFinished.emit()
+    assert page.goal.isHidden() and page.so_far.text().startswith("Each account has a goal of its own.")
+    page.whose.setCurrentIndex(page.whose.findData(1))          # it is not open any more
+    page.whose.activated.emit(0)
     window.refresh()
-    assert window.so_far.text() == "0 since Dec 24, 0%" and config.Config.load(tmp_path / "config.json").goal == 7e6
+    assert not page.goal.isHidden() and page.way.isHidden() and page.to_go.text() == ""
+    put(page.goal, 7e6)
+    window.refresh()
+    assert page.so_far.text() == "0 since Dec 24, 0%" and saved(folder, 1).goal == 7e6 and saved(folder, 2).goal == 0
     # that account brought 1,400,000 in its hour of the last week, and the first run was four days ago
-    assert window.to_go.text() == "5 hours of farming to go, at the pace of the last days: about Jan 13"
-    window.kept["goal_since"] = time.mktime((2026, 12, 23, 0, 0, 0, 0, 0, -1))
-    window.save()
-    window.told = None
-    window.refresh()
-    assert window.so_far.text() == "1,411,000 since Dec 23, 20%" and window.way.done == pytest.approx(0.2016, abs=1e-3)
-    window.fields["goal"].setValue(1e6)
-    window.kept["goal_since"] = time.mktime((2026, 12, 23, 0, 0, 0, 0, 0, -1))
-    window.save()
-    window.told = None
-    window.refresh()
-    assert window.to_go.text() == "You have it all." and "100%" in window.so_far.text()
+    assert page.to_go.text() == "5 hours of farming to go, at the pace of the last days: about Jan 13"
+
+    def since_yesterday():
+        account = window._known()[-1]
+        cfg = window._settings_of(account)
+        cfg.goal_since = time.mktime((2026, 12, 23, 0, 0, 0, 0, 0, -1))
+        window.farm.session.accounts.keep(account, cfg)
+        window._again()
+        window.refresh()
+    since_yesterday()
+    assert page.so_far.text() == "1,411,000 since Dec 23, 20%" and page.way.done == pytest.approx(0.2016, abs=1e-3)
+    put(page.goal, 1e6)
+    since_yesterday()
+    assert page.to_go.text() == "You have it all." and "100%" in page.so_far.text()
     window.grab()
-    assert window.session.accounts.all[0].settings["goal"] == 1e6
+    page.whose.setCurrentIndex(page.whose.findData(2))          # the one that is open
+    page.whose.activated.emit(0)
+    window.refresh()
+    put(page.goal, 3e6)
+    assert window.farm.cfg.goal == 3e6 == saved(folder, 2).goal and saved(folder, 1).goal == 1e6
 
 
 LIFE = """\
@@ -392,40 +540,29 @@ LIFE = """\
 
 
 def test_amounts_and_the_grid_of_the_chart(app):
-    assert [ui.amount(n) for n in (0, 912_345, 41_240_000, 2_480_000_000)] == ["0", "912,345", "41.2 million", "2.48 billion"]
-    chart = ui.Chart()
+    assert [plots.short(n) for n in (0, 912_345, 41_240_000, 2_480_000_000)] == ["0", "912,345", "41.2 M", "2.48 B"]
+    chart = plots.Chart()
     for most, grid in ((0, (1e6, 2e5)), (59_000_000, (60_000_000, 20_000_000)), (640_000_000, (800_000_000, 200_000_000))):
-        chart.show_bars([("", "", ui.history.Sum(gold=most))])
+        chart.show_bars([("", "", history.Sum(gold=most))])
         assert chart.scale() == pytest.approx(grid)
 
 
-def test_the_player_says_what_comes_first(window, tmp_path):
-    order, rows = window.fields["order"], window.fields["order"].rows
-    assert window.settings().order == "heroes lab buildings walls pets" and not rows["heroes"][2][0].isEnabled()
-    window.fields["heroes"].click()
-    rows["walls"][2][0].click()                         # one up
-    rows["pets"][2][0].click()
-    rows["heroes"][2][1].click()                        # one down
-    saved = config.Config.load(tmp_path / "config.json")
-    assert saved.order == order.value() == "lab heroes walls pets buildings" and saved.heroes and not saved.lab
-    assert not rows["lab"][2][0].isEnabled() and not rows["buildings"][2][1].isEnabled()
-
-
-def test_lists_the_upgrades_so_far(window, tmp_path):
-    window.pages.setCurrentIndex(1)
+def test_lists_the_upgrades_so_far(window, folder):
+    village = window.village
+    village.open_tab("Upgrades")
     window.refresh()
-    assert window.upgraded.isHidden() and not window.none_yet.isHidden()
-    (tmp_path / "log.txt").write_text(
-        "2026-12-23 22:00:00  Started, version 1.11.0.\n"
-        "2026-12-23 22:10:00  Started the upgrade of Archer Queen for 112,000 dark elixir.\n"
-        "2026-12-23 22:20:00  Upgraded the equipment Fire Heart for 840 shiny ore and 100 glowy ore.\n", encoding="utf-8")
+    assert village.upgraded.isHidden() and not village.none_yet.isHidden()
+    (folder / "log.txt").write_text(
+        "2026-12-20 22:00:00  Started, version 1.11.0.\n"
+        "2026-12-20 22:20:00  Upgraded the equipment Fire Heart for 840 shiny ore and 100 glowy ore.\n"
+        + line(0, "Started the upgrade of Archer Queen for 112,000 dark elixir."), encoding="utf-8")
     window.refresh()
-    shown = [[window.upgraded.item(row, column).text() for column in range(3)] for row in range(window.upgraded.rowCount())]
-    assert shown == [["Dec 23, 10:20 PM", "Fire Heart", "840 shiny ore and 100 glowy ore"],
-                     ["Dec 23, 10:10 PM", "Archer Queen", "112,000 dark elixir"]] and window.none_yet.isHidden()
+    last, first = rows(village.upgraded)
+    assert first == ["Dec 20", "Fire Heart", "840 shiny ore and 100 glowy ore"] and village.none_yet.isHidden()
+    assert last[0].endswith("M") and last[1:] == ["Archer Queen", "112,000 dark elixir"]
 
 
-# --- several windows of the game ---------------------------------------------------------------------------------------
+# --- several accounts --------------------------------------------------------------------------------------------------
 class GameIn(StillGame):
     """The village in one of several windows. Its picture has only the number of the window, so that a reader knows it."""
     open = {}                                               # window -> title
@@ -449,160 +586,274 @@ class GameIn(StillGame):
         self.taps.append(self.window)
 
 
-class ReaderOfTwo(HomeReader):
-    PLAYERS = {1: ("42", "Night Raider"), 2: ("187", "Somebody"), 3: ("42", "Night Raider")}
+class ReaderOfAll(HomeReader):
+    PLAYERS = {1: ("42", "Night Raider"), 2: ("187", "Somebody"), 3: ("96", "Luna"), 4: ("118", "Storm"), 5: ("74", "Echo")}
 
     def words(self, image):
         self.player = self.PLAYERS[int(image[0, 0, 0])]
         return super().words(image)
 
 
+NAMES = {1: "First", 2: "Second", 3: "Third", 4: "Fourth", 5: "Fifth"}
+
+
 @pytest.fixture
-def two(app, tmp_path, monkeypatch):
-    """The app with two windows of the game, with another account in each."""
-    monkeypatch.setattr(config.Config.save, "__defaults__", (tmp_path / "config.json",))
-    monkeypatch.setattr(session, "DATA", tmp_path)
-    monkeypatch.setattr(ui, "DATA", tmp_path)
+def several(app, folder, monkeypatch, request):
+    """The app with several windows of the game, with another account in each: two of them, or as many as the test says."""
+    many = getattr(request, "param", 2)
     monkeypatch.setattr(ui, "SEARCH", 0)
-    monkeypatch.setattr(GameIn, "open", {1: "Clash of Clans - First", 2: "Clash of Clans - Second"})
+    monkeypatch.setattr(GameIn, "open", {n: f"Clash of Clans - {NAMES[n]}" for n in range(1, many + 1)})
     games = []
 
     def connect(find):
         games.append(GameIn(find))
         return games[-1], lambda: False
-    made = Window(session.Session(connect, ReaderOfTwo), config.Config(walls=False, collect=False, keep_trying=False),
+    made = Window(session.Session(connect, ReaderOfAll), Config(walls=False, collect=False, keep_trying=False),
                   windows=lambda: dict(GameIn.open))
     made.games = games
-    until(made, lambda: all(farm.account for farm in made.farms))
+    until(made, lambda: len(made.farms) == many and all(one.account for one in made.farms))
+    for one in made.farms:
+        one.use(walls=False, collect=False, keep_trying=False)
     yield made
     made.close()
 
 
-def farming(window, farm):
-    return lambda: farm.session.bot and farm.session.busy and any(
-        game.taps and game.window == farm.session.window for game in window.games)
+def farming(window, one):
+    return lambda: one.session.bot and one.session.busy and any(
+        game.taps and game.window == one.session.window for game in window.games)
 
 
-def test_each_window_of_the_game_has_its_own_settings_start_and_stop(two, tmp_path):
-    first, second = two.farms
-    assert not two.tabs.isHidden() and two.farm is first and [farm.tab.text() for farm in two.farms] == \
+def test_each_window_of_the_game_has_its_own_settings_start_and_stop(several, folder):
+    first, second = several.farms
+    one, two = several.villages[first], several.villages[second]
+    assert [several.ways[farm].text() for farm in several.farms] == \
         ["Night Raider, level 42\nNot farming", "Somebody, level 187\nNot farming"]
-    gold = two.fields["min_gold"]
-    gold.setValue(500_000)
-    gold.editingFinished.emit()
-    second.tab.click()
-    assert "level 187" in two.whose.text() and second.tab.isChecked() and not first.tab.isChecked()
-    gold.setValue(2_000_000)
+    several.go(first)
+    put(one.fields["min_gold"], 500_000)
+    several.ways[second].click()
+    several.refresh()
+    assert several.farm is second and several.pages.currentWidget() is two and two.title.text() == "SOMEBODY"
+    put(two.fields["min_gold"], 2_000_000)
     two.start.click()
-    until(two, farming(two, second))
-    assert two.start.text() == "Stop" and second.tab.text() == "Somebody, level 187\nFarming" and not first.session.busy
-    first.tab.click()
-    assert gold.value() == 500_000 and two.start.text() == "Start farming" and two.status.text() == "Not running"
-    assert "Started" not in two.activity.toPlainText() and "Started" in second.activity.toPlainText()
-    two.start.click()
-    until(two, farming(two, first))
-    assert [farm.session.bot.cfg.min_gold for farm in two.farms] == [500_000, 2_000_000]
-    gold.setValue(750_000)
-    gold.editingFinished.emit()                             # it only counts for this one,
-    two.fields["daily"].click()                             # but the time of day for all
-    assert [farm.session.bot.cfg.min_gold for farm in two.farms] == [750_000, 2_000_000]
-    assert first.cfg.daily and second.cfg.daily and second.cfg.min_gold == 2_000_000
-    two.start.click()
-    until(two, lambda: not first.session.busy)
-    assert second.session.busy and second.session.mode == "running" and "Stopped by you" not in second.activity.toPlainText()
-    second.tab.click()
-    assert two.fields["daily"].isChecked() and gold.value() == 2_000_000 and two.start.text() == "Stop"
-    two.header.buttons()[ui.PAGES.index("History")].click()
-    until(two, lambda: two.runs.rowCount() == 2)
-    assert [[two.runs.item(row, column).text() for column in (1, 8)] for row in (0, 1)] == \
-        [["42", "Stopped by you."], ["187", "It is still farming."]]
-    two.start.click()
-    until(two, lambda: not second.session.busy)
-    lines = (tmp_path / "log.txt").read_text(encoding="utf-8").splitlines()
+    until(several, farming(several, second))
+    assert two.start.text() == "Stop" and several.ways[second].text() == "Somebody, level 187\nFarming" and not first.session.busy
+    several.ways[first].click()
+    several.refresh()
+    assert one.fields["min_gold"].value() == 500_000 and one.start.text() == "Start farming" and one.status.text() == "Level 42 \u00b7 Not farming"
+    assert "Started" not in one.activity.toPlainText() and "Started" in two.activity.toPlainText()
+    one.start.click()
+    until(several, farming(several, first))
+    put(one.fields["min_gold"], 750_000)
+    one.fields["daily"].click()                             # nothing of this is for the other one
+    assert [farm.session.bot.cfg.min_gold for farm in several.farms] == [750_000, 2_000_000]
+    assert first.cfg.daily and not second.cfg.daily and first.due and not second.due and not two.fields["daily"].isChecked()
+    assert [saved(folder, n).daily for n in (first.account.number, second.account.number)] == [True, False]
+    one.start.click()
+    until(several, lambda: not first.session.busy)
+    assert second.session.busy and second.session.mode == "running" and "Stopped by you" not in two.activity.toPlainText()
+    several.go(ui.HISTORY)
+    until(several, lambda: several.past.runs.rowCount() == 2)
+    assert sorted((row[1], row[8]) for row in rows(several.past.runs)) == \
+        [("Night Raider", "Stopped by you."), ("Somebody", "It is still farming.")]
+    second.stop()
+    until(several, lambda: not second.session.busy)
+    lines = (folder / "log.txt").read_text(encoding="utf-8").splitlines()
     assert sum(" Started, version" in line for line in lines) == 2 and sum("  [2] Started" in line for line in lines) == 1
     assert not any("First" in line or "Somebody" in line for line in lines)
 
 
-def test_says_on_the_tab_why_it_waits(two):
-    first = two.farms[0]
-    two.start.click()
-    until(two, farming(two, first))
+@pytest.mark.parametrize("several", [4], indirect=True)
+def test_four_accounts_at_once(several, folder):
+    control, farms = several.control, several.farms
+    several.resize(950, 848)
+    several.show()
+    several.refresh()
+    assert len(farms) == 4 and list(control.cards) == farms and control.status.text() == "4 accounts are open, none is farming"
+    assert control.start.text() == "Start all" and control.stop.isHidden() and control.frame.isHidden()     # no room for the list
+    assert {farm.name for farm in farms} == {"Night Raider", "Somebody", "Luna", "Storm"}
+    for n, farm in enumerate(farms):
+        farm.use(min_gold=100_000 * (n + 1))
+    control.start.click()
+    until(several, lambda: all(farming(several, farm)() for farm in farms))
+    assert [farm.session.bot.cfg.min_gold for farm in farms] == [100_000, 200_000, 300_000, 400_000]
+    assert control.sums["farming"].text() == "4 of 4" and control.start.isHidden() and not control.stop.isHidden()
+    for n, farm in enumerate(farms):
+        farm.session.bot.gold, farm.session.bot.attacks = 1_000_000 * (n + 1), n
+    several.refresh()
+    assert control.sums["gold"].text() == "10.0 M" and control.sums["attacks"].text() == "6"
+    assert control.cards[farms[3]].stats["gold"].text() == "4.0 M" and several.ways[farms[3]].loot == "4.0 M"
+    until(several, lambda: all(card.view.image for card in control.cards.values()))
+    assert [card.view.image.pixelColor(5, 5).red() for card in control.cards.values()] == [farm.session.window for farm in farms]
+    farms[1].session.bot.resting = "Open on another device"
+    several.refresh()
+    assert control.status.text() == "4 accounts are open, 3 farming, 1 waiting"
+    assert "Open on another device" in control.cards[farms[1]].status.text()
+    control.cards[farms[0]].start.click()                   # only this one
+    until(several, lambda: not farms[0].session.busy)
+    assert [farm.session.busy for farm in farms] == [False, True, True, True] and control.start.text() == "Start the others"
+    control.start.click()
+    until(several, lambda: all(farm.mode == "running" for farm in farms))
+    control.soon.click()                                    # nothing is attacked here, so it is as if the battle was over
+    until(several, lambda: not any(farm.session.busy for farm in farms))
+    assert all("Stopped after the battle, as you wished." in several.villages[farm].activity.toPlainText() for farm in farms)
+    assert control.start.text() == "Start all" and len([game for game in several.games if game.taps]) >= 4
+    several.resize(1100, 1300)
+    QApplication.processEvents()
+    assert not control.frame.isHidden() and "Somebody" in control.feed.toPlainText()
+    GameIn.open[5] = "Clash of Clans - Fifth"               # more than four are too many
+    several.refresh()
+    assert len(several.farms) == 4
+    several.grab()
+
+
+def test_one_table_with_all_settings(several, folder):
+    first, second = several.farms
+    table = several.table
+    several.go(ui.EVERY)
+    several.refresh()
+    cell = lambda farm, name: table.cells[farm, name]
+    first.use(min_gold=1_000_000, spells=False, deploy="all_sides")
+    second.use(min_gold=500_000)
+    several.refresh()
+    assert (cell(first, "min_gold").text(), cell(second, "min_gold").text(), table.all["min_gold"].text()) == ("1,000,000", "500,000", "")
+    assert table.all["min_gold"].placeholderText() == "mixed" and table.all["spells"].mixed and table.all["min_elixir"].text() == "400,000"
+    assert table.all["deploy"].currentIndex() == -1 and cell(first, "deploy").currentText() == "All around"
+    put(cell(first, "min_elixir"), 700_000)                 # only this one
+    assert (first.cfg.min_elixir, second.cfg.min_elixir) == (700_000, 400_000) and table.all["min_elixir"].get() is None
+    table.all["spells"].click()                             # for both, on purpose
+    assert first.cfg.spells and second.cfg.spells and not table.all["spells"].mixed and cell(first, "spells").isChecked()
+    put(table.all["min_gold"], 800_000)
+    assert first.cfg.min_gold == second.cfg.min_gold == 800_000 and saved(folder, second.account.number).min_gold == 800_000
+    assert several.villages[second].fields["min_gold"].value() == 800_000
+    table.all["deploy"].setCurrentIndex(1)
+    table.all["deploy"].activated.emit(1)
+    assert first.cfg.deploy == second.cfg.deploy == "one_side"
+    first.use(walls_keep=5_000_000, order="walls heroes lab buildings pets", goal=9e9, daily=True)
+    several.refresh()
+    assert cell(first, "order").text() == "Walls" and cell(second, "order").text() == "Heroes"
+    names = table.head.findChildren(ui.Button)
+    assert [button.text() for button in names] == [first.name, second.name]
+    copy, standard = names[0].menu_of.actions()
+    assert copy.text() == f"Copy these settings to {second.title}"
+    copy.trigger()
+    assert second.cfg.walls_keep == 5_000_000 and second.cfg.order == first.cfg.order and second.cfg.daily and second.cfg.goal == 0
+    standard.trigger()                                      # it has not changed the other one
+    assert first.cfg == Config(goal=9e9) and second.cfg.walls_keep == 5_000_000
+    cell(second, "order").click()                           # that is changed on the page of the account
+    assert several.farm is second and several.village.tabs.get() == "Upgrades"
+    several.grab()
+
+
+def test_says_on_its_line_why_it_waits(several):
+    first = several.farms[0]
+    first.start()
+    until(several, farming(several, first))
     first.session.bot.resting = "Open on another device"
-    two.refresh()
-    assert first.tab.text() == "Night Raider, level 42\nOpen on another device"
+    several.refresh()
+    assert several.ways[first].text() == "Night Raider, level 42\nOpen on another device"
+    assert several.ways[first].light.name == farm.WAITS
     first.session.bot.attacks, first.session.bot.gold = 2, 3_000_000
-    two.refresh()
-    assert first.tab.text().endswith("Open on another device, 2 attacks, 3.0 million loot")
-    two.start.click()
-    until(two, lambda: first.tab.text().endswith("Not farming"))
+    several.refresh()
+    assert several.ways[first].text().endswith("Open on another device, 2 attacks, 3.0 million loot")
+    first.stop()
+    until(several, lambda: several.ways[first].text().endswith("Not farming") and several.ways[first].light.name == farm.IDLE)
 
 
-def test_a_window_that_is_closed_and_opened_again(two):
-    first, second = two.farms
-    second.tab.click()
-    two.start.click()
-    until(two, farming(two, second))
+def test_a_window_that_is_closed_and_opened_again(several):
+    first, second = several.farms
+    several.go(second)
+    second.start()
+    until(several, farming(several, second))
     del GameIn.open[2]                                      # the bot waits for it, and takes no other one
-    until(two, lambda: "The game window was closed." in second.activity.toPlainText())
-    assert two.farms == [first, second] and second.session.window is None and second.session.busy
+    until(several, lambda: "The game window was closed." in several.villages[second].activity.toPlainText())
+    assert several.farms == [first, second] and second.session.window is None and second.session.busy
     GameIn.open[3] = "Clash of Clans - Third"
-    until(two, lambda: len(two.farms) == 3)
-    assert two.farms[2].session.number == 3 and two.farms[2].name in ("Third", "Night Raider, level 42")
-    del GameIn.open[3]                                      # nothing goes on there, so its tab goes away
-    until(two, lambda: two.farms == [first, second])
+    until(several, lambda: len(several.farms) == 3)
+    assert several.farms[2].number == 3 and several.farms[2].name in ("Third", "Luna")
+    del GameIn.open[3]                                      # nothing goes on there, so its pages go away
+    until(several, lambda: several.farms == [first, second])
     GameIn.open[2] = "Clash of Clans - Second"
-    until(two, lambda: "I can see the game again." in second.activity.toPlainText())
+    until(several, lambda: "I can see the game again." in several.villages[second].activity.toPlainText())
     assert second.session.window == 2
-    two.start.click()
-    until(two, lambda: not second.session.busy)
-    del GameIn.open[2]                                      # the chosen one goes away: the other one is shown
-    until(two, lambda: two.farms == [first])
-    assert two.farm is first and two.tabs.isHidden() and first.tab.isChecked() and "level 42" in two.whose.text()
+    second.stop()
+    until(several, lambda: not second.session.busy)
+    del GameIn.open[2]                                      # the one that is shown goes away: the control page takes its place
+    until(several, lambda: several.farms == [first])
+    assert several.farm is first and several.pages.currentWidget() is several.control and list(several.control.cards) == [first]
     GameIn.open.clear()                                     # the last one stays, and takes the next window
-    two.refresh()
-    assert two.farms == [first] and first.session.window is None
-    two.start.click()
-    until(two, lambda: "Clash of Clans is not open" in two.activity.toPlainText())
+    several.refresh()
+    assert several.farms == [first] and first.session.window is None
+    first.start()
+    until(several, lambda: "Clash of Clans is not open" in several.villages[first].activity.toPlainText())
     GameIn.open[2] = "Clash of Clans"
-    until(two, lambda: first.session.window == 2)
+    until(several, lambda: first.session.window == 2)
 
 
-def test_starts_in_all_windows_at_the_time_of_day(two, monkeypatch):
+def test_each_account_starts_and_stops_at_its_own_time(several, monkeypatch):
     clock, real, began = [time.mktime((2026, 12, 23, 21, 59, 58, 0, 0, -1))], time.time, time.time()
-    monkeypatch.setattr(ui.time, "time", lambda: clock[0] + real() - began)
-    two.fields["daily"].click()
-    two.fields["daily_stop"].click()
-    first, second = two.farms
-    assert not first.session.busy and not second.session.busy
+    monkeypatch.setattr(farm.time, "time", lambda: clock[0] + real() - began)
+    first, second = several.farms
+    texts = lambda one: several.villages[one].activity.toPlainText()
+    first.use(daily=True, daily_stop=True, max_minutes=0)
+    second.use(daily=True, daily_at=23 * 60, daily_stop=True, daily_until=8 * 60, max_minutes=0)
     clock[0] += 5
-    until(two, lambda: farming(two, first)() and farming(two, second)())
-    assert all("It is time, so I start by myself." in farm.activity.toPlainText() for farm in two.farms)
-    clock[0] += 9 * 3600                                    # past seven in the morning
-    for farm in two.farms:
-        farm.session.bot.attacks = 1                        # as when a battle is over
-    until(two, lambda: not first.session.busy and not second.session.busy)
-    assert all("It is time to stop, as you have set." in farm.activity.toPlainText() for farm in two.farms)
-    assert first.session.until == second.session.until > time.time() and two.due > time.time()
+    until(several, farming(several, first))
+    assert not second.session.busy
+    clock[0] += 3600
+    until(several, farming(several, second))
+    assert all("It is time, so I start by myself." in texts(one) for one in (first, second))
+    for one in (first, second):
+        one.session.bot.attacks = 1                         # as when a battle is over
+    clock[0] += 8.1 * 3600                                  # past seven in the morning
+    until(several, lambda: not first.session.busy)
+    assert second.session.busy and "It is time to stop, as you have set." in texts(first)
+    clock[0] += 3600
+    until(several, lambda: not second.session.busy)
+    assert "It is time to stop, as you have set." in texts(second)
+    assert first.due and second.due == first.due + 3600 and second.session.until == first.session.until + 3600
 
 
-def test_shows_the_game_live(two):
-    def shown():
-        two.refresh()
-        return two.view.image and two.view.image.pixelColor(5, 5).red()
+def test_shows_the_game_live(several):
+    first, second = several.farms
 
-    assert two.session.live is None and shown() is None
-    two.show()
-    until(two, lambda: shown() == 1)                        # nobody has pressed Start or Check
-    two.farms[1].tab.click()
-    until(two, lambda: shown() == 2)
-    assert two.farms[0].session.live is None or not two.farms[0].session._watched
+    def shown(one):
+        several.refresh()
+        view = several.villages[one].view
+        return view.image and view.image.pixelColor(5, 5).red()
+
+    assert first.session.live is None and shown(first) is None
+    several.show()
+    until(several, lambda: all(farm.session.live is not None for farm in several.farms))    # both on the control page
+    several.go(first)
+    until(several, lambda: shown(first) == 1)               # nobody has pressed Start or Check
+    several.go(second)
+    until(several, lambda: shown(second) == 2)
+    until(several, lambda: first.session.live is None)
     del GameIn.open[2], GameIn.open[1]
-    until(two, lambda: shown() is None)
+    until(several, lambda: several.farms and shown(several.farm) is None)
     GameIn.open[2] = "Clash of Clans"
-    until(two, lambda: shown() == 2)
-    two.header.buttons()[ui.PAGES.index("History")].click()
-    until(two, lambda: not any(farm.session._watcher and farm.session._watcher.is_alive() for farm in two.farms))
-    assert all(farm.session.live is None for farm in two.farms)
+    until(several, lambda: several.go(several.farm) or shown(several.farm) == 2)
+    several.village.open_tab("Attack")                      # nobody sees it there
+    until(several, lambda: not any(farm.session._watcher and farm.session._watcher.is_alive() for farm in several.farms))
+    several.village.open_tab("Live")
+    until(several, lambda: shown(several.farm) == 2)
+    several.go(ui.HISTORY)
+    until(several, lambda: not any(farm.session._watcher and farm.session._watcher.is_alive() for farm in several.farms))
+    assert all(farm.session.live is None for farm in several.farms)
+
+
+def test_the_window_opens_where_it_was(window, folder):
+    window.app.place = [40, 30, 1100, 700]
+    window.place()
+    assert window.geometry().getRect() == (40, 30, 1100, 700)
+    window.show()
+    window.close()
+    assert App.load(folder / "app.json")[0].place == [40, 30, 1100, 700]
+    window.app.place = [9000, 30, 1100, 700]                # that screen is gone
+    window.place()
+    assert window.geometry().getRect() == (40, 30, 1100, 700)
+    window.app.place = ["nonsense"]
+    window.place()
 
 
 def test_whose_window_is_whose():
@@ -618,6 +869,3 @@ def test_whose_window_is_whose():
     assert (a.window, b.window) == (5, 4)
     assert session.hand_out([a], {8: "Clash of Clans - C"}) == [8] and a.window is None         # somebody else
     assert session.hand_out([a], {8: "Clash of Clans"}) == [] and a.window == 8                 # it cannot tell
-    idle = farm(3, "Clash of Clans - A")
-    assert session.hand_out([idle], {8: "Clash of Clans - C"}) == [] and idle.window == 8
-    assert session.hand_out([idle], {}) == [] and idle.window is None

@@ -1,7 +1,6 @@
 import json
 
 from cocfarm.accounts import Accounts
-from cocfarm.config import Config
 from cocfarm.history import History, by_account
 
 
@@ -17,7 +16,7 @@ def test_an_account_that_counted_twice_becomes_one_again(tmp_path):
     assert [(a.number, a.level, a.settings and a.settings["min_gold"]) for a in accounts.all] == \
         [(2, 62, 500_000), (1, 174, 1_000_000), (3, 187, None)]
     assert accounts.same == {5: 2} and accounts.open.number == 2
-    assert accounts.meet((63, "Mr. Moss")).number == 2 and accounts.settings(accounts.open, Config()).min_gold == 500_000
+    assert accounts.meet((63, "Mr. Moss")).number == 2 and accounts.settings(accounts.open).min_gold == 500_000
     assert accounts.meet((19, "Mr. Moss")).number == 6                  # 5 is in the log already
     again = Accounts(path)                                              # it stays so
     assert again.same == {5: 2} and [a.number for a in again.all] == [6, 2, 1, 3]

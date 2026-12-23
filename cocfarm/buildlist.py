@@ -237,6 +237,13 @@ class BuildList:
         self.settle()
         return not screen.same(before, self.bot.frame, ROWS)
 
+    def skip(self, steps: int) -> float:
+        """Move down so many steps without looking at what is there. Returns how far that is."""
+        for _ in range(steps):
+            self.bot.drag((0.87, 0.5 + STEP / 2), (0.87, 0.5 - STEP / 2), quick=True)
+        self.settle()
+        return steps * STEP
+
     def settle(self) -> bool:
         """Take pictures until the list stands still, for two seconds at most. True if it already did."""
         for number in range(8):

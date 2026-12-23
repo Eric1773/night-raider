@@ -1,0 +1,198 @@
+"""One window of the game with the account in it: its settings, its times of the day, and what goes on there."""
+import time
+from dataclasses import fields, replace
+
+from . import limits, reports, screen
+from .accounts import Account
+from .config import DAILY, Config
+from .history import amount
+from .look import ENDS, IDLE, LIVE, WAITS
+from .session import Session, player_in
+
+HOUR, DAY = 3600, 86400
+
+
+def next_time(minutes: int) -> float:
+    """The next moment at which the clock shows this time of day, in minutes since midnight."""
+    now = time.time()
+    day = time.localtime(now)
+    times = [time.mktime((day.tm_year, day.tm_mon, day.tm_mday + later, *divmod(minutes, 60), 0, 0, 0, -1)) for later in (0, 1)]
+    return next(at for at in times if at > now)
+
+
+class Farm:
+    """`cfg`: the settings of its account, which no other account shares. `address()` returns where the reports of the app go.
+    `edition` goes up when a setting changes, so that all pages that show it know."""
+
+    def __init__(self, session: Session, cfg: Config, address=lambda: ""):
+        self.session, self.cfg, self.address = session, cfg, address
+        self.account: Account | None = None             # whose settings they are
+        self.edition, self.looked, self.due = 0, 0.0, None      # `due`: when it starts by itself the next time
+        self.past: list[tuple[str, str]] = []           # what happened there: (time, message)
+        self.recognise()
+
+    # --- whose village it is -------------------------------------------------------------------------------------
+    @property
+    def number(self) -> int:
+        """The place of its window."""
+        return self.session.number
+
+    @property
+    def name(self) -> str:
+        return self.account and self.account.name or player_in(self.session.title) or f"Window {self.number}"
+
+    @property
+    def level(self) -> str:
+        return f"level {self.account.level}" if self.account else ""
+
+    @property
+    def title(self) -> str:
+        return ", ".join(part for part in (self.name, self.level) if part)
+
+    def recognise(self) -> bool:
+        """Its settings are those of the account that is open there. Until the game has shown which one that is, they are those
+        of the account that was open there the last time. True if they have changed."""
+        s = self.session
+        account = s.accounts.open or not self.account and s.accounts.expected()
+        if not account or account is self.account or s.busy and s.bot and s.bot.account is not account:
+            return False                            # or the bot is still looking up the settings of this account
+        own = s.bot.cfg if s.busy and s.bot else s.accounts.settings(account)
+        new_here, self.account = self.account is None, account
+        if own is None:
+            own = self.cfg if new_here else Config()    # an account without settings gets the standard ones, or what the
+            if not s.busy:                              # player has set for this window before the village was open
+                s.accounts.keep(account, own)
+        self._take(own)
+        return True
+
+    # --- its settings --------------------------------------------------------------------------------------------
+    def use(self, **new) -> None:
+        """The player has changed these settings. They count at once, also while the bot is farming."""
+        cfg = replace(self.cfg, **new)
+        if cfg == self.cfg:
+            return
+        self._take(cfg)
+        s = self.session
+        if self.account:
+            s.accounts.keep(self.account, cfg)
+        if s.busy and s.bot and self.account in (None, s.bot.account):
+            s.bot.cfg = cfg
+
+    def copy_from(self, other: "Farm | None") -> None:
+        """All settings of another account, or the standard ones. The goal stays: it is no way of farming."""
+        cfg = other.cfg if other else Config()
+        self.use(**{f.name: getattr(cfg, f.name) for f in fields(cfg) if not f.name.startswith("goal")})
+
+    def _take(self, cfg: Config) -> None:
+        before, self.cfg = self.cfg, cfg
+        self.edition += 1
+        if any(getattr(before, name) != getattr(cfg, name) for name in DAILY) or self.edition == 1:
+            self.plan()
+        self.report()
+
+    def report(self) -> None:
+        """The reports go to the address of the app, unless this account is not to be in them."""
+        address = self.address() if self.cfg.reports else ""
+        if address != self.session.address:
+            self.session.report_to(address)
+
+    # --- when it farms --------------------------------------------------------------------------------------------
+    def plan(self) -> None:
+        """When it starts and stops by itself the next time."""
+        self.due = next_time(self.cfg.daily_at) if self.cfg.daily else None
+        self.session.until = next_time(self.cfg.daily_until) if self.cfg.daily_stop else None
+
+    def on_time(self) -> None:
+        """Start if it is the time for it. An hour later is too late: the PC was asleep."""
+        now, s = time.time(), self.session
+        if s.until and now >= s.until and not s.busy:
+            s.until = next_time(self.cfg.daily_until)   # it has stopped, or there was nothing to stop
+        if self.due is None or now < self.due or s.mode == "checking":
+            return
+        late, self.due = now - self.due > HOUR, next_time(self.cfg.daily_at)
+        if not s.busy and not late:
+            self.start(on_time=True)
+
+    def start(self, on_time: bool = False) -> None:
+        if not self.session.busy:
+            self.report()
+            self.session.start(self.cfg, on_time)
+
+    def stop(self) -> None:
+        self.session.stop()
+
+    # --- what goes on --------------------------------------------------------------------------------------------
+    @property
+    def mode(self) -> str:
+        return self.session.mode if self.session.busy else "idle"
+
+    @property
+    def farming(self) -> bool:
+        return self.mode in ("starting", "running")
+
+    def says(self) -> str:
+        """What it does, in a few words."""
+        s, bot = self.session, self.session.bot
+        if self.mode == "idle":
+            return "Not farming"
+        if self.mode != "running":
+            return {"starting": "Starting", "checking": "Checking the screen", "stopping": "Stopping"}[self.mode]
+        return (bot and bot.resting or "Farming") + ", until this battle is over" * s.last_one
+
+    def tells(self) -> str:
+        """The same with what it has brought so far."""
+        bot = self.session.bot
+        if self.mode == "idle" or not bot or not bot.attacks:
+            return self.says()
+        return f"{self.says()}, {reports.count(bot.attacks, 'attack', 'attacks')}, {amount(bot.gold + bot.elixir)} loot"
+
+    def light(self) -> str:
+        bot = self.session.bot
+        if self.mode in ("idle", "checking"):
+            return IDLE
+        return ENDS if self.mode == "stopping" or self.session.last_one else WAITS if bot and bot.resting else LIVE
+
+    @property
+    def seconds(self) -> float:
+        """How long this run has gone on, or the last one had."""
+        s = self.session
+        if not s.bot:
+            return 0
+        return (time.time() if self.farming or self.mode == "stopping" else s.ended) - s.started
+
+    def results(self) -> dict:
+        """The numbers of this run, or of the last one."""
+        bot, seconds = self.session.bot, self.seconds
+        made = {name: getattr(bot, name) if bot else 0 for name in ("gold", "elixir", "attacks", "skipped", "walls_built",
+                                                                    "upgrades_started")}
+        return made | {"seconds": seconds, "an_hour": (made["gold"] + made["elixir"]) / seconds * HOUR if seconds > 60 else 0}
+
+    def ends(self) -> tuple[float, float] | None:
+        """(the part of its time that is over, seconds left) if this run has a limit."""
+        s = self.session
+        if not self.farming or not s.bot:
+            return None
+        ends = [at for at in (self.cfg.max_minutes and s.started + self.cfg.max_minutes * 60, s.until) if at]
+        if not ends:
+            return None
+        whole = max(1, min(ends) - s.started)
+        return min(1, self.seconds / whole), max(0, whole - self.seconds)
+
+    def picture(self) -> tuple:
+        """(the game now, what stands over it)"""
+        s = self.session
+        frame, state = s.view()
+        return frame, screen.LABELS[state] if state and frame is not None and (s.busy or s.live is None) else ""
+
+    def news(self) -> list[tuple[str, str]]:
+        """What has happened there since the last call."""
+        new = []
+        while self.session.lines:
+            new.append(self.session.lines.popleft())
+        self.past = (self.past + new)[-1000:]
+        return new
+
+    def better_limits(self, runs) -> tuple[limits.Limits, int, float] | None:
+        """By the bases that it has seen lately: (all about them, the best limit, the loot an hour with it)."""
+        learned = limits.learn(runs, self.account and self.account.number)
+        return learned and (learned, *learned.best(self.cfg.loot_rule))

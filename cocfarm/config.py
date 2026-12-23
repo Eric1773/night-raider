@@ -1,15 +1,16 @@
-"""Settings, stored in the user's own app data folder."""
+"""Settings, stored in the user's own app data folder: those of each account, and the few that belong to the app itself."""
 import json
 import os
 import shutil
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import NAME, reports
 
 DATA = Path(os.environ.get("APPDATA") or Path.home() / ".config") / NAME.replace(" ", "")
 BEFORE = DATA.with_name("ClashFarmBot")            # up to version 1.6 the app was called Clash Farm Bot
-PATH = DATA / "config.json"
+PATH = DATA / "config.json"                         # up to version 1.12: the settings of the account shown last
+APP = DATA / "app.json"
 DAILY = "daily", "daily_at", "daily_stop", "daily_until"        # the settings for the time of day
 UPGRADES = "heroes", "lab", "buildings", "walls", "pets"        # what the loot can go into
 
@@ -60,7 +61,7 @@ class Config:
     daily_until: int = 7 * 60          # at this time
     goal: float = 0                    # gold and elixir that the player wants to get; 0 = no goal
     goal_since: float = 0              # when they set it: what came before does not count
-    discord: str = ""                  # address of a webhook that takes the reports; empty = no reports
+    reports: bool = True               # this account is in the reports, if the app has an address for them
 
     def __post_init__(self):
         if self.loot_rule not in ("either", "both"):
@@ -76,18 +77,34 @@ class Config:
                 raise ValueError(f"{f.name} cannot be negative")
         if max(self.daily_at, self.daily_until) >= 24 * 60:
             raise ValueError("daily_at and daily_until must be less than 1440, the minutes of a day")
+
+
+@dataclass
+class App:
+    """What belongs to the app, and to none of the accounts."""
+    discord: str = ""                  # address of a webhook that takes the reports; empty = no reports
+    place: list = field(default_factory=list)       # of its window: left, top, width and height
+
+    def __post_init__(self):
         self.discord = reports.clean(self.discord)
 
     @classmethod
-    def load(cls, path=PATH) -> "Config":
-        if not Path(path).exists():
-            return cls()
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        unknown = set(data) - {f.name for f in fields(cls)}
-        if unknown:
-            raise ValueError(f"Unknown setting in config.json: {', '.join(sorted(unknown))}")
-        return cls(**data)
+    def load(cls, path=APP, before=PATH) -> tuple["App", dict]:
+        """And the settings from before version 2.0, when there was one file for the app and for the account shown last. They
+        are only needed once, as long as there is no file for the app."""
+        try:
+            return cls(**json.loads(Path(path).read_text(encoding="utf-8"))), {}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError):
+            return cls(), {}
+        try:
+            old = dict(json.loads(Path(before).read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            old = {}
+        address = old.pop("discord", "")
+        return cls(discord=address if isinstance(address, str) else ""), old
 
-    def save(self, path=PATH) -> None:
+    def save(self, path=APP) -> None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")

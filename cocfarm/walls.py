@@ -12,6 +12,7 @@ PAUSE = 5                   # battles: that while
 SLIPS = 2                   # times in a row that several walls at once went wrong before it upgrades one at a time
 AGAIN = 10                  # visits: then it tries several at once again
 LEAST = 100_000             # no wall worth a look costs less than this
+ALL_OF_IT = 6               # visits: then it reads the whole list again, in case there are cheaper walls further up
 KINDS = "gold", "elixir"
 
 # Parts of the screen that are read on their own. On the whole screen, small text is sometimes missed.
@@ -30,6 +31,7 @@ class Walls:
         self.price = LEAST              # of the cheapest wall, as last seen
         self.left = 1                   # how many walls there are at that price
         self.slips = 0                  # times in a row that several at once went wrong
+        self.deep = 0.0                 # how far down in the list they were the last time, in heights of the screen
         self.visits = self.failures = self.pause = 0
         self.told = ""
         self.stored = 0, 0              # gold and elixir, as last read
@@ -226,8 +228,11 @@ class Walls:
     def _search(self, most: int, from_top: bool) -> tuple | None:
         """Looks through the open list, for _find. () if there is no wall in it, None if it closes meanwhile.
         The place of a wall in it depends on what the storages can pay for, so after an upgrade it can be anywhere:
-        this looks down to the end of the list, and then up to its start."""
-        step, prices = STEP, set()
+        this looks down to the end of the list, and then up to its start. Mostly they are where they were the last time,
+        so it goes there first without reading what is above."""
+        step, prices, deep = STEP, set(), 0.0
+        if from_top and self.visits % ALL_OF_IT and self.deep >= 2 * STEP:
+            deep, from_top = self.list.skip(int(self.deep / STEP) - 1), False
         for _ in range(SCROLLS):
             if not screen.list_open(self.bot.frame):
                 return None
@@ -240,15 +245,18 @@ class Walls:
             at_edge = rows and (max(heights) > 0.7 if step > 0 else min(heights) < 0.2)
             if rows and not at_edge:
                 if self.list.settle():
+                    self.deep = deep
                     return min(rows)
                 continue                                    # the list has moved since it was read
             by = step / 2 if at_edge else step              # a cheaper level can be just out of view
             if self.list.scroll(by) or self.list.scroll(by):        # one drag can get lost
+                deep += by
                 continue
             if rows:                                        # else that was the end of the list
+                self.deep = deep
                 return min(rows)
             if step < 0 or (from_top and prices):
                 break
             step = -step
-            self.list.scroll(step)
+            deep += step * self.list.scroll(step)
         return (min(prices), None, 0) if prices else ()

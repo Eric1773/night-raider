@@ -90,6 +90,7 @@ class FakeGame(Menu):
         self.walls, self.builders, self.goblin, self.stuck = [list(w) for w in walls], builders, goblin, stuck
         self.have = dict(zip(("gold", "elixir"), storages))
         self.listed, self.scroll, self.chosen, self.window = False, 0, None, (3_200_000, "gold") if window else None
+        self.quick = 0                              # drags through a list whose rows nobody looks at
         self.upgraded, self.spent_gems = [], False
         self.bases, self.start_troops, self.start_spells, self.blocked, self.popup = bases, troops, spells, blocked, popup
         self.deaf, self.chest, self.bonus, self.rewards = deaf, 8 * (chest is True), {"window": "bonus", "offer": "offer"}.get(chest), list(rewards)
@@ -332,8 +333,9 @@ class FakeGame(Menu):
                 return True
         return False
 
-    def drag(self, start, end):
+    def drag(self, start, end, quick=False):
         self.my_turn()
+        self.quick += quick
         if self.state == "builder base":
             self.upper = self.zooms > 0 and end[1] - start[1] > 0.4
             return

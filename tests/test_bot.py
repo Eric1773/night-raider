@@ -248,6 +248,20 @@ def test_finds_the_cheap_walls_above_the_dear_ones():
     assert game.upgraded == [(3_200_000, "gold")] * 2 + [(3_200_000, "elixir")] and bot.walls_built == 3
 
 
+def test_goes_straight_to_where_the_walls_were_the_last_time():
+    def farm(**how):
+        """There is a lot above them in this list."""
+        game = FakeGame([RICH] * 4, walls=[(800_000, 40)], storages=(1_000_000, 0), **how)
+        rows, more = game.rows, [("Builder's Hut", 9_000_000)] * 24
+        game.rows = lambda: [(name, price, 0.17 + 0.08 * i - game.scroll) for i, (name, price) in enumerate(more)] \
+            + [(name, price, y + 0.08 * len(more)) for name, price, y in rows()]
+        bot, _ = play(game, max_attacks=4, walls_with="gold")
+        assert bot.walls_built == len(game.upgraded) == 5
+        return game
+    assert farm().quick >= 4 * 2                        # the first time, it reads the whole way
+    farm(jumps=True)                                    # after an upgrade, they are somewhere else
+
+
 def test_opens_the_list_again_when_it_closes(reader):
     game, pictures = FakeGame([RICH], walls=[(3_200_000, 9)], storages=(9_000_000, 0), closes=2), []
     bot, _ = play(game, reader, max_attacks=1, keep_picture=lambda name, image: pictures.append(name))
@@ -330,22 +344,23 @@ def test_each_account_has_its_own_settings(tmp_path):
     assert reason == "Reached the attack limit." and len(game.attacked) == 3 and POOR in game.attacked
     assert bot.cfg.walls_keep == 1_500_000 and min(game.have.values()) >= 760_000 and game.have["gold"] >= 1_500_000
     again = Accounts(tmp_path / "accounts.json")                # what it has learned, in the next run
-    assert [again.settings(again.meet(who), Config()).walls_keep for who in (OURS, OTHER)] == [0, 1_500_000]
+    assert [again.settings(again.meet(who)).walls_keep for who in (OURS, OTHER)] == [0, 1_500_000]
 
 
-def test_what_accounts_share_and_what_they_do_not(tmp_path):
-    accounts, hook = Accounts(tmp_path / "a.json"), "https://discord.com/api/webhooks/123456789012345678/" + "a" * 68
+def test_accounts_share_no_settings(tmp_path):
+    accounts, own = Accounts(tmp_path / "a.json"), Config(min_gold=5, daily=True, daily_at=60)
     ours = accounts.meet(OURS)
-    assert accounts.settings(ours, Config()) is None
-    accounts.keep(ours, Config(min_gold=5, discord=hook))
+    assert accounts.settings(ours) is None
+    accounts.keep(ours, own)
     other, again = accounts.meet(OTHER), accounts.meet((43, "Night Ra1der"))        # the same one, a level higher
     assert again is ours is accounts.open and [a.number for a in accounts.all] == [1, 2] and ours.level == 43
-    assert accounts.settings(ours, Config()) == Config(min_gold=5) and accounts.settings(other, Config()) is None
-    assert hook not in (tmp_path / "a.json").read_text() and Accounts(tmp_path / "a.json").all == accounts.all
+    assert accounts.settings(ours) == own and accounts.settings(other) is None
+    assert Accounts(tmp_path / "a.json").all == accounts.all
     del ours.settings["max_minutes"]                        # as if this version was the first one that has it
-    assert accounts.settings(ours, Config(max_minutes=7, discord=hook)) == Config(min_gold=5, discord=hook)
     ours.settings["from_a_later_version"] = 1
-    assert accounts.settings(ours, Config()) is None
+    assert accounts.settings(ours) == own
+    ours.settings["min_gold"] = "a lot"
+    assert accounts.settings(ours) is None
     (tmp_path / "a.json").write_text("{", encoding="utf-8")
     assert Accounts(tmp_path / "a.json").all == []
 

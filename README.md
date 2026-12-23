@@ -11,17 +11,20 @@ It changes nothing in the files of the game and never asks for a password.
 
 ## What it does
 
-- It looks for bases with as much gold and elixir as you ask for and drops your whole army on the side closest to the
-  elixir storages. It casts spells where the troops fight, and leaves when a new battle would bring more.
+- It looks for bases with as much gold and elixir as you ask for and drops your whole army all around the base, or on the
+  side closest to the elixir storages. It casts spells where the troops fight, and leaves when a new battle would bring more.
 - Between two attacks it empties the mines, collectors and drills, and puts the loot into upgrades, in the order you choose:
   heroes, laboratory, buildings, walls and pets, and hero equipment with ores. As many builders stay free as you want, and as
   much loot. It never spends gems.
-- It farms on several accounts at once, when the game is open in a window for each. Every account has its own settings, and
-  every window its own start, stop and numbers. While you play in one of the windows, it waits in the others.
-- It can start and stop every day at the times you set, and it stops after a number of attacks, after a time or at full
-  storages. It loads the game again when the connection is lost.
-- It shows the game live, says what every hour, day and run brought, and sends reports to your own Discord server if you
-  want them.
+- It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows
+  every village live, starts and stops all of them or just one, and counts what they bring. While you play in one of the
+  windows, the bot waits in the others.
+- Every account has all of its settings for itself. A table shows them side by side, and only what you change in its column
+  "All" is changed for all of them.
+- It can start and stop each account every day at the times you set, and it stops after a number of attacks, after a time or
+  at full storages. It loads the game again when the connection is lost.
+- It says what every hour, day and run brought, for each account and for all together, and sends reports to your own Discord
+  server if you want them.
 
 It plays normal battles from the main village: no ranked battles, no clan wars, no Builder Base.
 
@@ -31,8 +34,8 @@ It plays normal battles from the main village: no ranked battles, no clan wars, 
 2. Download the setup file from the [website](https://night-raider.bustling-mollusk.workers.dev/#install). It has 5 MB and
    downloads 116 MB of libraries while it installs.
 3. Nobody has signed the file, so Windows may warn you. If you would rather not trust it, build it yourself, see below.
-4. Load your army in the game, open Night Raider, choose how much loot a base must have, and press **Start farming**.
-   F8 stops it from anywhere.
+4. Load your army in the game, open Night Raider, choose how much loot a base must have, and press **Start farming**, or
+   **Start all** with several accounts. F8 stops all of them from anywhere.
 
 The [website](https://night-raider.bustling-mollusk.workers.dev) has a copy of the app that you can try, and explains the
 settings and the messages.
@@ -41,12 +44,17 @@ settings and the messages.
 
 Python 3.13 with PySide6, OpenCV and RapidOCR.
 
-- `cocfarm/ui.py`: the window. `session.py`: runs the bot behind it, one for each window of the game. `bot.py`: the farming
-  loop. `battle.py`: one attack.
-  `upgrades.py` and `walls.py`: what the loot goes into between two attacks. `buildlist.py`: the Build menu of the game.
+- `cocfarm/ui.py`: the window, with the accounts on its left. Its pages: `control.py` for all accounts, with the table of
+  their settings, `village.py` for one account, and `past.py` for the history. `fields.py`: every setting with its title and
+  its field. `look.py`: colors, buttons and panels. `plots.py`: charts and tables.
+- `cocfarm/session.py`: runs the bot behind it, one for each window of the game. `farm.py`: what the pages know about one of
+  them. `bot.py`: the farming loop. `battle.py`: one attack.
+- `cocfarm/upgrades.py` and `walls.py`: what the loot goes into between two attacks. `buildlist.py`: the Build menu of the
+  game.
 - `cocfarm/screen.py`: turns text on the screen into a state, a button and numbers. `window.py`: pictures and input.
   `frame.py`: where the game is in a window of another shape.
-- `cocfarm/accounts.py`: settings for each account, known by the level and the name in its village.
+- `cocfarm/accounts.py`: settings for each account, known by the level and the name in its village. `config.py`: all
+  settings and what they start with.
 - `cocfarm/history.py`: all runs so far with their loot, read from `log.txt`, for the History and Lifetime pages.
 - `cocfarm/limits.py`: which loot limits would have brought the most, from the bases that the bot saw.
 - `cocfarm/reports.py`: one message with the numbers of a run in a Discord channel, kept up to date, through a webhook
@@ -75,4 +83,5 @@ first.
 ## License
 
 [MIT](LICENSE). The setup files also contain Python and libraries under their own licenses, among them PySide6 (LGPL),
-OpenCV and RapidOCR (Apache 2.0), ONNX Runtime (MIT) and NumPy (BSD). Their texts are in the install folder.
+OpenCV and RapidOCR (Apache 2.0), ONNX Runtime (MIT) and NumPy (BSD). Their texts are in the install folder. The font
+Oxanium has the SIL Open Font License, its text is in `cocfarm/fonts`.

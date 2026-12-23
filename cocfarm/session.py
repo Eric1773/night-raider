@@ -14,7 +14,6 @@ from .history import History, total
 
 
 SENDING = "Sending"
-PICTURES = 10                           # in a second, at most: of the live picture in the app
 WRITING = threading.Lock()              # the log and the table of the attacks belong to all sessions
 
 
@@ -77,7 +76,7 @@ class Session:
         self._connect, self._make_reader, self._options = connect, make_reader, bot_options or {}
         self.number, self.window, self._title = number, None, ""
         self._reader = self._worker = self._watcher = None
-        self._stop, self._watched = threading.Event(), False
+        self._stop, self._watched, self._every = threading.Event(), False, 0.1
         self.lines: deque = deque()             # (time, message) waiting to be shown
         self.bot, self.frame, self.state = None, None, None
         self.live = None                        # the game as it looks now, while the app shows it
@@ -87,6 +86,7 @@ class Session:
         self.accounts, self._glance = accounts or Accounts(DATA / "accounts.json"), None
         self.mode = "idle"                      # idle, starting, running, checking, stopping
         self.until = None                       # the moment at which a run ends by itself, after the battle that is on
+        self.address = ""                       # where the reports go, if there are any
         self.started = self.ended = 0.0
 
     @property
@@ -132,7 +132,7 @@ class Session:
             cv2.imencode(".png", frame)[1].tofile(str(DATA / name))   # imwrite fails on non-English paths
         except OSError:
             return
-        self._note("A picture of that screen is in the log folder (Settings).")
+        self._note("A picture of that screen is in the log folder (page App).")
 
     def keep_record(self, row: dict) -> None:
         """A line about one attack in a table that a spreadsheet can open."""
@@ -182,7 +182,7 @@ class Session:
     def another(self, number: int, window: int, title: str) -> "Session":
         """A session for one more window of the game."""
         made = Session(self._connect, self._make_reader, self._options, number, self.accounts.beside())
-        made.window, made.title, made.until = window, title, self.until
+        made.window, made.title = window, title
         return made
 
     def start(self, cfg: Config, on_time: bool = False) -> None:
@@ -194,8 +194,8 @@ class Session:
             try:
                 game, key_pressed = self._connect(self._find)
             except RuntimeError as error:
-                if on_time and cfg.discord:
-                    missed = reports.Reports(cfg.discord, self._note)
+                if on_time and self.address:
+                    missed = reports.Reports(self.address, self._note)
                     missed.call(f"I wanted to start farming, but: {error}")
                     missed.end()
                 raise
@@ -206,7 +206,7 @@ class Session:
                            call=self._call, accounts=self.accounts, time_is_up=self._time_is_up, **self._options)
             if self.mode == "starting":
                 self.mode = "running"
-            self.report_to(cfg.discord)
+            self.report_to(self.address)
             self.log(f"Started, version {VERSION}.")
             try:
                 reason = self.bot.run()
@@ -223,10 +223,11 @@ class Session:
 
     # --- reports -----------------------------------------------------------------------------------------------
     def report_to(self, address: str) -> None:
-        """The reports of this run go to this address from now on, or nowhere if it is empty."""
+        """The reports go to this address from now on, or nowhere if it is empty."""
+        self.address = address
         if self.reports:
             self.reports.end()
-        self.reports = reports.Reports(address, self._note) if address else None
+        self.reports = reports.Reports(address, self._note) if address and self.mode in ("starting", "running") else None
         if self.last:
             self._report(self.last)
 
@@ -310,10 +311,10 @@ class Session:
         if self.bot:
             self.bot.enough = yes
 
-    def watch(self, yes: bool) -> None:
-        """Whether the app shows this window of the game now. While it does, it gets pictures of its own, PICTURES in a
-        second: the bot takes one only when it has to look at something."""
-        self._watched = yes
+    def watch(self, yes: bool, every: float = 0.1) -> None:
+        """Whether the app shows this window of the game now. While it does, it gets pictures of its own, one `every` so many
+        seconds: the bot takes one only when it has to look at something."""
+        self._watched, self._every = yes, every
         if yes and not (self._watcher and self._watcher.is_alive()):
             self._watcher = threading.Thread(target=self._watch, daemon=True)
             self._watcher.start()
@@ -328,7 +329,7 @@ class Session:
             except RuntimeError:
                 game = self.live = None         # it is not open, or its window is minimized
             took = time.monotonic() - began
-            time.sleep(max(1 / PICTURES - took, took))      # a slow PC has something else to do, too
+            time.sleep(max(self._every - took, took))       # a slow PC has something else to do, too
         self.live = None
 
     def view(self) -> tuple:

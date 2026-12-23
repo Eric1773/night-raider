@@ -1,10 +1,12 @@
 """The farming loop. It looks at the screen, decides which one it is, and does the one thing that screen needs."""
 import time
+from dataclasses import replace
 
 from . import screen
 from .accounts import Accounts
 from .battle import Armies, Battle
 from .buildlist import BuildList
+from .config import Config
 from .screen import ARMY, AWAY, BATTLE, BLOCKED, BUILDER_BASE, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
 from .stop import NotItsTurn, Problem, Stop, Unseen
 from .upgrades import Upgrades
@@ -28,6 +30,7 @@ RETRY_LATER, LATER = 15, 40     # without a battle in between it calls the playe
 PASSING_LIMIT = 40          # looks at a message that should go away by itself before it stops
 BOAT, BOAT_LIMIT = (0.787, 0.365), 3        # in the Builder Base, when it shows its upper end. Tries to take it before it stops
 BETWEEN = 20                # seconds from one battle to the next, about
+OF_A_RUN = "max_attacks", "max_minutes", "resume_minutes", "keep_trying"        # these go on when another account is opened
 PATIENCE = 30               # seconds without a game window before it calls the player
 LOST_WAITS = (15, 60, 300)  # seconds it waits before it loads the game again, each time the connection is lost
 
@@ -133,9 +136,9 @@ class Bot:
         self.check()
         self.game.key(key)
 
-    def drag(self, start, end) -> None:
+    def drag(self, start, end, quick: bool = False) -> None:
         self.check()
-        self.game.drag(start, end)
+        self.game.drag(start, end, quick)
 
     # --- the loop -----------------------------------------------------------------------------------------------
     def run(self) -> str:
@@ -368,7 +371,8 @@ class Bot:
 
     def _meet(self) -> None:
         """Look whose village this is. Each account has settings of its own. One that has none yet gets those of this run,
-        if it was open at the start. If not, the player may not know that the bot is there, so it spends nothing."""
+        if it was open at the start. If not, it gets the standard ones, and the player may not know that the bot is there, so
+        it spends nothing."""
         player = screen.player(self.reader, self.frame)
         if self.account and (player is None or not self.account.is_another(player)):
             return
@@ -381,15 +385,16 @@ class Bot:
         before, account, was = self.account, self.accounts.meet(player), self.cfg
         if account is before:
             return                              # only its level was misread
-        cfg = self.accounts.settings(account, self.cfg)
-        self.stranger, self.cfg = cfg is None and before is not None, cfg or self.cfg
+        cfg = self.accounts.settings(account)
+        self.stranger = cfg is None and before is not None
+        self.cfg = replace(Config(), **{name: getattr(was, name) for name in OF_A_RUN}) if self.stranger else cfg or was
         self.account = account                  # from here on, the app takes the settings of this run for those of this account
         self.trace(f"Account {account.number}, level {account.level}")
         self.walls.forget()
         self.upgrades.forget()
         if self.stranger:
-            self.log("An account that is new to me is open. I farm there with the settings of the last one, but I do not "
-                     "spend its gold and elixir. Press Stop and Start farming if I may.")
+            self.log("An account that is new to me is open. I farm there with the standard settings, but I do not spend its "
+                     "gold and elixir. Press Stop and Start farming if I may.")
         elif cfg is None:
             self.accounts.keep(self.account, self.cfg)
         elif cfg != was:

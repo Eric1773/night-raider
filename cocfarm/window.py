@@ -167,6 +167,15 @@ def keep_awake(yes: bool = True) -> None:
     kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED * yes)
 
 
+def paint_frame(window: int, back: str, ink: str, edge: str) -> None:
+    """The title bar and the edge of a window of the app in these colours ("#RRGGBB"). Windows 10 only makes them dark."""
+    DARK, EDGE, BACK, INK = 20, 34, 35, 36                          # DWMWA_...
+    swapped = lambda name: int(name[5:7] + name[3:5] + name[1:3], 16)
+    set_attribute = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
+    for attribute, value in (DARK, 1), (EDGE, swapped(edge)), (BACK, swapped(back)), (INK, swapped(ink)):
+        set_attribute(wintypes.HWND(window), attribute, ctypes.byref(ctypes.c_int(value)), 4)
+
+
 def stop_key_pressed() -> bool:
     return bool(user32.GetAsyncKeyState(VK_F8) & 0x8000)
 
@@ -365,10 +374,10 @@ class GameWindow:
             self._post(WM_KEYUP, vk, down | 0xC0000000)
             _Last.at = time.monotonic()
 
-    def drag(self, start, end, steps: int = 20) -> None:
+    def drag(self, start, end, quick: bool = False) -> None:
         """Hold the button from one point to the other: scrolls a list."""
         with TURN:
-            (x0, y0), (x1, y1) = self._fresh(*start), end
+            (x0, y0), (x1, y1), steps = self._fresh(*start), end, 8 if quick else 20
             points = [_pack(*self._point(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps))
                       for i in range(steps + 1)]
             self._take_turn()

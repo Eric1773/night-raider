@@ -1,15 +1,14 @@
-"""Own settings for each account. An account is known by the level and the name at the top left of its village. They stay on
-this PC, in accounts.json: the log has only the number and the level of an account, and the reports have neither."""
+"""Each account has all of its settings for itself. An account is known by the level and the name at the top left of its
+village. They stay on this PC, in accounts.json: the log has only the number and the level of an account, and the reports have
+neither."""
 import copy
 import json
 import threading
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .config import DAILY, Config
 from .screen import MOST_LEVEL, alike, another_player
-
-SHARED = "discord", *DAILY      # settings that are the same for all accounts
 
 
 @dataclass
@@ -83,19 +82,45 @@ class Accounts:
             self._save()
         return account
 
-    def settings(self, account: Account, now: Config) -> Config | None:
-        """The settings of this account, or None if it has none yet. What all accounts share stays as it is `now`. A setting
-        that is new since its last run is as in a new installation, not as it is for the account from before."""
+    def settings(self, account: Account) -> Config | None:
+        """The settings of this account, or None if it has none yet. A setting that is new since its last run is as in a new
+        installation, not as it is for another account. One that this version does not know is left out."""
         try:
-            own = {name: value for name, value in account.settings.items() if name not in SHARED}
-            return replace(Config(), **{name: getattr(now, name) for name in SHARED}, **own)
-        except (AttributeError, TypeError, ValueError):
-            return None                             # none, or one that this version does not know
+            return Config(**{f.name: account.settings[f.name] for f in fields(Config) if f.name in account.settings})
+        except (TypeError, ValueError):
+            return None                             # none, or one with a mistake
 
     def keep(self, account: Account, cfg: Config) -> None:
         """From now on, these are the settings of this account."""
         with self.lock:
-            account.settings = {name: value for name, value in asdict(cfg).items() if name not in SHARED}
+            account.settings = asdict(cfg)
+            self._save()
+
+    def bring_along(self, before: dict) -> Config:
+        """Up to version 1.12, all accounts had the same times of the day, which are in `before`, with all settings of the
+        account shown last. Returns the settings for a window whose account is not known yet."""
+        times = {name: before[name] for name in DAILY if name in before}
+        with self.lock:
+            for account in self.all:
+                if account.settings is not None:
+                    account.settings = times | account.settings
+            if times:
+                self._save()
+        try:
+            return Config() if any(account.settings for account in self.all) else Config(**before)
+        except (TypeError, ValueError):
+            return Config()                         # with a mistake: the standard settings
+
+    def expected(self) -> Account | None:
+        """The account that was open the last time in this window of the game, by who plays in it."""
+        if self.window:
+            return next((account for account in self.all if account.window == self.window), None)
+        return self.all[0] if self.all and not any(account.window for account in self.all) else None
+
+    def forget(self, account: Account) -> None:
+        """The player does not want to see it any more. If the game shows it again, it is a new one."""
+        with self.lock:
+            self.all[:] = [known for known in self.all if known is not account]
             self._save()
 
     def _save(self) -> None:

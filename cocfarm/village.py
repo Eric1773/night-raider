@@ -1,0 +1,445 @@
+"""The pages of one account: the game as it looks now, and everything that can be set for this account and for no other."""
+import time
+
+from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QHeaderView, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget,
+                               QVBoxLayout, QWidget)
+
+from .farm import DAY, HOUR, Farm
+from .fields import UPGRADES, OnOff, Order, Segments, beside, field, named
+from .history import amount
+from .look import (CYAN, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET, Button, Light, Line, Meter, Panel, colour, cut, figures,
+                   label, rule, titles)
+from .plots import clock, fill, lately, minute_of, short, table
+
+TABS = "Live", "Attack", "Upgrades", "Time"
+SHOWN = 100                                     # upgrades in their list, the last ones
+WORTH = 1.03                                    # other limits have to bring so much more to be worth a word
+
+
+class View(QWidget):
+    """The game as it looks now, in a frame like that of a scope."""
+
+    def __init__(self, least: tuple[int, int]):
+        super().__init__()
+        self.image, self.shown, self.message = None, None, ""
+        self.setMinimumSize(*least)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def resizeEvent(self, event) -> None:
+        """No higher than the picture: the rest of the page can use the room."""
+        super().resizeEvent(event)
+        self.setMaximumHeight(max(self.minimumHeight(), round(self.width() * 9 / 16)))
+
+    def show_frame(self, frame, message: str, keep: bool) -> None:
+        """`keep` the last picture while there is no new one."""
+        if frame is self.shown and message == self.message and (frame is not None or keep or self.image is None):
+            return
+        self.shown, self.message = frame, message
+        if frame is not None:
+            h, w = frame.shape[:2]
+            self.image = QImage(frame.data, w, h, w * 3, QImage.Format.Format_BGR888).copy()
+        elif not keep:
+            self.image = None
+        self.setAccessibleName(message)
+        self.update()
+
+    def paintEvent(self, _) -> None:
+        p = QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        area = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        if self.image is not None:
+            w, h = self.image.width(), self.image.height()
+            scale = min(area.width() / w, area.height() / h)
+            area = QRectF(area.center().x() - w * scale / 2, area.center().y() - h * scale / 2, w * scale, h * scale)
+        p.save()
+        p.setClipPath(cut(area, 12))
+        p.fillRect(area, QColor("#07040F"))
+        if self.image is None:
+            p.setPen(QColor(MUTED))
+            p.drawText(area.adjusted(24, 12, -24, -12), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                       "Open Clash of Clans in Google Play Games.\nOther windows may cover it, but do not minimize it.")
+        else:
+            p.drawImage(area, self.image)
+        if self.message:
+            p.setFont(titles(11, spacing=1))
+            wide = p.fontMetrics().horizontalAdvance(self.message.upper()) + 22
+            box = QRectF(area.left(), area.bottom() - 22, wide, 22)
+            p.fillRect(box, colour("#07040F", 0.8))
+            p.fillRect(QRectF(box.left(), box.top(), 3, box.height()), QColor(CYAN))
+            p.setPen(QColor(INK))
+            p.drawText(box.adjusted(11, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.message.upper())
+        p.restore()
+        p.setPen(QPen(colour(VIOLET, 0.55), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(cut(area, 12))
+        p.setPen(QPen(QColor(CYAN), 2))
+        left, top, right, bottom, long = area.left() + 1, area.top() + 1, area.right() - 1, area.bottom() - 1, 16
+        for x, y, dx, dy in ((left, top, 1, 1), (right, bottom, -1, -1)):       # a light on the two whole corners
+            p.drawLine(QPointF(x, y), QPointF(x + dx * long, y))
+            p.drawLine(QPointF(x, y), QPointF(x, y + dy * long))
+
+
+class Feed(QPlainTextEdit):
+    """What happens, one line after the other. It stays at the last one, unless the player has moved it up to read."""
+
+    def __init__(self, lines: int):
+        super().__init__(readOnly=True, maximumBlockCount=lines)
+        self.follows = True
+        self.verticalScrollBar().sliderMoved.connect(self._moved)
+        self.verticalScrollBar().rangeChanged.connect(self._end)
+
+    def _moved(self, _=None) -> None:
+        bar = self.verticalScrollBar()
+        self.follows = bar.value() >= bar.maximum() - 1
+
+    def _end(self, *_) -> None:
+        if self.follows:
+            self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
+
+    def wheelEvent(self, event) -> None:
+        super().wheelEvent(event)
+        self._moved()
+
+    def keyPressEvent(self, event) -> None:
+        super().keyPressEvent(event)
+        self._moved()
+
+
+class Village(QWidget):
+    """`changed` is emitted after the player has changed a setting here."""
+    changed = Signal()
+
+    def __init__(self, farm: Farm):
+        super().__init__()
+        self.farm, self.edition, self.fields, self.kept = farm, -1, {}, {}
+        self.weighed = self.told = None
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(12)
+        outer.addLayout(self._header())
+        self.tabs = Segments([(name, name) for name in TABS], "Pages of this account")
+        self.tabs.put(TABS[0])
+        self.tabs.edited.connect(self._turn)
+        outer.addWidget(self.tabs)
+        self.pages = QStackedWidget()
+        for page in (self._live(), self._attack(), self._upgrades(), self._time()):
+            self.pages.addWidget(page)
+        outer.addWidget(self.pages, 1)
+        for name, one in self.fields.items():
+            one.edited.connect(lambda name=name: self._changed(name))
+
+    # --- building ----------------------------------------------------------------------------------------------
+    def _header(self) -> QHBoxLayout:
+        row, words = QHBoxLayout(), QVBoxLayout()
+        row.setSpacing(9)
+        words.setSpacing(0)
+        self.light = Light(11)
+        self.title, self.status = Line("", "title"), Line("", "muted")
+        words.addWidget(self.title)
+        words.addWidget(self.status)
+        row.addWidget(self.light)
+        row.addLayout(words, 1)
+        self.check = Button("Check screen")
+        self.check.setToolTip("Look at the game once without clicking anything")
+        self.check.clicked.connect(lambda: self.farm.session.check())
+        self.soon = Button("Stop after this battle", checkable=True)
+        self.soon.toggled.connect(lambda yes: self.farm.session.stop_after_battle(yes))
+        self.start = Button("Start farming", "main", large=True)
+        self.start.clicked.connect(self.toggle)
+        for button in (self.check, self.soon, self.start):
+            row.addWidget(button)
+        return row
+
+    def _live(self) -> QWidget:
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(12)
+        numbers = Panel(7, margins=(16, 11, 16, 11), accent=MAGENTA)
+        row, self.stats = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("an_hour", "AN HOUR", CYAN),
+                                   ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK), ("skipped", "SKIPPED", INK),
+                                   ("time", "RUNNING", INK)), small=True)
+        numbers.box.addLayout(row)
+        line = QHBoxLayout()
+        line.setSpacing(12)
+        self.meter, self.left = Meter(), label("", "caption")
+        line.addWidget(self.meter, 1)
+        line.addWidget(self.left)
+        numbers.box.addLayout(line)
+        box.addWidget(numbers)
+        self.view = View((420, 236))
+        box.addWidget(self.view, 1000)
+        frame = Panel(4, margins=(14, 11, 8, 11))
+        frame.setMinimumHeight(110)
+        frame.box.addWidget(label("ACTIVITY", "tag"))
+        self.activity = Feed(1000)
+        self.activity.setAccessibleName("Activity")
+        self.activity.setPlaceholderText("Skipped bases, attacks and loot are listed here.")
+        frame.box.addWidget(self.activity)
+        box.addWidget(frame, 1)
+        return page
+
+    def _field(self, name: str, title: str = ""):
+        """The field for this setting, with its name above it, or beside it if it is a switch."""
+        made = self.fields[name] = field(name)
+        return made if isinstance(made, OnOff) else named(made, title)
+
+    def _attack(self) -> QWidget:
+        page = QWidget()
+        grid = QGridLayout(page)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(12)
+
+        bases = Panel(accent=GOLD)
+        bases.box.addWidget(label("ATTACK A BASE WHEN IT HAS", "heading"))
+        bases.box.addLayout(beside(self._field("min_gold", "Gold, at least"), self._field("min_elixir", "Elixir, at least")))
+        bases.box.addLayout(self._field("loot_rule", "Enough is"))
+        self.advice, self.better = label("", "caption", True), QPushButton("", objectName="link")
+        self.better.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.better.clicked.connect(self._use_limit)
+        bases.box.addWidget(self.advice)
+        bases.box.addWidget(self.better)
+        bases.box.addStretch()
+
+        battle = Panel(accent=CYAN)
+        battle.box.addWidget(label("IN THE BATTLE", "heading"))
+        battle.box.addWidget(label("The bot uses the army that is loaded in the game.", "muted", True))
+        battle.box.addLayout(self._field("deploy", "Drop troops on"))
+        battle.box.addWidget(self._field("spells"))
+        battle.box.addLayout(self._field("hero_ability_seconds", "Use hero abilities after"))
+        battle.box.addStretch()
+
+        end = Panel()
+        end.box.addWidget(label("END OF A BATTLE", "heading"))
+        end.box.addWidget(self._field("end_early"))
+        end.box.addLayout(self._field("end_when_idle_seconds", "End it when nothing is destroyed for"))
+        end.box.addStretch()
+
+        between = Panel()
+        between.box.addWidget(label("BETWEEN ATTACKS", "heading"))
+        between.box.addWidget(self._field("collect"))
+        between.box.addLayout(self._field("max_skips", "Stop after skipping this many bases in a row"))
+        between.box.addStretch()
+
+        for n, one in enumerate((bases, battle, end, between)):
+            grid.addWidget(one, n // 2, n % 2)
+        grid.setRowStretch(2, 1)
+        for n in (0, 1):
+            grid.setColumnStretch(n, 1)
+        return page
+
+    def _upgrades(self) -> QWidget:
+        page = QWidget()
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        left, right = QVBoxLayout(), QVBoxLayout()
+
+        first = Panel(accent=CYAN)
+        first.box.addWidget(label("WHAT THE LOOT GOES INTO", "heading"))
+        first.box.addWidget(label("Between two attacks, the bot goes down this list and starts what it can pay for. It never "
+                                  "spends gems.", "muted", True))
+        switches = {name: self._field(name) for name in UPGRADES}
+        self.fields["order"] = Order(switches)
+        first.box.addWidget(self.fields["order"])
+        first.box.addWidget(rule())
+        first.box.addWidget(self._field("equipment"))
+        says = label("It needs no builder and no loot, so it has no place in the list.", "caption", True)
+        says.setContentsMargins(47, 0, 0, 0)
+        first.box.addWidget(says)
+        first.box.addStretch()
+
+        crew = Panel()
+        crew.box.addWidget(label("BUILDERS AND STORAGES", "heading"))
+        crew.box.addLayout(beside(self._field("builders_free", "Builders always free"),
+                                  self._field("heroes_at_once", "Heroes at a time, at most")))
+        crew.box.addWidget(label("Heroes, laboratory, buildings and pets leave at least", "caption", True))
+        crew.box.addLayout(beside(self._field("upgrades_keep", "Gold and elixir"), self._field("dark_keep", "Dark elixir")))
+        crew.box.addWidget(label("Walls need a builder too, but only for a moment, so they may take the free one.", "caption",
+                                 True))
+        walls = Panel(accent=GOLD)
+        walls.box.addWidget(label("WALLS", "heading"))
+        walls.box.addLayout(self._field("walls_with", "Pay for them with"))
+        walls.box.addLayout(self._field("walls_keep", "Leave at least this much gold and elixir"))
+        walls.box.addWidget(label("100,000 gold always stay, whatever is set here: the game takes some for each search.",
+                                  "caption", True))
+        did = Panel(4)
+        did.box.addWidget(label("UPGRADES SO FAR", "heading"))
+        self.none_yet = label("When the bot starts an upgrade, it is listed here.", "muted", True)
+        did.box.addWidget(self.none_yet)
+        self.upgraded = table("Upgrades so far", ("When", "Upgrade", "Paid"), ())
+        self.upgraded.horizontalHeader().setVisible(False)
+        self.upgraded.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        did.box.addWidget(self.upgraded, 1)
+        did.box.addStretch()
+        for box, those in ((left, (first,)), (right, (crew, walls, did))):
+            box.setSpacing(12)
+            for one in those:
+                box.addWidget(one, 1 if one in (first, did) else 0)
+        row.addLayout(left, 1)
+        row.addLayout(right, 1)
+        return page
+
+    def _time(self) -> QWidget:
+        page = QWidget()
+        grid = QGridLayout(page)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(12)
+
+        limit = Panel(accent=CYAN)
+        limit.box.addWidget(label("ONE RUN", "heading"))
+        limit.box.addLayout(beside(self._field("max_minutes", "Stop after"), self._field("max_attacks", "Or after so many attacks")))
+        limit.box.addWidget(label("You can type 6h, or 6h 30m.", "caption", True))
+        limit.box.addStretch()
+
+        daily = Panel(accent=CYAN)
+        daily.box.addWidget(label("EVERY DAY", "heading"))
+        daily.box.addLayout(beside(self._pair("daily", "daily_at"), self._pair("daily_stop", "daily_until")))
+        self.plan = label("", "caption", True)
+        daily.box.addWidget(self.plan)
+        daily.box.addStretch()
+
+        full = Panel()
+        full.box.addWidget(label("FULL STORAGES", "heading"))
+        full.box.addWidget(label("Stop when both have reached", "caption", True))
+        full.box.addLayout(beside(self._field("stop_at_gold", "Gold"), self._field("stop_at_elixir", "Elixir")))
+        full.box.addStretch()
+
+        away = Panel()
+        away.box.addWidget(label("WHILE YOU ARE AWAY", "heading"))
+        away.box.addLayout(self._field("resume_minutes", "If you play on another device, go on here after"))
+        for name in ("keep_trying", "reports"):
+            away.box.addWidget(self._field(name))
+        away.box.addStretch()
+
+        for n, one in enumerate((limit, daily, full, away)):
+            grid.addWidget(one, n // 2, n % 2)
+        grid.setRowStretch(2, 1)
+        for n in (0, 1):
+            grid.setColumnStretch(n, 1)
+        return page
+
+    def _pair(self, switch: str, at: str) -> QVBoxLayout:
+        """A switch with the time of day that belongs to it."""
+        box = QVBoxLayout()
+        box.setSpacing(5)
+        for name in (switch, at):
+            self.fields[name] = field(name)
+            box.addWidget(self.fields[name])
+        return box
+
+    # --- what the player does ----------------------------------------------------------------------------------
+    def _turn(self) -> None:
+        self.pages.setCurrentIndex(TABS.index(self.tabs.get()))
+        self.changed.emit()
+
+    def open_tab(self, name: str) -> None:
+        self.tabs.put(name)
+        self._turn()
+
+    def _changed(self, name: str) -> None:
+        self.farm.use(**{name: self.fields[name].get()})
+        self.edition = self.farm.edition
+        self.changed.emit()
+
+    def _use_limit(self) -> None:
+        limit = self.better.property("limit")
+        self.farm.use(min_gold=limit, min_elixir=limit)
+        self.changed.emit()
+
+    def toggle(self) -> None:
+        """Start or stop farming in this window of the game."""
+        (self.farm.stop if self.farm.session.busy else self.farm.start)()
+        self.changed.emit()
+
+    # --- what it shows -----------------------------------------------------------------------------------------
+    def load(self) -> None:
+        """The settings of the account, if any has changed since they were written into the fields."""
+        if self.edition != self.farm.edition:
+            self.edition = self.farm.edition
+            for name, one in self.fields.items():
+                value = getattr(self.farm.cfg, name)
+                if one.get() != value:
+                    one.put(value)
+
+    def refresh(self) -> None:
+        farm, mode = self.farm, self.farm.mode
+        self.load()
+        self.light.show_state(farm.light())
+        self.title.setText(farm.name.upper())
+        self.status.setText(" \u00b7 ".join(part for part in (farm.level.capitalize(), farm.says()) if part))
+        self.start.setText({"starting": "Stop", "running": "Stop", "stopping": "Stopping"}.get(mode, "Start farming"))
+        self.start.setEnabled(mode not in ("checking", "stopping"))
+        self.start.set_kind("stop" if farm.farming else "main")
+        self.check.setVisible(not farm.farming)
+        self.check.setEnabled(mode == "idle")
+        self.soon.setVisible(farm.farming)
+        self.soon.setEnabled(mode == "running")
+        with QSignalBlocker(self.soon):
+            self.soon.setChecked(farm.farming and farm.session.last_one)
+        now = farm.results()
+        for name in ("gold", "elixir", "attacks", "skipped", "walls_built"):
+            self.stats[name].setText(f"{now[name]:,}")
+        self.stats["an_hour"].setText(short(now["an_hour"]))
+        self.stats["time"].setText(clock(now["seconds"]))
+        ends = farm.ends()
+        self.meter.show_done(ends[0] if ends else 0)
+        self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else "")
+        self.meter.setVisible(ends is not None)
+        self.left.setVisible(farm.farming)
+        self.plan.setText(self._plans())
+        self.plan.setVisible(bool(self.plan.text()))
+
+    def show_picture(self) -> None:
+        self.view.show_frame(*self.farm.picture(), keep=self.farm.session.busy)
+
+    def _plans(self) -> str:
+        """What comes next, the stop of this run or the start of the next one."""
+        farm = self.farm
+        due, until, limit = farm.due, farm.session.until, farm.cfg.max_minutes * 60
+        if not due and not until:
+            return ""
+        if farm.session.busy:
+            text = f"Stops on {minute_of(until)}, after the battle that is on." if until else ""
+            return (text + (f" Next run on {minute_of(due)}." if due else "")).strip()
+        if not due:
+            return "If it is farming then, it stops after the battle that is on."
+        until = until and until + DAY * (until < due)               # the run that it ends is still to come
+        text = f"Next run: {minute_of(due)}{f" to {minute_of(until)}" if until else ""}. Leave the app and the game open."
+        return text + (" The time limit ends it earlier." if until and 0 < limit < until - due else "")
+
+    def show_limits(self, runs) -> None:
+        """Whether other limits would bring more, by the bases that the bot has seen lately."""
+        cfg, whose = self.farm.cfg, self.farm.account and self.farm.account.number
+        known = sum(len(run.seen) for run in runs), whose, cfg.min_gold, cfg.min_elixir, cfg.loot_rule
+        if known == self.weighed:
+            return
+        self.weighed, found = known, self.farm.better_limits(runs)
+        self.advice.setVisible(found is not None)
+        self.better.setVisible(False)
+        if found:
+            learned, limit, most = found
+            brings = learned.an_hour(cfg.min_gold, cfg.min_elixir, cfg.loot_rule)
+            better = most > brings * WORTH
+            self.advice.setText(f"By the last {len(learned.bases)} bases, this brings about {amount(brings)} an hour"
+                                + (f", and {limit:,} of each would bring {amount(most)}." if better else ". It fits well."))
+            self.better.setVisible(better)
+            self.better.setText(f"Set both to {limit:,}")
+            self.better.setProperty("limit", limit)
+
+    def show_upgrades(self, runs) -> None:
+        own = self.farm.account and self.farm.account.number
+        done = [one for run in runs for number, start, end in run.parts() for one in run.upgrades
+                if start <= one[0] < end and (own is None or number in (None, own))]
+        if (own, len(done)) == self.told:
+            return
+        self.told = own, len(done)
+        self.none_yet.setVisible(not done)
+        self.upgraded.setVisible(bool(done))
+        fill(self.upgraded, [(lately(at), what, paid) for at, what, paid in reversed(done[-SHOWN:])])
+
+    def add_news(self, news) -> None:
+        for at, message in news:
+            self.activity.appendPlainText(f"{at}   {message}")

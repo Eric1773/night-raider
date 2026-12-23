@@ -2,7 +2,7 @@
 import re
 import time
 from collections import defaultdict
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 
 PIECE = 1_000_000           # bytes of the log that are read at once, so that a long one does not hold up the window
 AMOUNTS = r"([\d,]+) gold, ([\d,]+) elixir"
@@ -15,6 +15,9 @@ UPGRADE = re.compile(r"(?:Started the upgrade of|Upgraded the equipment) (.+?) f
 MINES = re.compile(rf"Emptied your mines and collectors: {AMOUNTS}")
 ACCOUNT = re.compile(r"Account (\d+), level (\d+)")
 END = re.compile(r"(.+?) Attacks: \d+\.(?: Loot taken: |$)")
+
+
+LISTS = "battles", "walls", "upgrades", "mines", "seen", "fights"     # of a run
 
 
 @dataclass
@@ -30,6 +33,7 @@ class Run:
     seen: list = field(default_factory=list)        # (time, gold, elixir, whether it attacked) of every base
     fights: list = field(default_factory=list)      # (time, loot the base had, loot it brought)
     accounts: list = field(default_factory=list)    # (time, number, level): whose village it is from then on
+    whole: object = None                            # the run that this one is a part of, see only()
 
     def parts(self) -> list[tuple]:
         """(number of an account or None, start, end) of the times in which this account was open, the first one first."""
@@ -171,6 +175,17 @@ def total(runs, start: float = 0, end: float = float("inf")) -> Sum:
                     sum(start <= at < end and not attacked for at, _, _, attacked in run.seen),
                     max(0, min(run.end, end) - max(run.start, until)))
         until = max(until, run.end)
+    return made
+
+
+def only(runs, number: int | None) -> list[Run]:
+    """These runs as if there had been no other account: each time in which this one was open is a run of its own."""
+    made = []
+    for run in runs:
+        for whose, start, end in run.parts():
+            if whose == number:
+                lists = {name: [one for one in getattr(run, name) if start <= one[0] < end] for name in LISTS}
+                made.append(replace(run, start=max(run.start, start), end=min(run.end, end), whole=run, **lists))
     return made
 
 
