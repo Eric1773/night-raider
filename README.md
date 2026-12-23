@@ -24,8 +24,8 @@ It plays normal battles from the main village: no ranked battles, no clan wars, 
 ## Install it
 
 1. You need Windows 10 or 11, and Clash of Clans in Google Play Games on PC with the game set to English.
-2. Download a setup file from the [latest release](https://github.com/Eric1773/night-raider/releases/latest). The small one
-   has 5 MB and downloads 116 MB of libraries while it installs. The large one has everything in it.
+2. Download the setup file from the [website](https://night-raider.bustling-mollusk.workers.dev/#install). It has 5 MB and
+   downloads 116 MB of libraries while it installs.
 3. Nobody has signed the file, so Windows may warn you. If you would rather not trust it, build it yourself, see below.
 4. Load your army in the game, open Night Raider, choose how much loot a base must have, and press **Start farming**.
    F8 stops it from anywhere.
