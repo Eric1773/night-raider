@@ -1,7 +1,7 @@
 {
-  "version": "2.8.1",
-  "commit": "ab372278adef0d89cad7e4781e46f4ecf11bda08",
-  "checksum": "54acd8649c776ce6cb00da1408c2913a24c9ff9dc7483ee73fdaa9f89ff81ac4",
+  "version": "2.9.0",
+  "commit": "8d24dc05804c0964a6584ecfe771fcc94953ad0f",
+  "checksum": "49d07b9936a1fce5282d38119a62f09516965493d386d3e60fc7a233e4384046",
   "libraries": 1,
-  "says": "New in 2.8.1: tells the spells on the troop bar from the troops, so accounts with one hero or siege machine between them save up to 45 seconds in each battle. The window fills the screen again after an update."
+  "says": "New in 2.9: a small window with big numbers for your stream. Says when an account is to start by itself but its game is not open. A new account can take the settings of another one. Buys several walls at once also when a building's sign is beside the question."
 }
