@@ -1,10 +1,13 @@
 """One request to a server. Windows itself sends it (WinINet): it knows the proxy and the certificates of this PC, and so
 the app needs no encryption library of its own."""
 import ctypes
+import http.client
 import json
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from ctypes import wintypes
 from urllib.parse import urlsplit
 
@@ -12,6 +15,7 @@ from . import NAME, VERSION
 
 AGENT = f"{NAME.replace(' ', '')}/{VERSION}"
 TIMEOUT = 20                                # seconds to connect, to send and to receive
+SILENCE = 120                               # seconds without a new line until a connection counts as lost
 HTTP, STATUS_AS_NUMBER = 3, 19 | 0x20000000
 QUIET = 0x80000000 | 0x04000000 | 0x00200000 | 0x00080000 | 0x00000200      # no cache, redirects, cookies or windows
 SECURE = 0x00800000
@@ -20,23 +24,60 @@ TIMEOUTS = 2, 5, 6                          # the options of WinINet for connect
 
 def request(method: str, address: str, data: dict) -> tuple[int, dict]:
     """Sends data as JSON. Returns the status and the answer. An OSError says that there is no connection."""
-    status, answer = (_windows if sys.platform == "win32" else _python)(method, address, json.dumps(data).encode())
+    with _open(method, address, json.dumps(data).encode(), TIMEOUT) as (status, pieces):
+        answer = b"".join(pieces)
     try:
         return status, json.loads(answer or b"{}")
     except ValueError:
         return status, {}
 
 
-def _python(method, address, body):
+def lines(address: str) -> Iterator[str]:
+    """The lines of an answer that goes on and on, each one as soon as it is there. An OSError says that the connection is
+    lost, or that the server refuses."""
+    with _open("GET", address, None, SILENCE) as (status, pieces):
+        if status != 200:
+            raise OSError(f"the server answered with {status}")
+        rest = b""
+        for piece in pieces:
+            *whole, rest = (rest + piece).split(b"\n")
+            yield from (line.decode("utf-8", "replace") for line in whole if line.strip())
+
+
+def get(address: str, most: int) -> bytes:
+    """A file of no more than so many bytes. An OSError says why there is none."""
+    whole = bytearray()
+    with _open("GET", address, None, TIMEOUT) as (status, pieces):
+        if status != 200:
+            raise OSError(f"the server answered with {status}")
+        for piece in pieces:
+            whole += piece
+            if len(whole) > most:
+                raise OSError("the file is too large")
+    return bytes(whole)
+
+
+@contextmanager
+def _open(method, address, body, timeout):
+    """(the status, what comes piece by piece)"""
+    if sys.platform == "win32":
+        with _windows(method, address, body, timeout) as reply:
+            yield reply
+        return
     ask = urllib.request.Request(address, body, {"Content-Type": "application/json", "User-Agent": AGENT}, method=method)
     try:
-        with urllib.request.urlopen(ask, timeout=TIMEOUT) as reply:
-            return reply.status, reply.read()
+        reply = urllib.request.urlopen(ask, timeout=timeout)
     except urllib.error.HTTPError as refused:
-        return refused.code, refused.read()
+        reply = refused
+    try:
+        with reply:
+            yield reply.status, iter(lambda: reply.read1(8192), b"")
+    except http.client.HTTPException as lost:
+        raise OSError("the connection was lost") from lost
 
 
-def _windows(method, address, body):
+@contextmanager
+def _windows(method, address, body, timeout):
     parts, handles = urlsplit(address), []
     secure = parts.scheme == "https"
     net = ctypes.WinDLL("wininet", use_last_error=True)
@@ -48,6 +89,7 @@ def _windows(method, address, body):
             ("HttpOpenRequestW", handle, (handle, text, text, text, text, any_, number, any_)),
             ("HttpSendRequestW", wintypes.BOOL, (handle, text, number, ctypes.c_char_p, number)),
             ("HttpQueryInfoW", wintypes.BOOL, (handle, number, any_, any_, any_)),
+            ("InternetQueryDataAvailable", wintypes.BOOL, (handle, any_, number, any_)),
             ("InternetReadFile", wintypes.BOOL, (handle, any_, number, any_)),
             ("InternetCloseHandle", wintypes.BOOL, (handle,))):
         getattr(net, name).restype, getattr(net, name).argtypes = gives, takes
@@ -60,19 +102,22 @@ def _windows(method, address, body):
     try:
         handles.append(sure(net.InternetOpenW(AGENT, 0, None, None, 0)))
         for option in TIMEOUTS:
-            net.InternetSetOptionW(handles[0], option, ctypes.byref(number(TIMEOUT * 1000)), 4)
+            net.InternetSetOptionW(handles[0], option, ctypes.byref(number(timeout * 1000)), 4)
         port = parts.port or (443 if secure else 80)
         handles.append(sure(net.InternetConnectW(handles[0], parts.hostname, port, None, None, HTTP, 0, None)))
         path = parts.path + "?" * bool(parts.query) + parts.query
         handles.append(sure(net.HttpOpenRequestW(handles[1], method, path, None, None, None, QUIET | SECURE * secure, None)))
         kind = "Content-Type: application/json\r\n"
-        sure(net.HttpSendRequestW(handles[2], kind, len(kind), body, len(body)))
-        status, size, got = number(), number(4), number()
+        sure(net.HttpSendRequestW(handles[2], kind, len(kind), body, len(body or b"")))
+        status, size = number(), number(4)
         sure(net.HttpQueryInfoW(handles[2], STATUS_AS_NUMBER, ctypes.byref(status), ctypes.byref(size), None))
-        answer, room = b"", ctypes.create_string_buffer(8192)
-        while sure(net.InternetReadFile(handles[2], room, len(room), ctypes.byref(got))) and got.value:
-            answer += room.raw[:got.value]
-        return status.value, answer
+
+        def pieces():
+            room, there, got = ctypes.create_string_buffer(8192), number(), number()
+            while sure(net.InternetQueryDataAvailable(handles[2], ctypes.byref(there), 0, None)) and there.value and sure(
+                    net.InternetReadFile(handles[2], room, min(there.value, len(room)), ctypes.byref(got))) and got.value:
+                yield room.raw[:got.value]
+        yield status.value, pieces()
     finally:
         for each in reversed(handles):
             net.InternetCloseHandle(each)

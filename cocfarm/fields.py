@@ -64,6 +64,7 @@ GROUPS = {
         Setting("max_minutes", "Stop after", step=15, high=10_000, zero="No limit", suffix=MINUTES),
         Setting("max_attacks", "Or after so many attacks", step=5, high=10_000, zero="No limit",
                 short="Stop after so many attacks"),
+        Setting("stop_walls", "Or when no wall is left to upgrade", "switch", short="Stop when no wall is left"),
         Setting("daily", "Start every day", "switch"),
         Setting("daily_at", "Start at", "time"),
         Setting("daily_stop", "Stop every day", "switch"),

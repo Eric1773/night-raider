@@ -297,6 +297,7 @@ class Village(QWidget):
         limit.box.addWidget(label("ONE RUN", "heading"))
         limit.box.addLayout(beside(self._field("max_minutes", "Stop after"), self._field("max_attacks", "Or after so many attacks")))
         limit.box.addWidget(label("You can type 6h, or 6h 30m.", "caption", True))
+        limit.box.addWidget(self._field("stop_walls"))
         limit.box.addStretch()
 
         daily = Panel(accent=CYAN)
@@ -391,7 +392,7 @@ class Village(QWidget):
         self.stats["time"].setText(clock(now["seconds"]))
         self.walls.setText(farm.walls())
         self.walls.setVisible(bool(self.walls.text()))
-        self.jobs.setText("Under way: " * bool(farm.jobs()) + ", ".join(f"{name} {lasting(left)}" for name, left in farm.jobs()))
+        self.jobs.setText("The builders work on: " * bool(farm.jobs()) + ", ".join(f"{name} {lasting(left)}" for name, left in farm.jobs()))
         self.jobs.setVisible(bool(self.jobs.text()))
         ends = farm.ends()
         self.meter.show_done(ends[0] if ends else 0)

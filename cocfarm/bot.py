@@ -42,7 +42,7 @@ class Bot:
 
     def __init__(self, game, reader, cfg, log=print, should_stop=lambda: False, clock=time.monotonic,
                  sleep=time.sleep, trace=lambda message: None, keep_picture=lambda name, image: None,
-                 keep_record=lambda row: None, call=lambda message: None, accounts=None, time_is_up=lambda: False):
+                 keep_record=lambda row: None, call=lambda message: None, accounts=None, time_is_up=lambda: False, spent=(0, 0)):
         self.game, self.reader, self.cfg, self.log = game, reader, cfg, log
         self.accounts = accounts or Accounts()
         self.account = None             # whose village it is
@@ -50,6 +50,7 @@ class Bot:
         self.trace, self.keep_picture, self.keep_record, self.call = trace, keep_picture, keep_record, call
         self.should_stop, self.clock, self._sleep = should_stop, clock, sleep
         self.time_is_up = time_is_up    # the time of day has come at which the player wants it to stop
+        self.spent = spent              # attacks and seconds that count for its limits, from before the app was updated
         self.attacks = self.gold = self.elixir = 0
         self.fought = self.earned = 0.0         # seconds in battles so far, and what they brought. An event can triple
         self.times, self.bonus = 1.0, 0.0       # the loot: this and the last bonus count as on the screen of the battle
@@ -91,6 +92,8 @@ class Bot:
     def check(self) -> None:
         if self.should_stop():
             raise Stop(STOPPED)
+        if self.resting and self.enough:
+            raise Stop(ENOUGH)          # no battle is on
 
     def wait(self, seconds: float) -> None:
         end = self.clock() + seconds
@@ -443,7 +446,7 @@ class Bot:
         return True
 
     def _check_time(self) -> None:
-        if self.cfg.max_minutes and self.clock() - self.started >= self.cfg.max_minutes * 60:
+        if self.cfg.max_minutes and self.clock() - self.started + self.spent[1] >= self.cfg.max_minutes * 60:
             raise Stop("Reached the time limit.")
         if self.time_is_up():
             raise Stop("It is time to stop, as you have set.")
@@ -452,8 +455,10 @@ class Bot:
         c = self.cfg
         if self.enough:
             raise Stop(ENOUGH)
-        if c.max_attacks and self.attacks >= c.max_attacks:
+        if c.max_attacks and self.attacks + self.spent[0] >= c.max_attacks:
             raise Stop("Reached the attack limit.")
+        if c.stop_walls and c.walls and self.walls.finished:
+            raise Stop("No wall is left to upgrade.")
         self._check_time()
         if c.stop_at_gold and c.stop_at_elixir:
             have = self._read_storages()

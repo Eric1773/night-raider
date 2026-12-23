@@ -9,9 +9,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 from PySide6.QtCore import QTime
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
-from cocfarm import config, farm, fields, history, plots, session, ui, web
+from cocfarm import config, farm, fields, history, phone, plots, remote, session, ui, update, web
 from cocfarm.accounts import Accounts
 from cocfarm.config import App, Config
 from cocfarm.screen import Word
@@ -261,7 +261,7 @@ def test_each_account_has_its_own_settings(window, folder, monkeypatch):
         [(2, 187, "Some<b>body", 17_000_000), (1, 42, "Night Raider", 0)] and again.accounts.expected() is again.accounts.all[0]
     window.go(ui.APP)                                   # the player does not need that one any more
     window.refresh()
-    forget, = [button for button in window.app_page.findChildren(ui.Button) if button.text() == "Forget"]
+    forget, = [button for button in window.about.findChildren(ui.Button) if button.text() == "Forget"]
     forget.click()
     assert [account.number for account in accounts.all] == [2] and len(json.loads((folder / "accounts.json").read_text())) == 1
 
@@ -791,7 +791,7 @@ def test_says_on_its_line_why_it_waits(several):
     assert walls.text() == "No wall is left to upgrade, next builder in 4 h 20 min"
     several.go(first)
     several.refresh()
-    assert several.villages[first].jobs.text() == "Under way: Laboratory 4 h 20 min, Archer Queen 22 h"
+    assert several.villages[first].jobs.text() == "The builders work on: Laboratory 4 h 20 min, Archer Queen 22 h"
     first.stop()
     until(several, lambda: several.ways[first].text().endswith("Not farming") and several.ways[first].light.name == farm.IDLE)
 
@@ -906,3 +906,137 @@ def test_whose_window_is_whose():
     assert (a.window, b.window) == (5, 4)
     assert session.hand_out([a], {8: "Clash of Clans - C"}) == [8] and a.window is None         # somebody else
     assert session.hand_out([a], {8: "Clash of Clans"}) == [] and a.window == 8                 # it cannot tell
+
+
+def test_the_phone_of_the_player(several, folder, service):
+    page, first = several.remote, several.farms[0]
+    several.go(ui.PHONE)
+    assert several.phone is None and page.state.text() == remote.OFF and not page.on.isChecked()
+    page.on.click()
+    channel = App.load(folder / "app.json")[0].channel
+    assert phone.clean(channel) and several.app.phone_on
+    until(several, lambda: page.state.text() == "Listening.")
+    assert page.code.pixmap().isNull() and page.show_code.text() == "Show the code"
+    page.show_code.click()                                  # only then can somebody see it who looks at the screen
+    assert page.code.pixmap().width() == phone.code(channel).shape[1] * remote.SQUARE
+
+    service.add(channel, "status")
+    until(several, lambda: service.answers(1, 0))
+    assert service.answers()[0]["message"] == f"1. Night Raider, level 42\nNot farming.\n\n2. {several.farms[1].title}\nNot farming."
+    service.add(channel, "start night raider")
+    until(several, farming(several, first))
+    assert several.farms[1].mode == "idle" and "Your phone says: start." in several.villages[first].activity.toPlainText()
+    service.add(channel, "stop")
+    until(several, lambda: first.session.last_one)
+    until(several, lambda: not first.session.busy)
+    until(several, lambda: any("Stopped after the battle" in m["message"] for m in service.answers(1, 0)))     # it says that by itself
+
+    old = several.phone
+    [new] = [button for button in page.findChildren(QPushButton) if button.text() == "New link"]
+    new.click()
+    assert old.over.is_set() and several.app.channel != channel == old.channel and several.phone.channel == several.app.channel
+    page.on.click()
+    assert several.phone is None and several.app.channel and not App.load(folder / "app.json")[0].phone_on
+
+
+# --- new versions ------------------------------------------------------------------------------------------------------
+class Updates(update.Updater):
+    """A new version is there as soon as the app looks for it. The helper is not started: it is tested on its own."""
+    changes = ()
+
+    def __init__(self, folder):
+        super().__init__(folder, self.told, ["app"])
+
+    def told(self, address, most):
+        assert address == update.NEWEST
+        return json.dumps({"version": "99.1", "commit": "c" * 40, "checksum": "d" * 64, "libraries": update.LIBRARIES,
+                           "says": "More <b>loot</b>."}).encode()
+
+    def _fetch(self):
+        self.new, self.says = self.folder / "cocfarm", "99.1 is ready."
+
+    def change(self, farming):
+        self.changes, self.new = [*self.changes, farming], None
+        return True
+
+
+@pytest.fixture
+def updates(several, folder):
+    made = several.updater = several.about.updater = Updates(folder / "update")
+    return made
+
+
+def test_installs_a_new_version_between_two_battles(several, updates):
+    page, (first, second) = several.about, several.farms
+    several.show()
+    several.go(ui.APP)
+    assert page.says.text().startswith("This is version") and page.button.text() == "Look for a new version"
+    page.button.click()
+    until(several, lambda: updates.newer)
+    assert page.says.text() == "99.1 is there. More <b>loot</b>." and page.button.text() == "Install 99.1" and not updates.new
+    first.use(max_attacks=0, max_minutes=60)
+    first.start(spent=(7, 600))                             # it has farmed for 10 minutes before
+    until(several, farming(several, first))
+    assert 2990 < first.ends()[1] < 3000 and first.comes() == "50 min left"
+    page.button.click()
+    until(several, lambda: not first.session.busy and updates.changes)
+    [going] = updates.changes
+    assert list(going) == [first.account.number] and going[1][0] == 7 and 600 < going[1][1] < 660
+    assert not several.isVisible() and second.mode == "idle"        # the app has closed itself, and one account did not farm
+
+
+def test_after_the_change_all_go_on(several, updates, service, monkeypatch):
+    first, second = several.farms
+    several.settle()                                        # an ordinary start of the app
+    assert several.going == {}
+    updates.folder.mkdir()
+    (updates.folder / "change.json").write_text(json.dumps({"at": time.time(), "to": ui.VERSION, "farming": {"2": [3, 1200], "9": [1, 1]}}))
+    second.use(max_attacks=20, max_minutes=60)
+    several.settle()
+    until(several, farming(several, second))
+    assert second.spent[0] == 3 and 2390 < second.ends()[1] < 2400 and first.mode == "idle" and list(several.going) == [9]
+    assert f"{ui.VERSION} is installed." in several.villages[several.farm].activity.toPlainText()
+    second.stop()
+    until(several, lambda: not second.session.busy)
+    several.refresh()
+    assert second.mode == "idle"                            # it goes on only once
+
+
+def test_new_versions_by_themselves_and_by_phone(several, updates, folder, service, monkeypatch):
+    first, second = several.farms
+    several.refresh()
+    assert updates.worker is None                           # the app does not look unless the player wants that
+    for one in (first, second):
+        one.start()
+        until(several, farming(several, one))
+    several.about.by_itself.click()
+    assert App.load(folder / "app.json")[0].updates
+    until(several, lambda: updates.new and first.session.last_one and second.session.last_one or updates.changes)
+    second.session.stop_after_battle(False)                 # the player wants this one to go on
+    until(several, lambda: not first.session.busy or updates.changes)
+    if second.session.busy:
+        several.refresh()
+        assert not updates.changes and not second.session.last_one
+        second.stop()
+    until(several, lambda: updates.changes)
+
+    channel = phone.new_channel()
+    several.app.channel, several.app.phone_on, several.app.updates = channel, True, False
+    several._listen()
+    until(several, lambda: several.phone.connected)
+    service.add(channel, "update")
+    until(several, lambda: any(m["message"] == "99.1 is ready." for m in service.answers(1, 0)))
+    until(several, lambda: len(updates.changes) == 2)
+
+
+def test_no_new_version_just_before_an_account_starts_by_itself(several, updates):
+    first = several.farms[0]
+    several.show()
+    updates.look(install=True)
+    updates.worker.join()
+    first.due = time.time() + 60
+    several.refresh()
+    assert updates.new and not updates.changes and several.isVisible()
+    first.due = time.time() + 3600
+    several.refresh()
+    assert updates.changes == [{}] and not several.isVisible()

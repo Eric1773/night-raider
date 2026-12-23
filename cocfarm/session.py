@@ -14,6 +14,7 @@ from .history import History, total
 
 
 SENDING = "Sending"
+MISSED = "I wanted to start farming, but: {}"
 WRITING = threading.Lock()              # the log and the table of the attacks belong to all sessions
 
 
@@ -81,12 +82,14 @@ class Session:
         self.bot, self.frame, self.state = None, None, None
         self.live = None                        # the game as it looks now, while the app shows it
         self.last = ""                          # what the bot said last
+        self.reason = ""                        # why the last run is over, if it ended as it should
         self.reports = self.ending = None       # the reports of this run, and those of the last one
         self.tested = ""                        # how the test of the reports went
         self.accounts, self._glance = accounts or Accounts(DATA / "accounts.json"), None
         self.mode = "idle"                      # idle, starting, running, checking, stopping
         self.until = None                       # the moment at which a run ends by itself, after the battle that is on
         self.address = ""                       # where the reports go, if there are any
+        self.phone = lambda message: None       # tells it to the phone of the player
         self.started = self.ended = 0.0
 
     @property
@@ -101,13 +104,13 @@ class Session:
     def title(self, title: str) -> None:
         self._title, self.accounts.window = title, player_in(title)
 
-    def _note(self, message: str) -> None:
+    def note(self, message: str) -> None:
         """A line for the player at the PC."""
         self.lines.append((time.strftime("%H:%M:%S"), message))
         self.trace(message)
 
     def log(self, message: str) -> None:
-        self._note(message)
+        self.note(message)
         self.last = message
         if not message.startswith(reports.SMALL_TALK):
             self._report(message)
@@ -132,7 +135,7 @@ class Session:
             cv2.imencode(".png", frame)[1].tofile(str(DATA / name))   # imwrite fails on non-English paths
         except OSError:
             return
-        self._note("A picture of that screen is in the log folder (page App).")
+        self.note("A picture of that screen is in the log folder (page App).")
 
     def keep_record(self, row: dict) -> None:
         """A line about one attack in a table that a spreadsheet can open."""
@@ -185,8 +188,9 @@ class Session:
         made.window, made.title = window, title
         return made
 
-    def start(self, cfg: Config, on_time: bool = False) -> None:
-        """`on_time`: nobody has pressed Start, it is the time of day for it. So nobody may see that the game is not open."""
+    def start(self, cfg: Config, on_time: bool = False, spent=(0, 0)) -> None:
+        """`on_time`: nobody has pressed Start, it is the time of day for it. So nobody may see that the game is not open.
+        `spent`: attacks and seconds of the run that goes on with this one."""
         def job():
             stay_awake(True)
             if on_time:
@@ -194,22 +198,24 @@ class Session:
             try:
                 game, key_pressed = self._connect(self._find)
             except RuntimeError as error:
+                if on_time:
+                    self.phone(MISSED.format(error))
                 if on_time and self.address:
-                    missed = reports.Reports(self.address, self._note)
-                    missed.call(f"I wanted to start farming, but: {error}")
+                    missed = reports.Reports(self.address, self.note)
+                    missed.call(MISSED.format(error))
                     missed.end()
                 raise
-            self.bot, self.started, self.last = None, time.time(), ""
+            self.bot, self.started, self.last, self.reason = None, time.time(), "", ""
             reader = self.reader()
             self.bot = Bot(game, reader, cfg, self.log, lambda: self._stop.is_set() or key_pressed(),
                            trace=self.trace, keep_picture=self.keep_picture, keep_record=self.keep_record,
-                           call=self._call, accounts=self.accounts, time_is_up=self._time_is_up, **self._options)
+                           call=self._call, accounts=self.accounts, time_is_up=self._time_is_up, spent=spent, **self._options)
             if self.mode == "starting":
                 self.mode = "running"
             self.report_to(self.address)
             self.log(f"Started, version {VERSION}.")
             try:
-                reason = self.bot.run()
+                reason = self.reason = self.bot.run()
             except RuntimeError as error:
                 self._report_end(str(error), call=True)
                 raise
@@ -227,7 +233,7 @@ class Session:
         self.address = address
         if self.reports:
             self.reports.end()
-        self.reports = reports.Reports(address, self._note) if address and self.mode in ("starting", "running") else None
+        self.reports = reports.Reports(address, self.note) if address and self.mode in ("starting", "running") else None
         if self.last:
             self._report(self.last)
 
@@ -238,6 +244,7 @@ class Session:
     def _call(self, message: str) -> None:
         if self.reports:
             self.reports.call(reports.whose(self.bot, after=": ").capitalize() + message)
+        self.phone(message)
 
     def _report_end(self, message: str, call: bool) -> None:
         """The last words of a run. The player hears about it, unless they stopped it themselves."""
@@ -248,6 +255,8 @@ class Session:
             self.reports.show(reports.card(self.bot, self.started, message, time.time(), reports.STOPPED, total(past.runs)))
         if call:
             self._call(message)
+        else:
+            self.phone(message)                 # they may have stopped it with their phone
         if self.reports:
             self.reports.end()
         self.ending, self.reports = self.reports, None

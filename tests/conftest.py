@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from cocfarm import phone
 from cocfarm.screen import Reader
+
+from .fake_service import Service
 
 
 class CachedReader(Reader):
@@ -31,3 +34,13 @@ class CachedReader(Reader):
 @pytest.fixture(scope="session")
 def reader():
     return CachedReader()
+
+
+@pytest.fixture
+def service(monkeypatch):
+    """What the player writes on their phone and what the app answers goes through this one, and not to ntfy.sh."""
+    made = Service()
+    monkeypatch.setattr(phone, "SERVER", made.address)
+    yield made
+    made.drop()
+    made.shutdown()

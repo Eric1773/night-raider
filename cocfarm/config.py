@@ -5,7 +5,7 @@ import shutil
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import NAME, reports
+from . import NAME, phone, reports
 
 DATA = Path(os.environ.get("APPDATA") or Path.home() / ".config") / NAME.replace(" ", "")
 BEFORE = DATA.with_name("ClashFarmBot")            # up to version 1.6 the app was called Clash Farm Bot
@@ -52,6 +52,7 @@ class Config:
     walls_keep: int = 100_000          # gold and elixir that walls leave there
     max_attacks: int = 20              # 0 = no limit
     max_minutes: float = 60            # 0 = no limit
+    stop_walls: bool = False           # stop once no wall is left to upgrade
     resume_minutes: float = 0          # go on this long after another device took over the game; 0 = stop
     keep_trying: bool = True           # after a problem, wait a little and try again
     stop_at_gold: int = 0              # stop once BOTH storages reach these; 0 = off
@@ -85,9 +86,12 @@ class App:
     """What belongs to the app, and to none of the accounts."""
     discord: str = ""                  # address of a webhook that takes the reports; empty = no reports
     place: list = field(default_factory=list)       # of its window: left, top, width and height
+    phone_on: bool = False             # listen to what the player writes on their phone
+    channel: str = ""                  # the name of the channel for that, which only they should know
+    updates: bool = False              # look for new versions, and install them between two battles
 
     def __post_init__(self):
-        self.discord = reports.clean(self.discord)
+        self.discord, self.channel = reports.clean(self.discord), phone.clean(self.channel)
 
     @classmethod
     def load(cls, path=APP, before=PATH) -> tuple["App", dict]:

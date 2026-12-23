@@ -122,10 +122,10 @@ class Farm:
         if not s.busy and not late:
             self.start(on_time=True)
 
-    def start(self, on_time: bool = False) -> None:
+    def start(self, on_time: bool = False, spent=(0, 0)) -> None:
         if not self.session.busy:
             self.report()
-            self.session.start(self.cfg, on_time)
+            self.session.start(self.cfg, on_time, spent)
 
     def stop(self) -> None:
         self.session.stop()
@@ -171,6 +171,12 @@ class Farm:
             return 0
         return (time.time() if self.farming or self.mode == "stopping" else s.ended) - s.started
 
+    @property
+    def spent(self) -> tuple[int, float]:
+        """The attacks and the seconds of this run, with those from before the app was updated."""
+        bot = self.session.bot
+        return (bot.attacks + bot.spent[0], self.seconds + bot.spent[1]) if bot else (0, 0)
+
     def results(self) -> dict:
         """The numbers of this run, or of the last one."""
         bot, seconds = self.session.bot, self.seconds
@@ -199,16 +205,27 @@ class Farm:
         return sorted(((nice(name), done - now) for name, done in (bot.list.jobs if bot else {}).items() if done > now),
                       key=lambda job: job[1])
 
+    def comes(self) -> str:
+        """How long this run still takes, or when the next one begins."""
+        if ends := self.ends():
+            return f"{lasting(ends[1])} left"
+        due = not self.farming and self.due
+        return f"Next run at {time.strftime('%I:%M %p', time.localtime(due)).lstrip('0')}" if due else ""
+
     def ends(self) -> tuple[float, float] | None:
         """(the part of its time that is over, seconds left) if this run has a limit."""
         s = self.session
         if not self.farming or not s.bot:
             return None
-        ends = [at for at in (self.cfg.max_minutes and s.started + self.cfg.max_minutes * 60, s.until) if at]
+        gone, ends = self.spent[1], []
+        if self.cfg.max_minutes:
+            ends.append(self.cfg.max_minutes * 60 - gone)
+        if s.until:
+            ends.append(s.until - time.time())
         if not ends:
             return None
-        whole = max(1, min(ends) - s.started)
-        return min(1, self.seconds / whole), max(0, whole - self.seconds)
+        left = max(0, min(ends))
+        return gone / max(1, gone + left), left
 
     def picture(self) -> tuple:
         """(the game now, what stands over it)"""

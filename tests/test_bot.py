@@ -14,7 +14,7 @@ from cocfarm.bot import Bot
 from cocfarm.config import Config
 from cocfarm.screen import (
     BLOCKED, MENU, RESULTS, SCOUT, Word, bar_counts, classify, loot, reward, wall_rows)
-from cocfarm.stop import Problem
+from cocfarm.stop import Problem, Stop
 from tests.fake_game import BONUS, IN_MINE, FakeGame, H, QuickReader
 from tests.playing import POOR, RICH, play
 
@@ -539,6 +539,14 @@ def test_a_wall_with_a_price_that_cannot_be_read_is_still_there(capsys):
     assert "Walls: I found none in the Build list that there is enough loot for." in said
 
 
+def test_stops_when_no_wall_is_left_if_it_shall():
+    game = FakeGame([RICH], storages=(16_000_000, 16_000_000), walls=[(3_200_000, 3)])
+    bot, reason = play(game, max_attacks=12, stop_walls=True)
+    assert reason == "No wall is left to upgrade." and bot.walls_built == 3 and len(game.attacked) <= 4
+    game = FakeGame([RICH], storages=(16_000_000, 16_000_000), walls=[(3_200_000, 3)])
+    assert play(game, max_attacks=2, stop_walls=True, walls=False)[1] == "Reached the attack limit."
+
+
 def test_with_full_storages_no_wall_in_the_list_means_that_none_is_left(capsys):
     """Storages that hold less than four times the price of the last wall, or a price that it does not know."""
     game = FakeGame([RICH], storages=(1_400_000, 1_300_000), most=1_500_000)
@@ -745,6 +753,25 @@ def test_tells_the_app_why_it_waits():
     bot._give_way(screen.Seen(BLOCKED, reason=screen.OTHER_DEVICE))
     bot._give_way(screen.Seen(BLOCKED, reason=screen.LOGIN))
     assert said == [("Tries again soon", 180), ("Open on another device", 60), ("", 5), ("Waits for you to log in", 60), ("", 5)]
+
+
+def test_does_not_wait_any_longer_if_it_shall_stop_after_the_battle():
+    game = FakeGame([RICH])
+    bot = Bot(game, None, Config(), lambda _: None, clock=game.clock, sleep=game.sleep)
+    bot.rest(5, "Open on another device")
+    assert game.now >= 300
+    bot.enough = True                                       # no battle is on, and the other device shall keep the game
+    with pytest.raises(Stop, match="as you wished"):
+        bot.rest(5, "Open on another device")
+    assert game.now < 310
+
+
+def test_a_run_that_goes_on_after_an_update_keeps_its_limits():
+    bot, reason = play(FakeGame([RICH]), max_attacks=5, spent=(3, 0))
+    assert bot.attacks == 2 and reason == "Reached the attack limit."
+    game = FakeGame([RICH])
+    _, reason = play(game, max_attacks=0, max_minutes=60, spent=(3, 50 * 60))
+    assert reason == "Reached the time limit." and 600 <= game.now < 900
 
 
 def test_a_search_the_player_opens_while_it_waits_is_not_its_own():

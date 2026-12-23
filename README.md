@@ -22,8 +22,13 @@ It changes nothing in the files of the game and never asks for a password.
   windows, the bot waits in the others.
 - Every account has all of its settings for itself. A table shows them side by side, and only what you change in its column
   "All" is changed for all of them.
-- It can start and stop each account every day at the times you set, and it stops after a number of attacks, after a time or
-  at full storages. It loads the game again when the connection is lost.
+- It can start and stop each account every day at the times you set, and it stops after a number of attacks, after a time, at
+  full storages or when no wall is left. It loads the game again when the connection is lost.
+- It listens to your phone, if you want that: scan a code, and then write “status”, “start” or “stop 2” from anywhere. The
+  messages go through [ntfy.sh](https://ntfy.sh), in a channel with a long random name that only you know.
+- It installs new versions from inside the app, if you want that: it takes the code from here, compares its checksum, waits
+  until the battles that are on are over, and goes on farming with the new version. If that one does not start, the old one
+  comes back.
 - It says what every hour, day and run brought, for each account and for all together, and sends reports to your own Discord
   server if you want them.
 
@@ -46,8 +51,9 @@ settings and the messages.
 Python 3.13 with PySide6, OpenCV and RapidOCR.
 
 - `cocfarm/ui.py`: the window, with the accounts on its left. Its pages: `control.py` for all accounts, with the table of
-  their settings, `village.py` for one account, and `past.py` for the history. `fields.py`: every setting with its title and
-  its field. `look.py`: colors, buttons and panels. `plots.py`: charts and tables.
+  their settings, `village.py` for one account, `past.py` for the history, `remote.py` for the phone, and `about.py` for the
+  app itself. `fields.py`: every setting with its title and its field. `look.py`: colors, buttons and panels. `plots.py`:
+  charts and tables.
 - `cocfarm/session.py`: runs the bot behind it, one for each window of the game. `farm.py`: what the pages know about one of
   them. `bot.py`: the farming loop. `battle.py`: one attack.
 - `cocfarm/upgrades.py` and `walls.py`: what the loot goes into between two attacks. `buildlist.py`: the Build menu of the
@@ -59,7 +65,10 @@ Python 3.13 with PySide6, OpenCV and RapidOCR.
 - `cocfarm/history.py`: all runs so far with their loot, read from `log.txt`, for the History and Lifetime pages.
 - `cocfarm/limits.py`: which loot limits would have brought the most, from the bases that the bot saw.
 - `cocfarm/reports.py`: one message with the numbers of a run in a Discord channel, kept up to date, through a webhook
-  that the player makes there. Nothing is sent without its address. `web.py`: sends it with what Windows has for that.
+  that the player makes there. Nothing is sent without its address. `phone.py`: what the player writes on their phone, and
+  the answers. `web.py`: sends and receives with what Windows has for that.
+- `cocfarm/update.py`: finds a new version and gets its code. `swap.py`: puts it in the place of the old one while the app is
+  closed.
 - `website/`: the website. `python3 website/build.py [address of the site] [address of the setup file]` puts it into one file.
 
 Settings, `log.txt`, `crash.txt` and pictures of screens that it did not understand are in `%APPDATA%\NightRaider`. In the
@@ -74,7 +83,8 @@ The tests play whole battles against a made-up game, on Linux too, and take a fe
 
 `packaging/build.sh WORK_DIR OUTPUT.exe [SMALL_OUTPUT.exe]` builds the setup files on Linux. The small one downloads the
 libraries from the Python package server while it installs (`packaging/fetch.py`), and an update only gets those that
-changed. Name and version are in `cocfarm/__init__.py`.
+changed. Name and version are in `cocfarm/__init__.py`. `packaging/newest.py` writes `newest.json`, in which the app finds
+out that there is a new version.
 
 ## Problems and ideas
 

@@ -10,24 +10,30 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradien
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMainWindow,
                                QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import NAME, VERSION, history, reports
+from . import NAME, VERSION, history, phone, reports, update
+from .about import About
 from .accounts import Account
+from .bot import ENOUGH
 from .config import DATA, App, Config, bring_along
 from .control import Control, Table
 from .farm import Farm
 from .fields import SETTINGS, OnOff
-from .look import (CYAN, DIM, INK, LILAC, MAGENTA, MUTED, STYLE, VIOLET, Backdrop, Button, ByKey, Light, Panel, colour, cut,
-                   label, load_fonts, rule, titles)
+from .look import (CYAN, DIM, INK, LILAC, MAGENTA, MUTED, STYLE, VIOLET, Backdrop, Button, ByKey, Light, Panel, clear, colour,
+                   cut, label, load_fonts, rule, titles)
 from .past import Life, Past, head
 from .plots import short
+from .remote import Remote
 from .session import SENDING, Session, hand_out, open_windows, stay_awake
 from .village import TABS, Village
 
 ICON = Path(__file__).with_name("icon.ico")
-CONTROL, EVERY, HISTORY, LIFETIME, REPORTS, APP = "Control", "All settings", "History", "Lifetime", "Reports", "App"
+CONTROL, EVERY, HISTORY, LIFETIME = "Control", "All settings", "History", "Lifetime"
+REPORTS, PHONE, APP = "Reports", "Phone", "App"
 CLOSING = 5             # seconds at most until the app is closed: the last report may still be on its way
 PICTURES = 10                                   # of the game in a second, of all accounts together
 MOST = 4                                        # accounts at once
+SETTLED = 3000                                  # milliseconds until it is clear that a new version works
+SOON = 120                                      # seconds: no new version if an account starts by itself before that
 SEARCH, LOOK = 2, 10                            # seconds from one search for windows of the game to the next, and from one
                                                 # look for the name of the account in them to the next
 
@@ -130,9 +136,11 @@ class Window(QMainWindow):
     """`windows()` returns the windows of the game that are open, with their titles. In each of them is an account, with pages
     and settings of its own. `cfg`: the settings for the first one, for as long as nobody knows which account it is."""
 
-    def __init__(self, session: Session, cfg: Config, app: App | None = None, problem: str = "", windows=open_windows):
+    def __init__(self, session: Session, cfg: Config, app: App | None = None, problem: str = "", windows=open_windows, updater=None):
         super().__init__()
         self.app, self.windows, self.searched = app or App(), windows, 0.0
+        self.updater = updater or update.Updater(DATA / "update")
+        self.asked, self.going = [], {}                 # those that stop for a new version, and those that go on after it
         self.setWindowTitle(f"{NAME} {VERSION}")
         self.setWindowIcon(QIcon(str(ICON)))
         self.resize(1000, 860)
@@ -147,7 +155,8 @@ class Window(QMainWindow):
         outer.setSpacing(0)
         self.pages, self.choice = QStackedWidget(), QButtonGroup(self)
         self.control, self.table, self.past, self.life = Control(self.farms), Table(self.farms), Past(), Life()
-        for page in (self.control, self.table, self.past, self.life, self._reports_page(), self._app_page()):
+        self.remote, self.phone, self.about = Remote(self.app), None, About(self.app, self.updater)
+        for page in (self.control, self.table, self.past, self.life, self._reports_page(), self.remote, self.about):
             self.pages.addWidget(page)
         outer.addWidget(self._side())
         inside = QVBoxLayout()
@@ -157,6 +166,7 @@ class Window(QMainWindow):
         self._connect()
         self.farm = Farm(session, cfg, self._address)
         self._add(self.farm)
+        self._listen()
         if problem:
             session.log(problem)
         self.go(CONTROL)
@@ -178,7 +188,7 @@ class Window(QMainWindow):
         box.addWidget(Logo())
         self.accounts_box = QVBoxLayout()
         self.accounts_box.setSpacing(2)
-        for text in (CONTROL, EVERY, None, HISTORY, LIFETIME, REPORTS, APP):
+        for text in (CONTROL, EVERY, None, HISTORY, LIFETIME, REPORTS, PHONE, APP):
             if text:
                 self.ways[text] = Way(text)
                 self.choice.addButton(self.ways[text])
@@ -198,7 +208,7 @@ class Window(QMainWindow):
 
     def _connect(self) -> None:
         pages = {CONTROL: self.control, EVERY: self.table, HISTORY: self.past, LIFETIME: self.life,
-                 REPORTS: self.reports_page, APP: self.app_page}
+                 REPORTS: self.reports_page, PHONE: self.remote, APP: self.about}
         for name, page in pages.items():
             self.ways[name].toggled.connect(lambda on, page=page: on and self._show(page))
         self.control.opened.connect(self.go)
@@ -207,6 +217,10 @@ class Window(QMainWindow):
         for picker in (self.past.period.edited, self.past.whose.chosen, self.life.whose.chosen):
             picker.connect(self._again)
         self.life.changed.connect(self._goal_changed)
+        self.remote.changed.connect(lambda: (self.save(), self._listen()))
+        self.about.changed.connect(self.save)
+        self.about.folder.connect(self.open_folder)
+        self.about.forget.connect(lambda account: self.farms[0].session.accounts.forget(account))
 
     def _reports_page(self) -> QWidget:
         page = self.reports_page = QWidget()
@@ -279,43 +293,6 @@ class Window(QMainWindow):
         box.addWidget(label(sent["footer"]["text"] + " today at 10:45 PM", "caption", True))
         return frame
 
-    def _app_page(self) -> QWidget:
-        page = self.app_page = QWidget()
-        outer, row = QVBoxLayout(page), QHBoxLayout()
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(12)
-        row.setSpacing(12)
-        outer.addLayout(head("APP", f"{NAME} {VERSION}, free and open source.")[0])
-        good, known = Panel(accent=CYAN), Panel()
-        good.box.addWidget(label("GOOD TO KNOW", "heading"))
-        for text in ("Supercell can permanently ban accounts that use bots, and this one does not hide. Use an account you can "
-                     "afford to lose.",
-                     "The game must be in English. Its windows can have any shape and be behind others. While one is minimized, "
-                     "the bot in it waits.",
-                     "It farms in up to four windows at once, one for each account. While you play in one of them, the bots in "
-                     "the others wait.",
-                     "The log folder has a table of all your attacks (attacks.csv), and a picture of the screen if the bot stops "
-                     "where it should not."):
-            good.box.addWidget(label(text, "muted", True))
-        folder = Button("Open log folder")
-        folder.clicked.connect(self.open_folder)
-        line = QHBoxLayout()
-        line.addWidget(folder)
-        line.addStretch()
-        good.box.addStretch()
-        good.box.addLayout(line)
-        known.box.addWidget(label("ACCOUNTS THAT THE APP KNOWS", "heading"))
-        known.box.addWidget(label("Each one keeps its settings, also while it is not open. Forget those that you do not need.",
-                                  "muted", True))
-        self.known_box, self.known = QVBoxLayout(), None
-        self.known_box.setSpacing(6)
-        known.box.addLayout(self.known_box)
-        known.box.addStretch()
-        row.addWidget(good, 1)
-        row.addWidget(known, 1)
-        outer.addLayout(row, 1)
-        return page
-
     # --- pages -------------------------------------------------------------------------------------------------
     @property
     def village(self) -> Village:
@@ -359,6 +336,10 @@ class Window(QMainWindow):
             way.setText(f"{farm.title}\n{farm.tells()}")
             way.setToolTip(way.text())
             way.light.show_state(farm.light())
+        for text in self.phone.heard() if self.phone else ():
+            self.phone.say(phone.obey(text, self.farms, self._new_version))
+        self._go_on()
+        self._renew()
         page = self.pages.currentWidget()
         if page is self.control:
             page.refresh()
@@ -366,8 +347,11 @@ class Window(QMainWindow):
             page.load()
         elif isinstance(page, Village):
             page.refresh()
-        elif page is self.app_page:
-            self._show_known()
+        elif page is self.remote:
+            page.show_state(self.phone)
+        elif page is self.about:
+            self.about.show_versions()
+            self.about.show_accounts(self._known(), lambda account: bool(self._farm_of(account)))
         self.tested.setText(self.farm.session.tested)
         self.test.setEnabled(self.farm.session.tested != SENDING and bool(reports.clean(self.discord.text())))
         self._show_pictures()
@@ -436,25 +420,6 @@ class Window(QMainWindow):
                 self.farms[0].session.accounts.keep(account, cfg)
         self._again()
 
-    def _show_known(self) -> None:
-        """The accounts that the app knows, each with a button to forget it, if it is not open now."""
-        now = [(one.number, one.name, one.level, bool(self._farm_of(one))) for one in self._known()]
-        if now == self.known:
-            return
-        self.known = now
-        clear(self.known_box)
-        for one in self._known():
-            line, words = QHBoxLayout(), label(f"{one.name}, level {one.level}".lstrip(", "))
-            line.addWidget(words, 1)
-            if self._farm_of(one):
-                line.addWidget(label("open now", "caption"))
-            else:
-                button = Button("Forget")
-                button.setAccessibleName(f"Forget {one.name}, level {one.level}")
-                button.clicked.connect(lambda _, one=one: self.farms[0].session.accounts.forget(one))
-                line.addWidget(button)
-            self.known_box.addLayout(line)
-
     def _changed(self) -> None:
         """The player has changed a setting: all pages show the same."""
         stay_awake(any(farm.cfg.daily for farm in self.farms))
@@ -469,6 +434,7 @@ class Window(QMainWindow):
     def _add(self, farm: Farm) -> None:
         self.farms.append(farm)
         self.farms.sort(key=lambda farm: farm.number)
+        farm.session.phone = lambda message: self.phone and self.phone.say(f"{farm.title}: {message}")
         village, way = Village(farm), Way(farm.title, Light(8))
         self.villages[farm], self.ways[farm] = village, way
         way.toggled.connect(lambda on: on and self._show(village))
@@ -523,6 +489,46 @@ class Window(QMainWindow):
                 farm.looked = self.searched
                 farm.session.look_who()
 
+    # --- new versions ------------------------------------------------------------------------------------------
+    def _new_version(self) -> str:
+        """The player asks for it with their phone, which also gets to know what has come out of it."""
+        self.updater.look(install=True, tell=self.phone.say)
+        return self.updater.says
+
+    def _renew(self) -> None:
+        """A new version that is ready is installed as soon as nothing goes on any more. For that, all stop after their battle."""
+        if self.app.updates and time.monotonic() - self.updater.asked > update.EVERY:
+            self.updater.look(install=True, by_itself=True)
+        if not self.updater.new:
+            return
+        for farm in self.farms:
+            if farm.mode == "running" and not farm.session.last_one and farm not in self.asked:
+                self.asked.append(farm)                 # only once: the player may want it to go on
+                farm.session.stop_after_battle(True)
+        if any(farm.session.busy or farm.due and farm.due - time.time() < SOON for farm in self.farms):
+            return
+        going = {farm.account.number: farm.spent for farm in self.asked if farm.account and farm.session.reason == ENOUGH}
+        self.asked = []
+        if self.updater.change(going):
+            self.close()
+        else:
+            self.going = going
+
+    def settle(self) -> None:
+        """The window works. If this is a new version, the accounts that farmed before it go on."""
+        going = self.updater.arrived()
+        if going is not None:
+            self.farm.session.note(self.updater.says)
+            self.going = going
+            QTimer.singleShot(update.LATE * 1000, going.clear)
+            if self.phone:
+                self.phone.say(self.updater.says)
+
+    def _go_on(self) -> None:
+        for farm in self.farms:
+            if farm.session.window is not None and farm.account and (spent := self.going.pop(farm.account.number, None)):
+                farm.start(spent=spent)
+
     # --- the app -----------------------------------------------------------------------------------------------
     def _address(self) -> str:
         return self.app.discord
@@ -538,6 +544,13 @@ class Window(QMainWindow):
             self.save()
             for farm in self.farms:
                 farm.report()
+
+    def _listen(self) -> None:
+        """To the phone of the player, if they want that."""
+        if self.phone:
+            self.phone.end()
+        self.phone = phone.Phone(self.app.channel) if self.app.phone_on and self.app.channel else None
+        self.remote.show_state(self.phone)
 
     def save(self) -> None:
         """What belongs to the app. The settings of an account are saved whenever one changes."""
@@ -576,17 +589,9 @@ class Window(QMainWindow):
         end = time.monotonic() + CLOSING
         for farm in self.farms:
             farm.session.finish(max(0, end - time.monotonic()))
+        if self.phone:
+            self.phone.end()
         event.accept()
-
-
-def clear(box) -> None:
-    """Take everything out of a layout."""
-    while item := box.takeAt(0):
-        if item.widget():
-            item.widget().hide()
-            item.widget().deleteLater()
-        elif item.layout():
-            clear(item.layout())
 
 
 def create_app() -> QApplication:
@@ -631,4 +636,5 @@ def main() -> int:
     window.place()
     paint_title(window)
     window.show()
+    QTimer.singleShot(SETTLED, window.settle)
     return qt.exec()

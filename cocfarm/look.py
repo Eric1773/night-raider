@@ -392,6 +392,16 @@ def rule() -> QFrame:
     return QFrame(objectName="rule")
 
 
+def clear(box) -> None:
+    """Take everything out of a layout."""
+    while item := box.takeAt(0):
+        if item.widget():
+            item.widget().hide()
+            item.widget().deleteLater()
+        elif item.layout():
+            clear(item.layout())
+
+
 def figures(cells, small: bool = False, spacing: int = 8) -> tuple[QHBoxLayout, dict[str, QLabel]]:
     """Large numbers side by side, each with its name above."""
     row, values = QHBoxLayout(), {}

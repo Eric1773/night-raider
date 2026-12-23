@@ -86,10 +86,20 @@ const Messages = (() => {
       ["The game shows a login. I press nothing there and go on when you are done.", "You sign in to an account, for example. The app never touches such a page. It looks again every minute and goes on once your village is there."],
       ["I do not recognise this screen, so I stopped. I try again in 3 minutes.", "Something went wrong, and nobody may be there to help. So it waits, looks at the game again and goes on. After five problems without a battle in between it waits 15 minutes each time, and after a night of that it stops for good. You can switch this off on the page Time of the account."],
     ]],
+    ["From your phone", [
+      ["Your phone says: start.", "Somebody wrote “start” into the channel that the page Phone made for you. The bot starts as if you had pressed Start."],
+      ["Your phone says: stop after this battle.", "The battle that is on is finished first. To stop at once, write “stop now”."],
+      ["Your phone says: stop now.", "It stops as if you had pressed Stop. If you did not write that, press “New link” on the page Phone: then the old link does nothing any more."],
+    ]],
+    ["New versions", [
+      ["2.3.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
+      ["2.3.0 did not work here, so 2.2.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
+    ]],
     ["When it stops", [
       ["Stopped by you.", "You pressed Stop or F8."],
       ["Stopped after the battle, as you wished.", "You pressed “Stop after this battle”. The battle was finished first, so its loot and its bonus are yours."],
       ["Reached the attack limit.", "That is the number you set under “Stop after”. With 0 there is no limit."],
+      ["No wall is left to upgrade.", "All walls are as high as your Town Hall allows, and you have set the run to end then, on the page Time of the account."],
       ["Reached the time limit.", "That is the time you set under “Stop after”. A battle that has begun is finished first. With 0 there is no limit."],
       ["It is time to stop, as you have set.", "It is the time that you set for this account under “Every day” on its page Time. A battle that has begun was finished first."],
       ["Storages reached your target.", "Both storages hold as much as you set under “Stop when both storages reach”."],

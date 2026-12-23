@@ -15,7 +15,7 @@ const Copy = (() => {
   /* --- the settings, each with its title and its field, as in the app ----------------------------------------------- */
   const STANDARD = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
     end_when_idle_seconds: 25, end_early: true, collect: true, order: "heroes lab buildings walls pets", heroes: false, lab: false, buildings: false, walls: true,
-    pets: false, equipment: false, builders_free: 1, last_builder: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
+    pets: false, equipment: false, builders_free: 1, last_builder: false, stop_walls: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
     max_minutes: 60, resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, daily: false, daily_at: 1320, daily_stop: false, daily_until: 420, reports: true };
   const number = (title, step, high, more = {}) => ({ kind: "number", title, step, high, low: 0, zero: "", suffix: "", ...more });
   const flag = (title, short) => ({ kind: "switch", title, short }), choice = (title, options, short) => ({ kind: "choice", title, options, short }), clock = title => ({ kind: "time", title });
@@ -47,6 +47,7 @@ const Copy = (() => {
     Time: {
       max_minutes: number("Stop after", 15, 10_000, { zero: "No limit", suffix: " min" }),
       max_attacks: number("Or after so many attacks", 5, 10_000, { zero: "No limit", short: "Stop after so many attacks" }),
+      stop_walls: flag("Or when no wall is left to upgrade", "Stop when no wall is left"),
       daily: flag("Start every day"), daily_at: clock("Start at"), daily_stop: flag("Stop every day"), daily_until: clock("Stop at"),
       stop_at_gold: number("Gold", 500_000, 100_000_000, { zero: "Off", short: "Stop when storages have gold" }),
       stop_at_elixir: number("Elixir", 500_000, 100_000_000, { zero: "Off", short: "and elixir" }),
@@ -211,7 +212,7 @@ const Copy = (() => {
   const under = (title, control) => make("label", { className: "n-field" }, make("span", { textContent: title }), control);
 
   /* --- the window --------------------------------------------------------------------------------------------------------- */
-  const PAGES = ["Control", "All settings", "History", "Lifetime", "Reports", "App"], TABS = ["Live", "Attack", "Upgrades", "Time"];
+  const PAGES = ["Control", "All settings", "History", "Lifetime", "Reports", "Phone", "App"], TABS = ["Live", "Attack", "Upgrades", "Time"];
   const $ = id => document.getElementById(id);
   let page = "Control", tab = "Live", told = () => {}, folder = () => {};      // `page`: one of PAGES, or an account
   const ways = make("nav", { ariaLabel: "Pages of the app" }), main = $("n-main");
@@ -240,7 +241,7 @@ const Copy = (() => {
   };
   const build = () => {
     shows.clear(); heard.clear();
-    const [name, parts] = page instanceof Account ? ["village", VILLAGE(page)] : [page.toLowerCase().replace(" ", "-"), { Control: CONTROL, "All settings": EVERY, History: HISTORY, Lifetime: LIFETIME, Reports: REPORTS, App: APP }[page]()];
+    const [name, parts] = page instanceof Account ? ["village", VILLAGE(page)] : [page.toLowerCase().replace(" ", "-"), { Control: CONTROL, "All settings": EVERY, History: HISTORY, Lifetime: LIFETIME, Reports: REPORTS, Phone: PHONE, App: APP }[page]()];
     main.className = `n-main n-${name}`;
     main.replaceChildren(...parts.children);
     told = parts.tell || (() => {});
@@ -367,7 +368,7 @@ const Copy = (() => {
       plate("g", heading("Walls"), picked("walls_with", "Pay for them with"), of("walls_keep", "Leave at least this much gold and elixir"), says("100,000 gold always stay, whatever is set here: the game takes some for each search."))))];
     }
     if (tab === "Time") parts = [make("div", { className: "n-both" },
-      make("div", {}, plate(CYAN, heading("One run"), pair(of("max_minutes", "Stop after"), of("max_attacks", "Or after so many attacks")), says("You can type 6h, or 6h 30m.")),
+      make("div", {}, plate(CYAN, heading("One run"), pair(of("max_minutes", "Stop after"), of("max_attacks", "Or after so many attacks")), says("You can type 6h, or 6h 30m."), turn("stop_walls")),
         plate("", heading("Every day"), make("div", { className: "n-daily" }, turn("daily", "Start at"), of("daily_at"), turn("daily_stop", "Stop at"), of("daily_until")), says("The app and the game must be open then. The app keeps the PC awake."))),
       make("div", {}, plate("g", heading("Full storages"), says("Stop when both have reached"), pair(of("stop_at_gold", "Gold"), of("stop_at_elixir", "Elixir"))),
         plate("", heading("While you are away"), of("resume_minutes", "If you play on another device, go on here after"), turn("keep_trying"))))];
@@ -492,12 +493,71 @@ const Copy = (() => {
       make("div", {}, plate("", heading("What you get"), says("One message for each account that keeps itself up to date while the bot farms:"), report, says("And a new one, which your phone announces, when the bot has reached a limit, when a problem does not go away, or when the game window is minimized or closed."))))], tell };
   };
 
-  const APP = () => ({ children: [head("App", `Night Raider ${VERSION}, free and open source.`), make("div", { className: "n-both" },
-    make("div", {}, plate(CYAN, heading("Good to know"), ...["Supercell can permanently ban accounts that use bots, and this one does not hide. Use an account you can afford to lose.",
+  /* What the player writes on their phone (phone.py). It goes through a service there, and only through this page here. */
+  const VERBS = { start: "start go farm resume continue", stop: "stop end pause halt", status: "status how numbers loot info", update: "update install version", help: "help" };
+  const HELP = "You can write:\nstatus: how all accounts are doing\nstart: farm in all of them\nstop: stop after the battle that is on\nstop now: stop at once\nupdate: install the newest version\n\nWith a number or a name, it is only for that account, like “stop 2”.";
+  const PRESSED = [["Status", "status"], ["Stop after battle", "stop"], ["Start", "start"]], WORDS = [["status", "How all accounts are doing."], ["start", "Farm in all of them."],
+    ["stop", "Stop after the battle that is on."], ["stop now", "Stop at once."], ["stop 2", "Only the second account. Its name works, too."], ["update", "Install the newest version between two battles."]];
+  const chat = [];
+  const DOES = {
+    start: a => a.farming ? `${a.does}.` : (a.start(), a.said(clockOf(a), "Your phone says: start."), "Starts now."),
+    stop: a => !a.farming ? `${a.does}.` : (a.said(clockOf(a), "Your phone says: stop after this battle."), a.bot.enough = true, "Stops after the battle that is on."),
+    now: a => !a.farming ? `${a.does}.` : (a.said(clockOf(a), "Your phone says: stop now."), a.player.stop(), "Stops now."),
+    status: a => {
+      const { attacks, gold, elixir, an_hour } = a.results, ends = a.ends;
+      return [[a.does, ...attacks ? [some(attacks, "attack", "attacks"), `${amount(gold + elixir)} loot`] : [], ...a.farming && an_hour ? [`${amount(an_hour)} an hour`] : []].join(", "), a.toGo, ends && `${ends[1]} left`]
+        .filter(Boolean).map(line => `${line}.`).join("\n");
+    },
+  };
+  const clockOf = a => { const s = Math.floor(a.player.clock) % DAY; return [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, "0")).join(":"); };
+  const obey = text => {
+    const said = text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [], verbs = Object.keys(VERBS).filter(verb => said.some(word => VERBS[verb].split(" ").includes(word))), places = said.filter(word => /^\d+$/.test(word)).map(Number);
+    if (verbs.length !== 1 || verbs[0] === "help") return HELP;
+    if (verbs[0] === "update") return NEWEST;
+    const all = accounts.map((a, n) => [n + 1, a]), meant = all.filter(([n, a]) => places.includes(n) || said.includes(a.name.toLowerCase())), chosen = meant.length ? meant : places.length ? [] : all;
+    const does = DOES[verbs[0] === "stop" && said.includes("now") ? "now" : verbs[0]];
+    return chosen.map(([n, a]) => `${n}. ${a.title}\n${does(a)}`).join("\n\n") || `There is no such account. ${accounts.length} ${accounts.length === 1 ? "is" : "are"} open now.`;
+  };
+  const PHONE = () => {
+    const talk = named(make("div", { className: "n-chat", tabIndex: 0 }), { role: "log", "aria-label": "Messages on the phone" });
+    const input = named(make("input", { type: "text", autocomplete: "off", maxLength: 200, placeholder: "status" }), { "aria-label": "Write to the app" });
+    const show = () => {
+      talk.replaceChildren(...chat.slice(-12).map(([text, mine]) => mine ? make("p", { className: "n-mine", textContent: text }) : make("div", { className: "n-answer" }, make("strong", { textContent: "Night Raider" }), make("p", { textContent: text }))));
+      if (!chat.length) talk.append(make("p", { className: "n-empty", textContent: "Write “status”, or press one of the buttons." }));
+      talk.scrollTop = talk.scrollHeight;
+    };
+    const write = text => {
+      if (!(text = text.trim())) return;
+      chat.push([text, true], [obey(text), false]);
+      input.value = ""; show(); refresh();
+    };
+    const form = make("form", { className: "n-say" }, input, make("button", { type: "submit", className: "n-button", textContent: "Send" }));
+    form.addEventListener("submit", e => { e.preventDefault(); write(input.value); });
+    show();
+    return { children: [head("Phone", "Start and stop your accounts from anywhere."), make("div", { className: "n-both" },
+      make("div", {}, plate(CYAN, heading("Control from your phone"), make("ol", { className: "n-steps" }, ...["Turn it on in the app, and scan the code that it shows with your phone. It opens a page of ntfy.sh, a free service that passes on short messages.", "Press “Subscribe” there. With the free app ntfy, your phone also announces what the bots tell you.", "Write “status”. Below the answer are buttons to start and to stop."].map(text => make("li", { textContent: text })))),
+        plate("", heading("What you can write"), make("dl", { className: "n-words" }, ...WORDS.flatMap(([word, means]) => [make("dt", { textContent: word }), make("dd", { textContent: means })])),
+          says("The app also writes by itself when a bot has stopped or needs you.")),
+        plate("", heading("Who else can see it"), says("Whoever has your link can read the messages and write all of the above, but nothing else: no settings and no upgrades. After “New link”, the old one does nothing any more."))),
+      make("div", {}, plate("m", heading("Try it here"), says("On this page nothing is sent anywhere: the made-up accounts do what you write."), talk, make("div", { className: "n-press" }, ...PRESSED.map(([text, word]) => button(text, () => write(word)))), form)))] };
+  };
+
+  /* New versions (about.py, update.py): this page has always the newest one. */
+  const NEWEST = `${VERSION} is the newest version.`;
+  let versions = `This is version ${VERSION}. A new one comes straight from the public source code of the app.`, byItself = false;
+  const APP = () => {
+    const said = make("p", { className: "n-now", textContent: versions }), turn = named(make("input", { type: "checkbox", className: "n-switch", checked: byItself }), { role: "switch", "aria-label": "Install new versions by itself" });
+    said.setAttribute("role", "status");
+    turn.addEventListener("change", () => { byItself = turn.checked; });
+    return { children: [head("App", `Night Raider ${VERSION}, free and open source.`), make("div", { className: "n-both" },
+    make("div", {}, plate("", heading("Good to know"), ...["Supercell can permanently ban accounts that use bots, and this one does not hide. Use an account you can afford to lose.",
       "The game must be in English. Its windows can have any shape and be behind others. While one is minimized, the bot in it waits.",
       "It farms in up to four windows at once, one for each account. While you play in one of them, the bots in the others wait.",
       "The log folder has a table of all your attacks (attacks.csv), and a picture of the screen if the bot stops where it should not."].map(says), make("div", {}, button("Open log folder", () => folder())))),
-    make("div", {}, plate("", heading("Accounts that the app knows"), says("Each one keeps its settings, also while it is not open. Forget those that you do not need."), ...accounts.map(a => make("p", { className: "n-known" }, make("b", { textContent: a.name }), ` level ${a.level}, open now`)))))] });
+    make("div", {}, plate(CYAN, heading("New versions"), said, says("It is installed between two battles. Then all accounts go on farming for the rest of their time."),
+      make("div", {}, button("Look for a new version", () => { said.textContent = versions = NEWEST; })), make("label", { className: "n-turn" }, turn, make("span", { textContent: "Install new versions by itself" }))),
+      plate("", heading("Accounts that the app knows"), says("Each one keeps its settings, also while it is not open. Forget those that you do not need."), ...accounts.map(a => make("p", { className: "n-known" }, make("b", { textContent: a.name }), ` level ${a.level}, open now`)))))] };
+  };
 
   /* --- the clock that all of them share ---------------------------------------------------------------------------------- */
   const step = dt => {
