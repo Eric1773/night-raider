@@ -15,7 +15,7 @@ STEPS = ("Open the address on your phone: scan the code with its camera, or send
          "Write \u201cstatus\u201d. Below the answer are buttons to start and to stop.")
 WORDS = (("status", "How all accounts are doing."), ("start", "Farm in all of them."), ("stop", "Stop after the battle that is on."),
          ("stop now", "Stop at once."), ("stop 2", "Only the second account. Its name works, too."),
-         ("update", "Install the newest version between two battles."))
+         ("report", "What each account did in the last 24 hours."), ("update", "Install the newest version between two battles."))
 SAMPLE = ("1. Raven, level 142\nFarming, 40 attacks, 88.7 million loot, 44.4 million an hour.\n140 walls left at 4 million, about 13 h.\n"
           "5 h 54 min left.")
 

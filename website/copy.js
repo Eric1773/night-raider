@@ -182,9 +182,9 @@ const Copy = (() => {
     }
     run() { return { account: this, battles: this.battles, walls: this.walls, start: this.player.began, end: this.player.began + this.bot.seconds, reason: this.farming ? "It is still farming." : this.bot.reason }; }
     said(time, text) {
-      const over = /^Battle \d+ over: ([\d,]+) gold, ([\d,]+) elixir(?:, ([\d,]+) dark)?/.exec(text), built = /^Upgraded (a|\d+) walls? for/.exec(text), num = n => Number(n.replace(/,/g, ""));
+      const over = /^Battle \d+ over: ([\d,]+) gold, ([\d,]+) elixir(?:, ([\d,]+) dark)?/.exec(text), built = /^Upgraded (a|\d+) walls? for ([\d,]+)/.exec(text), num = n => Number(n.replace(/,/g, ""));
       if (over) this.battles.push([this.player.clock, num(over[1]), num(over[2]), num(over[3] || "0")]);
-      if (built) this.walls.push([this.player.clock, built[1] === "a" ? 1 : +built[1]]);
+      if (built) this.walls.push([this.player.clock, built[1] === "a" ? 1 : +built[1], num(built[2])]);
       if (!/^(Skipping|Checked)/.test(text)) this.news = { text, at: this.bot ? this.bot.seconds : 0 };
       const line = { at: this.player.clock, time, text, who: this };
       this.lines.push(line);
@@ -453,20 +453,33 @@ const Copy = (() => {
      Times count from the midnight before the runs of this page. */
   const past = { period: "hours", whose: 0 }, began = 81_900 - DAY;
   const before = () => [[accounts[0], 1, 0], [accounts[1], 0.42, 600]].filter(([a]) => a).map(([a, share, late]) => ({ account: a, start: began + late, end: began + late + NIGHT.end, reason: "Reached the time limit.",
-    battles: NIGHT.battles.filter((_, k) => share === 1 || k % 6).map(b => [began + late + b[0] + b[1], Math.round(b[4] * share), Math.round(b[5] * share)]), walls: NIGHT.walls.map(([t]) => [began + late + t, share === 1 ? 1 : 3]) }));
+    battles: NIGHT.battles.filter((_, k) => share === 1 || k % 6).map(b => [began + late + b[0] + b[1], Math.round(b[4] * share), Math.round(b[5] * share)]), walls: NIGHT.walls.map(([t]) => [began + late + t, share === 1 ? 1 : 3, share === 1 ? 3_200_000 : 1_500_000]) }));
   const runs = () => [...before(), ...accounts.flatMap(a => [...a.runs, ...(a.bot ? [a.run()] : [])])].filter(r => !past.whose || r.account.number === past.whose).sort((a, b) => a.start - b.start);
   const zero = NIGHT.zero - 81_900 + DAY, date = t => new Date((zero + t) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const hour = t => { const s = (t % DAY + DAY) % DAY, h = Math.floor(s / 3600); return `${h % 12 || 12}:${String(Math.floor(s / 60) % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; }, hourOf = t => hour(t).replace(":00", "");
   const sums = (list, a = -Infinity, b = Infinity) => {
-    const s = { gold: 0, elixir: 0, dark: 0, attacks: 0, walls: 0, seconds: 0 };
+    const s = { gold: 0, elixir: 0, dark: 0, attacks: 0, walls: 0, paid: 0, seconds: 0 };
     for (const r of list) {
       for (const [t, g, e, d = 0] of r.battles) if (t >= a && t < b) { s.gold += g; s.elixir += e; s.dark += d; s.attacks++; }
-      for (const [t, n] of r.walls) if (t >= a && t < b) s.walls += n;
+      for (const [t, n, paid] of r.walls) if (t >= a && t < b) { s.walls += n; s.paid += paid; }
       s.seconds += Math.max(0, Math.min(r.end, b) - Math.max(r.start, a));
     }
     return { ...s, rate: s.seconds ? (s.gold + s.elixir) / s.seconds * 3600 : 0 };
   };
   const latest = () => Math.max(...accounts.map(a => a.player.clock));
+  /* What the bot did for each account, in the same words as in the app (story.py). In this copy there are only walls to buy. */
+  const length = seconds => { const m = Math.round(seconds / 60), h = Math.floor(m / 60); return [h && some(h, "hour", "hours"), (m % 60 || !h) && some(m % 60, "minute", "minutes")].filter(Boolean).join(" and "); };
+  const story = (a, own, from) => {
+    const s = sums(own, from), last = own.at(-1);
+    return s.attacks ? [`${some(s.attacks, "attack", "attacks")} in ${length(s.seconds)} brought ${amount(s.gold)} gold${s.dark ? "," : " and"} ${amount(s.elixir)} elixir${s.dark ? ` and ${amount(s.dark)} dark elixir` : ""}.`,
+      s.walls ? `It bought ${some(s.walls, "wall", "walls")} for ${amount(s.paid)}.` : "It bought nothing.", a.farming ? "It is farming now." : `It ended on ${date(last.end)}, ${hour(last.end)}: ${last.reason}`].join(" ")
+      : a.farming ? "It has just begun." : "It did not farm in this time.";
+  };
+  const report = () => {
+    const from = latest() - DAY;
+    return accounts.map(a => [a, [...before(), ...a.runs, ...(a.bot ? [a.run()] : [])].filter(r => r.account === a && r.end >= from)]).filter(([, own]) => own.length)
+      .map(([a, own]) => `${a.name}\n${story(a, own, from)}`).join("\n\n") || "Nothing has been farmed in the last 24 hours.";
+  };
   const whose = again => {
     const select = named(make("select", { className: "n-whose" }, make("option", { value: 0, textContent: "All accounts" }), ...accounts.map(a => make("option", { value: a.number, textContent: a.name }))), { "aria-label": "Whose numbers" });
     select.value = past.whose;
@@ -486,12 +499,14 @@ const Copy = (() => {
       return make("label", {}, input, make("span", { textContent: text }));
     })), { role: "radiogroup", "aria-label": "Show" });
     const made = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["dark", "Dark elixir", "d"], ["attacks", "Attacks"], ["walls", "Walls"], ["time", "Farmed for"], ["an_hour", "An hour", CYAN]]);
-    const title = heading(""), bars = named(make("div", { className: "n-bars" }), { role: "img" }), about = says(""), all = table("All runs", ["Account", "Started", "Farmed for", "Attacks", "Gold", "Elixir", "Dark", "Walls", "An hour", "Stopped because"]);
+    const title = heading(""), bars = named(make("div", { className: "n-bars" }), { role: "img" }), about = says(""), all = table("All runs", ["Account", "Started", "Farmed for", "Attacks", "Gold", "Elixir", "Dark", "Walls", "An hour", "How it ended"]);
+    const words = make("div", { className: "n-story" });
     const tell = once(key, () => {
       const list = runs(), hours = past.period === "hours", step = hours ? 3600 : DAY, last = Math.floor(latest() / step) * step, edges = Array.from({ length: hours ? 25 : 8 }, (_, k) => last + step * (k + 2 - (hours ? 25 : 8)));
       const slots = edges.slice(0, -1).map((a, k) => ({ a, b: edges[k + 1], ...sums(list, a, edges[k + 1]) })), all_of = sums(list, edges[0]);
       const most = Math.max(1e6, ...slots.map(s => s.gold + s.elixir)), grid = [1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9].find(n => most / n <= 5) ?? 1e9, top = Math.ceil(most / grid) * grid;
       made.tell({ gold: fmt(all_of.gold), elixir: fmt(all_of.elixir), dark: fmt(all_of.dark), attacks: fmt(all_of.attacks), walls: fmt(all_of.walls), time: lasted(all_of.seconds), an_hour: short(all_of.rate) });
+      words.replaceChildren(...accounts.map(a => [a, list.filter(r => r.account === a && r.end >= edges[0])]).filter(([, own]) => own.length).map(([a, own]) => make("p", {}, make("b", { textContent: a.name }), ` ${story(a, own, edges[0])}`)));
       title.textContent = `Loot of each ${hours ? "hour" : "day"}, in millions`;
       const about_it = s => `${hours ? `${hourOf(s.a)} to ${hourOf(s.b)}` : date(s.a)}: ${s.attacks ? `${some(s.attacks, "attack", "attacks")}, ${fmt(s.gold)} gold${s.dark ? "," : " and"} ${fmt(s.elixir)} elixir${s.dark ? ` and ${fmt(s.dark)} dark elixir` : ""}` : "no attack"}`;
       const marks = Array.from({ length: Math.round(top / grid) + 1 }, (_, k) => { const line = make("i", { textContent: fmt(k * grid / 1e6) }); line.style.bottom = `${k * grid / top * 100}%`; return line; });
@@ -505,7 +520,7 @@ const Copy = (() => {
       if (!about.textContent || !bars.matches(":hover")) about.textContent = about_it(slots.reduce((a, s) => s.gold + s.elixir > a.gold + a.elixir ? s : a));
       all.tell([...list].reverse().filter(r => r.end >= edges[0]).map(r => { const s = sums([r]); return [r.account.name, `${date(r.start)}, ${hour(r.start)}`, lasted(s.seconds), fmt(s.attacks), fmt(s.gold), fmt(s.elixir), s.dark ? fmt(s.dark) : "", fmt(s.walls), short(s.rate), r.reason]; }));
     });
-    return { children: [head("History", "What the last hours, days and runs have brought.", whose(refresh), pick), plate("m", made.box), plate(CYAN, make("div", { className: "n-top" }, title, legend()), bars, about), plate("", heading("Runs"), all.box)], tell };
+    return { children: [head("History", "What the last hours, days and runs have brought.", whose(refresh), pick), plate("m", made.box), plate("", heading("In words"), words), plate(CYAN, make("div", { className: "n-top" }, title, legend()), bars, about), plate("", heading("Runs"), all.box)], tell };
   };
 
   const LIFETIME = () => {
@@ -558,10 +573,10 @@ const Copy = (() => {
   };
 
   /* What the player writes on their phone (phone.py). It goes through a service there, and only through this page here. */
-  const VERBS = { start: "start go farm resume continue", stop: "stop end pause halt", status: "status how numbers loot info", update: "update install version", help: "help" };
-  const HELP = "You can write:\nstatus: how all accounts are doing\nstart: farm in all of them\nstop: stop after the battle that is on\nstop now: stop at once\nupdate: install the newest version\n\nWith a number or a name, it is only for that account, like “stop 2”.";
+  const VERBS = { start: "start go farm resume continue", stop: "stop end pause halt", status: "status how numbers loot info", report: "report summary", update: "update install version", help: "help" };
+  const HELP = "You can write:\nstatus: how all accounts are doing\nstart: farm in all of them\nstop: stop after the battle that is on\nstop now: stop at once\nreport: what they did in the last 24 hours\nupdate: install the newest version\n\nWith a number or a name, it is only for that account, like “stop 2”.";
   const PRESSED = [["Status", "status"], ["Stop after battle", "stop"], ["Start", "start"]], WORDS = [["status", "How all accounts are doing."], ["start", "Farm in all of them."],
-    ["stop", "Stop after the battle that is on."], ["stop now", "Stop at once."], ["stop 2", "Only the second account. Its name works, too."], ["update", "Install the newest version between two battles."]];
+    ["stop", "Stop after the battle that is on."], ["stop now", "Stop at once."], ["stop 2", "Only the second account. Its name works, too."], ["report", "What each account did in the last 24 hours."], ["update", "Install the newest version between two battles."]];
   const chat = [];
   const DOES = {
     start: a => a.farming ? `${a.does}.` : (a.start(), a.said(clockOf(a), "Your phone says: start."), "Starts now."),
@@ -579,6 +594,7 @@ const Copy = (() => {
     const said = text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [], verbs = Object.keys(VERBS).filter(verb => said.some(word => VERBS[verb].split(" ").includes(word))), places = said.filter(word => /^\d+$/.test(word)).map(Number);
     if (verbs.length !== 1 || verbs[0] === "help") return HELP;
     if (verbs[0] === "update") return NEWEST;
+    if (verbs[0] === "report") return report();
     const all = accounts.map((a, n) => [n + 1, a]), meant = all.filter(([n, a]) => places.includes(n) || said.includes(a.name.toLowerCase())), chosen = meant.length ? meant : places.length ? [] : all;
     const does = DOES[verbs[0] === "stop" && said.includes("now") ? "now" : verbs[0]];
     return chosen.map(([n, a]) => `${n}. ${a.title}\n${does(a)}`).join("\n\n") || `There is no such account. ${accounts.length} ${accounts.length === 1 ? "is" : "are"} open now.`;
@@ -645,7 +661,7 @@ const Copy = (() => {
   accounts.forEach((a, of) => {
     const end = a.player.clock - 65 - 20 * of, part = (k, by) => ((k + 1) * by + of * 389) % 997 / 997, battles = [];
     for (let at = end - 3_300, k = 0; at < end; at += 72 + 60 * part(k++, 577)) battles.push([Math.round(at), Math.round((of ? 480 : 820) * 1e3 + part(k, 353) * (of ? 8e5 : 12e5)), Math.round((of ? 390 : 700) * 1e3 + part(k, 769) * (of ? 8e5 : 12e5)), Math.round(4e3 + part(k, 211) * 7e3)]);
-    a.runs.push({ account: a, battles, walls: battles.filter((_, k) => k % 6 === 4).map(([at]) => [at + 9, 4 - of]), start: battles[0][0] - 40, end, reason: "You pressed Stop." });
+    a.runs.push({ account: a, battles, walls: battles.filter((_, k) => k % 6 === 4).map(([at]) => [at + 9, 4 - of, (4 - of) * 500_000]), start: battles[0][0] - 40, end, reason: "You pressed Stop." });
   });
   const put = change => {                              // from other parts of the page: the settings of all accounts
     for (const a of accounts) Object.assign(a.cfg, change);

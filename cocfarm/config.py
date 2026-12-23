@@ -92,6 +92,25 @@ class Config:
         return self.daily and self.daily_stop and since < whole
 
 
+def understood(kind, saved) -> dict:
+    """What is saved for this kind of thing, without what only a later version knows: the player can go back to this one."""
+    return {f.name: saved[f.name] for f in fields(kind) if f.name in saved}
+
+
+def put(path: Path, text: str) -> None:
+    """Write this file. The PC can be shut down at any moment, so the old one stays until the new one is whole."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(path.name + ".new")
+    with open(new, "w", encoding="utf-8") as file:
+        file.write(text + "\n")
+        file.flush()
+        os.fsync(file.fileno())
+    try:
+        new.replace(path)
+    except OSError:                         # on Windows, that is refused while another program reads the old one
+        path.write_text(text + "\n", encoding="utf-8")
+
+
 @dataclass
 class App:
     """What belongs to the app, and to none of the accounts."""
@@ -109,7 +128,7 @@ class App:
         """And the settings from before version 2.0, when there was one file for the app and for the account shown last. They
         are only needed once, as long as there is no file for the app."""
         try:
-            return cls(**json.loads(Path(path).read_text(encoding="utf-8"))), {}
+            return cls(**understood(cls, json.loads(Path(path).read_text(encoding="utf-8")))), {}
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError):
@@ -122,5 +141,4 @@ class App:
         return cls(discord=address if isinstance(address, str) else ""), old
 
     def save(self, path=APP) -> None:
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
+        put(Path(path), json.dumps(asdict(self), indent=2))

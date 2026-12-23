@@ -486,6 +486,7 @@ def test_the_history_page(window, folder):
     assert [(row[6], row[-1]) for row in rows(page.runs)] == [
         ("7,236", "Reached the time limit."), ("", "The app or the PC was shut down.")]
     assert page.sums["gold"].text() == "1,800,000" and len(page.chart.bars) == 7
+    assert "Before version 1.9.1</b> &nbsp;2 attacks in " in page.words.text() and "It bought 12 walls for 1.2 million." in page.words.text()
     window.farm.start()
     until(window, lambda: page.runs.rowCount() == 3 and rows(page.runs)[0][1])
     assert rows(page.runs)[0][1] == "Night Raider" and rows(page.runs)[0][-1] == "It is still farming."
@@ -495,6 +496,7 @@ def test_the_history_page(window, folder):
     page.whose.activated.emit(1)
     window.refresh()
     assert page.whose.currentText() == "Night Raider, level 42" and [row[-1] for row in rows(page.runs)] == ["Stopped by you."]
+    assert page.words.text().count("<b") == 1 and ">Night Raider</b>" in page.words.text() and "Before" not in page.words.text()
     window.grab()
 
 
@@ -523,7 +525,8 @@ def test_the_lifetime_page(window, folder):
     assert (page.kinds["gold"].text(), page.kinds["elixir"].text()) == ("2,400,000 gold", "3,000,000 elixir")
     assert {name: value.text() for name, value in page.all_time.items()} == {
         "attacks": "3", "walls": "12", "skipped": "1", "time": "3:30:00", "an_attack": "1.8 M", "an_hour": "1.5 M",
-        "dark": "5,100", "mined": "11,000", "paid": "1.2 M"}
+        "dark": "5,100", "mined": "11,000"}
+    assert {name: value.text() for name, value in page.spent.items() if value.text() != "0"} == {"walls": "1.2 M"}
     assert {name: (when.text(), value.text()) for name, (when, value) in page.records.items()} == {
         "attack": ("Dec 23, 9:30 PM", "3.0 M"), "hour": ("Dec 23, 9 PM to 10 PM", "3.0 M"),
         "day": ("Dec 23", "4.4 M"), "walls": ("Dec 23", "12"), "run": ("Dec 23, 8:00 PM", "2:30:00")}
@@ -1143,6 +1146,9 @@ def test_new_versions_by_themselves_and_by_phone(several, updates, folder, servi
     several.app.channel, several.app.phone_on, several.app.updates = channel, True, False
     several._listen()
     until(several, lambda: several.phone.connected)
+    service.add(channel, "report")
+    until(several, lambda: any(" in 0 minutes brought " in m["message"] or "It has just begun." in m["message"]
+                               or "It did not farm" in m["message"] for m in service.answers(1, 0)))
     service.add(channel, "update")
     until(several, lambda: any(m["message"] == "99.1 is ready." for m in service.answers(1, 0)))
     until(several, lambda: len(updates.changes) == 2)

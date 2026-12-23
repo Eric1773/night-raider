@@ -13,27 +13,29 @@ It changes nothing in the files of the game and never asks for a password.
 
 - It looks for bases with as much gold and elixir as you ask for and drops your whole army all around the base, or on the
   side closest to the elixir storages. It casts spells where the troops fight, and leaves when a new battle would bring more.
-- Between two attacks it empties the mines, collectors and drills, and puts the loot into upgrades, in the order you choose:
-  heroes, laboratory, buildings, walls and pets, and hero equipment with ores. You can name the ones to start with, such as
-  Archer or Army Camp. As many builders stay free as you want, and as much loot. It never spends gems. It buys walls four at a
-  time, which takes as long as one, and says how many are left and how long they take. Once none is left, all your builders
-  can work, if you want that.
+- Between two attacks it puts the loot into upgrades, in the order you choose: heroes, laboratory, buildings, walls and pets,
+  and hero equipment with ores. You can name the ones to start with, such as Archer or Army Camp. As many builders stay free
+  as you want, and as much loot. It never spends gems. It buys walls four at a time, which takes as long as one, and says how
+  many are left and how long they take. Once none is left, all your builders can work, if you want that. Once an hour it also
+  empties the mines, collectors and drills.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows
   every village live and the loot of each battle of the last hour, starts and stops all of them or just one, and counts what
-  they bring, over a whole night. While you play in one of the windows, the bot waits in the others.
+  they bring, over a whole night. While you play in one of the windows, the bot waits in the others, and then goes on with
+  the battles there.
 - Every account has all of its settings for itself. A table shows them side by side, and only what you change in its column
   "All" is changed for all of them.
 - It can start and stop each account every day at the times you set, and farms from the one to the other. A run that you start
   yourself can end after a number of attacks, after a time, at full storages or when no wall is left. Or it takes a break while
   your storages are full, and goes on when a builder can work on something new. It loads the game again when the connection is
   lost.
-- It listens to your phone, if you want that: scan a code, and then write “status”, “start” or “stop 2” from anywhere. The
-  messages go through [ntfy.sh](https://ntfy.sh), in a channel with a long random name that only you know.
+- It listens to your phone, if you want that: scan a code, and then write “status”, “report”, “start” or “stop 2” from
+  anywhere. The messages go through [ntfy.sh](https://ntfy.sh), in a channel with a long random name that only you know.
 - It installs new versions from inside the app, if you want that: it takes the code from here, compares its checksum, waits
   until the battles that are on are over, and goes on farming with the new version. If that one does not start, the old one
   comes back.
-- It says what every hour, day and run brought in gold, elixir and dark elixir, for each account and for all together, and
-  sends reports to your own Discord server if you want them.
+- It says what every hour, day and run brought in gold, elixir and dark elixir, for each account and for all together, what
+  all of it was spent on and how much did not fit into full storages, in numbers and in words. It sends reports to your own
+  Discord server if you want them.
 
 It plays normal battles from the main village: no ranked battles, no clan wars, no Builder Base.
 
@@ -66,7 +68,8 @@ Python 3.13 with PySide6, OpenCV and RapidOCR.
   `frame.py`: where the game is in a window of another shape.
 - `cocfarm/accounts.py`: settings for each account, known by the level and the name in its village. `config.py`: all
   settings and what they start with.
-- `cocfarm/history.py`: all runs so far with their loot, read from `log.txt`, for the History and Lifetime pages.
+- `cocfarm/history.py`: all runs so far with their loot, read from `log.txt`, for the History and Lifetime pages. `story.py`:
+  the same in words.
 - `cocfarm/limits.py`: which loot limits would have brought the most, from the bases that the bot saw.
 - `cocfarm/reports.py`: one message with the numbers of a run in a Discord channel, kept up to date, through a webhook
   that the player makes there. Nothing is sent without its address. `phone.py`: what the player writes on their phone, and

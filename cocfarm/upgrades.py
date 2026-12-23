@@ -393,8 +393,9 @@ class Upgrades:
         if full:
             self._tell("Storages", f"{" and ".join(full)} {"are" if len(full) > 1 else "is"} full. What the next battles bring "
                                    "of it is lost, until something is bought.")
-        else:
-            self.told.pop("Storages", None)
+        elif "Storages" in self.told:
+            self._tell("Storages", "there is room again.")
+            del self.told["Storages"]
 
     def _busy(self, step) -> None:
         if WORKERS[step] == "builders":

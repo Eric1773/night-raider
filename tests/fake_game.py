@@ -538,7 +538,8 @@ class FakeGame(Menu):
         if self.listed and self.menu and self.state == "home":
             d.rectangle((0.73 * W, 0, W, H), (110, 95, 85))
             self.draw_menu(*tools)
-            red_x(0.984 * W, 0.032 * H, 31)
+            if not self.asking:                                 # behind that window, all is dark
+                red_x(0.984 * W, 0.032 * H, 31)
         elif self.listed and self.state == "home":
             d.rectangle((0.73 * W, 0, W, H), (110, 95, 85))
             for name, amount, y in self.rows():

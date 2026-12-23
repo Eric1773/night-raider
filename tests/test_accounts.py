@@ -1,5 +1,8 @@
 import json
 
+import pytest
+
+from cocfarm import config
 from cocfarm.accounts import Accounts
 from cocfarm.history import History, by_account
 
@@ -63,3 +66,26 @@ def test_whose_window_it_probably_is(tmp_path):
     assert (accounts.expected().number, beside.expected().number) == (1, 2)
     accounts.window = "C"
     assert accounts.expected(accounts.all[0]) is None                                                   # somebody new
+
+
+def test_the_player_can_go_back_to_this_version(tmp_path):
+    """A later one may have saved more than this one knows. Nothing else gets lost for that."""
+    saved = {"number": 2, "level": 96, "name": "Luna", "settings": {"min_gold": 700_000, "from_later": 1}, "from_later": [1, 2]}
+    (tmp_path / "accounts.json").write_text(json.dumps([saved]))
+    accounts = Accounts(tmp_path / "accounts.json")
+    assert accounts.all[0].name == "Luna" and accounts.settings(accounts.all[0]).min_gold == 700_000
+    (tmp_path / "app.json").write_text(json.dumps({"place": [1, 2, 3, 4], "from_later": True}))
+    assert config.App.load(tmp_path / "app.json") == (config.App(place=[1, 2, 3, 4]), {})
+
+
+def test_the_old_file_stays_until_the_new_one_is_whole(tmp_path, monkeypatch):
+    path = tmp_path / "app.json"
+    config.App(place=[1, 2, 3, 4]).save(path)
+    monkeypatch.setattr(config.os, "fsync", lambda number: 1 / 0)               # the PC is shut down in the middle of it
+    with pytest.raises(ZeroDivisionError):
+        config.App(place=[5, 6, 7, 8]).save(path)
+    assert config.App.load(path)[0].place == [1, 2, 3, 4]
+    monkeypatch.undo()
+    monkeypatch.setattr(config.Path, "replace", lambda *_: open(tmp_path / "missing" / "file"))     # as Windows refuses it
+    config.App(place=[5, 6, 7, 8]).save(path)
+    assert config.App.load(path)[0].place == [5, 6, 7, 8]

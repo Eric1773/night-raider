@@ -116,4 +116,5 @@ def test_does_what_the_player_writes():
     assert raven.done == ["Your phone says: stop after this battle.", True]
     assert phone.obey("stop now 1", farms).endswith("Stops now.") and raven.done[-1] == "stopped"
     assert phone.obey("stop 3", farms) == "There is no such account. 2 are open now."
+    assert phone.obey("A report, please", farms, report=lambda: "Nothing.") == "Nothing."
     assert phone.obey("sell the village", farms) == phone.obey("", farms) == phone.HELP and len(raven.done) == 4

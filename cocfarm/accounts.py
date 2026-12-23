@@ -4,10 +4,10 @@ neither."""
 import copy
 import json
 import threading
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .config import DAILY, Config
+from .config import DAILY, Config, put, understood
 from .screen import MOST_LEVEL, alike, another_player
 
 
@@ -38,7 +38,7 @@ class Accounts:
         self.path, self.all, self.lock = path and Path(path), [], threading.RLock()
         self.open, self.window, self.first = None, "", True
         try:
-            self.all = [Account(**known) for known in json.loads(self.path.read_text(encoding="utf-8"))]
+            self.all = [Account(**understood(Account, saved)) for saved in json.loads(self.path.read_text(encoding="utf-8"))]
         except (AttributeError, OSError, ValueError, TypeError):
             pass                                    # none yet, or a file with a mistake: it learns them again
         self._mend()
@@ -87,7 +87,7 @@ class Accounts:
         """The settings of this account, or None if it has none yet. A setting that is new since its last run is as in a new
         installation, not as it is for another account. One that this version does not know is left out."""
         try:
-            return Config(**{f.name: account.settings[f.name] for f in fields(Config) if f.name in account.settings})
+            return Config(**understood(Config, account.settings))
         except (TypeError, ValueError):
             return None                             # none, or one with a mistake
 
@@ -129,7 +129,6 @@ class Accounts:
         if self.path:
             text = json.dumps([asdict(account) for account in self.all], indent=2)
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(text + "\n", encoding="utf-8")
+                put(self.path, text)
             except OSError:
                 pass                                # a full or locked disk must not stop the farming

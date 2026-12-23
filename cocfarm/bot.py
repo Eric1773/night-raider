@@ -34,9 +34,12 @@ PASSING_LIMIT = 40          # looks at a message that should go away by itself b
 BOAT, BOAT_LIMIT = (0.787, 0.365), 3        # in the Builder Base, when it shows its upper end. Tries to take it before it stops
 PUZZLED = 6                 # seconds on a screen that it does not know until it tries to leave it, and looks less often
 BETWEEN = 15                # seconds from one battle to the next, about
+LONGEST = 220               # seconds from the choice of a base to the end of the battle: 30 to look at it and 180 to fight
 OF_A_RUN = "max_attacks", "max_minutes", "resume_minutes", "keep_trying"        # these go on when another account is opened
 PATIENCE = 30               # seconds without a game window before it calls the player
 LOST_WAITS = (15, 60, 300)  # seconds it waits before it loads the game again, each time the connection is lost
+BEGINNING = 30              # seconds after the start in which it does not wait for that: the game had nobody who played
+MINES = 3600                # seconds until it empties the mines again. That takes as long as a part of a battle that brings more
 
 
 class Bot:
@@ -78,7 +81,8 @@ class Bot:
         self.list = BuildList(self)
         self.walls, self.upgrades, self.looks = Walls(self), Upgrades(self), VILLAGE_LOOKS
         self.uncollected, self.collected = True, [0, 0]     # gold and elixir from the mines and collectors
-        self.armies = Armies()
+        self.collected_at = float("-inf")
+        self.armies, self.battle = Armies(), None       # the battle that it has begun, until it is over
         self.stored = None              # gold and elixir in the storages, as last read
         self.pages = Pages(self)
 
@@ -99,12 +103,17 @@ class Bot:
         """The seconds of this run that were breaks with full storages: they say nothing about its pace."""
         return self.rested + (0 if self.break_began is None else self.clock() - self.break_began)
 
+    @property
+    def fighting(self) -> bool:
+        """The battle that it has begun can still be on."""
+        return self.battle is not None and self.clock() - self.battle.begun < LONGEST
+
     # --- basics -------------------------------------------------------------------------------------------------
     def check(self) -> None:
         if self.should_stop():
             raise Stop(STOPPED)
-        if self.resting and self.enough:
-            raise Stop(ENOUGH)          # no battle is on
+        if self.resting and self.enough and not self.fighting:
+            raise Stop(ENOUGH)
 
     def wait(self, seconds: float) -> None:
         end = self.clock() + seconds
@@ -256,6 +265,8 @@ class Bot:
                 continue
             if not self.pages.steady(seen):
                 continue
+            if seen.state not in (RESULTS, DIALOG) and not (seen.state == BATTLE and self.fighting):
+                self.battle = None              # it is over
             if seen.state == last_state and seen.state != SCOUT:
                 repeats += 1
             else:
@@ -284,8 +295,9 @@ class Bot:
                 if self.lost == len(LOST_WAITS):
                     raise Problem("The game keeps losing its connection, so I stopped.")
                 self._check_time()
-                seconds, self.lost, self.normal = LOST_WAITS[self.lost], self.lost + 1, False
-                self.log(f"The game lost its connection. I load it again in {seconds} seconds.")
+                seconds = LOST_WAITS[self.lost] if self.lost or now - self.started > BEGINNING else 0
+                self.lost, self.normal = self.lost + 1, False
+                self.log(f"The game lost its connection. I load it again{f" in {seconds} seconds" * bool(seconds)}.")
                 self.wait(seconds)
             if seen.state == SCOUT and not self.normal:
                 raise Stop("Go back to your village and start there, so that I do not use up a ranked attack.")
@@ -313,6 +325,8 @@ class Bot:
                     continue
             if seen.state == SCOUT:
                 self._scout(seen)
+            elif self.battle and seen.state != DIALOG:
+                self._fight()                   # the player has interrupted it
             elif seen.state == BATTLE:          # the player's own battle, or one from before a stop
                 Battle(self, None).fight()
             else:                               # home, menu, army, results, dialog, lost: one button moves it on
@@ -407,7 +421,7 @@ class Bot:
             self.short = stored[0] < LOW_GOLD
         self._meet()
         if self.uncollected:
-            self.uncollected = False
+            self.uncollected, self.collected_at = False, self.clock()
             if self.cfg.collect and self._collect(stored):
                 return True
         done = self.upgrades.visit(stored, last_look=not self.looks)        # with the walls at their place among them
@@ -572,18 +586,27 @@ class Bot:
     # --- fighting ----------------------------------------------------------------------------------------------
     def _attack(self, loot) -> None:
         self.game.zoom_out()
-        battle = Battle(self, loot)
-        battle.deploy()
-        if self.look().state == SCOUT:          # still waiting for the first troop
-            self.not_landed += 1
-            if self.not_landed == LANDING_LIMIT:
-                raise Problem("My troops do not land on this base, so I stopped.")
-            self.game.switch_input()
-            return
-        self.not_landed = self.lost = 0
-        self.looks, self.uncollected = VILLAGE_LOOKS, True
-        self.attacks += 1
+        self.battle = Battle(self, loot)
+        self._fight()
+
+    def _fight(self) -> None:
+        """The battle that the bot has begun, or what is left of it when the player has interrupted it."""
+        battle = self.battle
+        if not battle.on:
+            if self.state != RESULTS:
+                battle.deploy()
+                if self.look().state == SCOUT:      # still waiting for the first troop
+                    self.battle, self.not_landed = None, self.not_landed + 1
+                    if self.not_landed == LANDING_LIMIT:
+                        raise Problem("My troops do not land on this base, so I stopped.")
+                    self.game.switch_input()
+                    return
+            self.not_landed = self.lost = 0
+            self.looks, self.uncollected = VILLAGE_LOOKS, self.clock() - self.collected_at > MINES
+            self.attacks += 1
+            battle.on = True
         battle.fight()
+        self.battle = None
 
     def pace(self) -> float:
         """Loot per second of this run so far, or 0 while there are too few battles to tell."""
@@ -594,7 +617,7 @@ class Bot:
         self.troubles = self.dry = 0
         self.short = False
         self.gold, self.elixir, self.dark = self.gold + won.gold, self.elixir + won.elixir, self.dark + won.dark
-        seconds, looted = self.clock() - battle.begun, won.gold + won.elixir - won.bonus
+        seconds, looted = min(self.clock() - battle.begun, LONGEST), won.gold + won.elixir - won.bonus
         if sure and battle.taken > 100_000:
             self.times = max(1.0, looted / battle.taken)
         self.bonus = won.bonus / self.times or self.bonus

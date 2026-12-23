@@ -10,12 +10,13 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradien
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMainWindow,
                                QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import NAME, VERSION, history, phone, reports, update
+from . import NAME, VERSION, history, phone, reports, story, update
 from .about import About
 from .accounts import Account
 from .bot import ENOUGH
 from .config import DATA, App, Config, bring_along
 from .control import Control, Table
+from .dates import DAY
 from .farm import Farm
 from .fields import SETTINGS, OnOff
 from .look import (CYAN, DIM, INK, LILAC, MAGENTA, MUTED, STYLE, VIOLET, Backdrop, Button, ByKey, Light, Panel, clear, colour,
@@ -342,7 +343,7 @@ class Window(QMainWindow):
             way.setToolTip(way.text())
             way.light.show_state(farm.light())
         for text in self.phone.heard() if self.phone else ():
-            self.phone.say(phone.obey(text, self.farms, self._new_version))
+            self.phone.say(phone.obey(text, self.farms, self._new_version, self._report))
         self._go_on()
         self._renew()
         page = self.pages.currentWidget()
@@ -499,6 +500,13 @@ class Window(QMainWindow):
         """The player asks for it with their phone, which also gets to know what has come out of it."""
         self.updater.look(install=True, tell=self.phone.say)
         return self.updater.says
+
+    def _report(self) -> str:
+        """The player asks with their phone what all accounts did in the last 24 hours."""
+        names = {known.number: known.name for known in self._known() if known.name}
+        farming = [farm.account.number for farm in self.farms if farm.account and farm.session.busy]
+        return "\n\n".join(f"{name}\n{says}" for _, name, says in story.of_each(
+            self.history.runs, names, time.time() - DAY, farming)) or "Nothing has been farmed in the last 24 hours."
 
     def _renew(self) -> None:
         """A new version that is ready is installed as soon as nothing goes on any more. For that, all stop after their battle."""

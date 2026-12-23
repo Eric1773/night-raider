@@ -175,6 +175,22 @@ def test_the_last_builder_stays_free_as_long_as_there_are_walls():
     assert game.upgraded and not game.started and game.builders == 1
 
 
+def test_closes_the_window_that_a_drag_has_opened():
+    """Seen: one of the quick drags to the walls counted as a tap on the card below it."""
+    class Slips(FakeGame):
+        slips = 0
+
+        def drag(self, start, end, quick=False):
+            super().drag(start, end, quick)
+            if quick and not self.slips:
+                self.slips, self.asking = 1, self.menu[VILLAGE][0]
+
+    page = [Item(name, {GOLD: 1_000_000}) for name in ("Town Hall", *"ABCDEFGHIJKLMNOPQRSTUVW")] + [Item("Wall x 60", {GOLD: 500_000})]
+    game, pictures = Slips([RICH], menu={VILLAGE: page}, walls=[(500_000, 60)], storages=(2_000_000, 0)), []
+    bot, _ = play(game, max_attacks=2, walls=True, keep_picture=lambda name, image: pictures.append(name))
+    assert game.slips and not game.asking and not game.started and not pictures and bot.walls_built >= 8
+
+
 def test_leaves_the_town_hall_and_what_is_kept():
     pages = {VILLAGE: [Item("Town Hall", {GOLD: 2_000_000}), Item("Wall x 3", {GOLD: 1_000_000}), Item("Cannon", {GOLD: 900_000})]}
     game = FakeGame([RICH], menu=pages, builders=3, storages=(4_000_000, 0))

@@ -18,10 +18,11 @@ PAUSES = 5, 15, 60, 300                 # seconds until the next try, the longer
 TRIES = 20                              # so many times for each answer
 MOST = 3000                             # letters in one message
 VERBS = {"start": "start go farm resume continue", "stop": "stop end pause halt", "status": "status how numbers loot info",
-         "update": "update install version", "help": "help"}
+         "report": "report summary", "update": "update install version", "help": "help"}
 BUTTONS = ("Status", "status"), ("Stop after battle", "stop"), ("Start", "start")
 HELP = ("You can write:\nstatus: how all accounts are doing\nstart: farm in all of them\nstop: stop after the battle that is on\n"
-        "stop now: stop at once\nupdate: install the newest version\n\nWith a number or a name, it is only for that account, like \u201cstop 2\u201d.")
+        "stop now: stop at once\nreport: what they did in the last 24 hours\nupdate: install the newest version\n\n"
+        "With a number or a name, it is only for that account, like \u201cstop 2\u201d.")
 
 
 def new_channel() -> str:
@@ -58,11 +59,14 @@ def understand(text: str, names: list[str]) -> tuple[str, list[int] | None]:
     return does + " now" * (does == "stop" and "now" in words), meant or ([] if places else None)
 
 
-def obey(text: str, farms: list, update=lambda: HELP) -> str:
-    """Does what the player has written. Returns the answer. `update()` looks for a new version."""
+def obey(text: str, farms: list, update=lambda: HELP, report=lambda: HELP) -> str:
+    """Does what the player has written. Returns the answer. `update()` looks for a new version, `report()` tells what all
+    accounts did in the last 24 hours."""
     does, places = understand(text, [farm.name for farm in farms])
     if does == "update":
         return update()
+    if does == "report":
+        return report()
     if does not in DOES:
         return HELP
     chosen = [(n, farm) for n, farm in enumerate(farms, 1) if places is None or n in places]

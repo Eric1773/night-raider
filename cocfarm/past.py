@@ -1,17 +1,21 @@
 """What all runs so far have brought, of all accounts together or of one of them."""
 import time
+from html import escape
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QHeaderView, QVBoxLayout, QWidget
 
-from . import history, reports
+from . import history, reports, story
 from .dates import DAY, day_of, hour_of, minute_of
 from .farm import HOUR
 from .fields import Number, Segments, Setting
-from .look import CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, Line, Meter, Panel, figures, label, rule
+from .look import CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, Line, Meter, Panel, figures, label
 from .plots import Chart, Curve, Shares, clock, fill, legend, short, table, titled
 
 EVERYONE = -1                                   # instead of the number of an account
+WORDS = 3                                       # sentences for each account while all of them are shown
+SPENT = {"walls": "WALLS", "heroes": "HEROES", "laboratory": "LABORATORY", "buildings": "BUILDINGS", "pets": "PETS",
+         "lost": "DID NOT FIT"}                 # where the loot went
 
 
 class Whose(QComboBox):
@@ -78,13 +82,19 @@ class Past(QWidget):
                                   ("an_hour", "AN HOUR", CYAN)), small=True)
         frame.box.addLayout(row)
         box.addWidget(frame)
+        frame = Panel(5, margins=(16, 11, 16, 12))
+        frame.box.addWidget(label("IN WORDS", "heading"))
+        self.words = label("", "muted", True)
+        self.words.setTextFormat(Qt.TextFormat.RichText)
+        frame.box.addWidget(self.words)
+        box.addWidget(frame)
         frame, _ = titled("", legend(), accent=CYAN)
         self.title, self.chart = frame.heading, Chart()
         frame.box.addWidget(self.chart, 1)
         box.addWidget(frame, 3)
         frame = Panel(4, margins=(8, 8, 6, 10))
         self.runs = table("All runs", ("Started", "Account", "Time", "Attacks", "Gold", "Elixir", "Dark", "Walls", "An hour",
-                                       "Stopped because"), range(2, 9))
+                                       "How it ended"), range(2, 9))
         self.runs.horizontalHeader().setSectionResizeMode(9, QHeaderView.ResizeMode.Stretch)
         frame.box.addWidget(self.runs)
         box.addWidget(frame, 4)
@@ -117,6 +127,7 @@ class Past(QWidget):
         self.sums["an_hour"].setText(short(made.an_hour))
         last = {run.farm: run for run in all_runs}              # of each window of the game
         still = [last.get(number) for number in busy]
+        self.words.setText(self._in_words(all_runs, names, edges[0], [run.accounts[-1][1] for run in still if run and run.accounts]))
         rows = []
         for run in reversed(runs):
             if run.end >= edges[0]:
@@ -128,6 +139,14 @@ class Past(QWidget):
                                  "It is still farming." if any(one is other for other in still)
                                  else "The app or the PC was shut down.")))
         fill(self.runs, rows)
+
+    def _in_words(self, all_runs, names, start: float, farming) -> str:
+        """`farming`: the numbers of the accounts for which a bot is at work."""
+        chosen = self.whose.number()
+        told = [f"<p style='margin: 0 0 {5 * (chosen is None)}px 0'><b style='color: {INK}'>{escape(name)}</b> &nbsp;{escape(says)}</p>"
+                for number, name, says in story.of_each(all_runs, names, start, farming, WORDS if chosen is None else None)
+                if chosen in (None, number)]
+        return "".join(told) or "Nothing has been farmed in this time."
 
 
 class Life(QWidget):
@@ -158,18 +177,23 @@ class Life(QWidget):
             if name == "gold":
                 line.addStretch()
         left.addLayout(line)
-        row.addLayout(left, 6)
+        row.addLayout(left, 5)
         right, self.all_time = QVBoxLayout(), {}
         right.setSpacing(8)
-        for cells in ((("attacks", "ATTACKS", INK), ("walls", "WALLS", INK), ("time", "FARMED FOR", INK)),
-                      (("an_attack", "AN ATTACK", INK), ("an_hour", "AN HOUR", CYAN), ("skipped", "SKIPPED", INK))):
+        for cells in ((("attacks", "ATTACKS", INK), ("walls", "WALLS", INK), ("dark", "DARK ELIXIR", DARK), ("time", "FARMED FOR", INK)),
+                      (("skipped", "SKIPPED", INK), ("an_attack", "AN ATTACK", INK), ("mined", "FROM MINES", INK), ("an_hour", "AN HOUR", CYAN))):
             cells, values = figures(cells, small=True)
             self.all_time |= values
             right.addLayout(cells)
-        row.addLayout(right, 6)
+        row.addLayout(right, 7)
         frame.box.addLayout(row)
         box.addWidget(frame)
         box.addWidget(self._goal())
+        frame = Panel(5, margins=(16, 10, 16, 11), accent=GOLD)
+        frame.box.addWidget(label("WHERE THE LOOT WENT", "heading"))
+        cells, self.spent = figures([(name, title, INK) for name, title in SPENT.items()], small=True)
+        frame.box.addLayout(cells)
+        box.addWidget(frame)
 
         middle = QHBoxLayout()
         middle.setSpacing(12)
@@ -190,12 +214,6 @@ class Life(QWidget):
             line.addWidget(value)
             frame.box.addLayout(line)
             self.records[name] = when, value
-        frame.box.addWidget(rule())
-        for name, title in (("dark", "Dark elixir since version 2.4"), ("mined", "From mines and collectors"), ("paid", "Paid for walls")):
-            line, self.all_time[name] = QHBoxLayout(), label("", "small")
-            line.addWidget(label(title), 1)
-            line.addWidget(self.all_time[name])
-            frame.box.addLayout(line)
         frame.box.addStretch()
         middle.addWidget(frame, 5)
         box.addLayout(middle, 5)
@@ -273,8 +291,13 @@ class Life(QWidget):
             text.setText(f"{getattr(made, name):,} {name}")
         for name in ("attacks", "walls", "skipped"):
             self.all_time[name].setText(f"{getattr(made, name):,}")
-        for name in ("an_attack", "an_hour", "dark", "mined", "paid"):
+        for name in ("an_attack", "an_hour", "dark", "mined"):
             self.all_time[name].setText(short(getattr(made, name)))
+        goods = history.bought(runs)
+        for name, value in self.spent.items():
+            one = history.Bought(loot=made.lost) if name == "lost" else goods.get(name, history.Bought())
+            value.setText(" + ".join([short(one.loot)] * bool(one.loot or not one.dark)
+                                     + [f"{short(one.dark)} dark"] * bool(one.dark)))
         self.all_time["time"].setText(clock(made.seconds))
         self.curve.show_growth(start, max(run.end for run in runs) if runs else now, history.growth(runs))
         for name, (when, value) in self.records.items():

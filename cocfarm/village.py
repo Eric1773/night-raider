@@ -454,7 +454,7 @@ class Village(QWidget):
         self.told = own, len(done)
         self.none_yet.setVisible(not done)
         self.upgraded.setVisible(bool(done))
-        fill(self.upgraded, [(lately(at), what, paid) for at, what, paid in reversed(done[-SHOWN:])])
+        fill(self.upgraded, [(lately(at), what, paid) for at, what, paid, _ in reversed(done[-SHOWN:])])
 
     def add_news(self, news) -> None:
         for at, message in news:

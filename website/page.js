@@ -6,7 +6,7 @@
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-2.7.0-Web-Setup.exe", SHA256 = "C48A90AC3D8A1FF6B62140172C85DD81F464B67A232B7D48714ED7BF9462E0D7";
+  const SETUP = "NightRaider-2.8.0-Web-Setup.exe", SHA256 = "C48A90AC3D8A1FF6B62140172C85DD81F464B67A232B7D48714ED7BF9462E0D7";
 
   const $ = id => document.getElementById(id), fmt = Demo.fmt, { make } = Copy;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -17,11 +17,11 @@
     ["drop", "It drops the army on the side with the loot", "Elixir storages glow pink, so the app can find them in the picture. It picks a side close to them and sends in everything that is loaded: troops, siege machine and heroes.", "Dragons, balloons and a hero lined up along the side of a base that is closest to its elixir storages"],
     ["spells", "It casts spells where the troops fight", "Health bars show where your army is being hit. The spells go there in three waves, and the heroes use their abilities.", "Dragons with health bars fight inside glowing rings"],
     ["leave", "It leaves when the loot dries up", "The app knows how much loot your attacks bring per second. When a battle falls below that, it ends the battle and looks for the next base.", "A base in ruins, dragons that fly away, and a small chart of loot per second that falls below a dashed line"],
-    ["home", "It puts the loot into the village", "Back home it empties the mines, collectors and drills, and starts the upgrades that it can pay for: heroes, laboratory, buildings and walls, in the order you choose. Then it starts again.", "A village where coins rise from the mines and a wall changes its colour piece by piece"],
+    ["home", "It puts the loot into the village", "Back home it starts the upgrades that it can pay for: heroes, laboratory, buildings and walls, in the order you choose. Once an hour it also empties the mines, collectors and drills. Then it starts again.", "A village where coins rise from the mines and a wall changes its colour piece by piece"],
   ];
   const CARES = [
     ["guard", "In the attack", "A small base with a storage of each kind and its loot as two numbers", ["Uses the army that is loaded in the game, with heroes, siege machine and spells", "Takes gold or elixir when the game offers a reward in the middle of a battle", "Opens the star bonus", "Counts what each attack brought, the bonus included"]],
-    ["village", "In the village", "Mines with rising coins and a wall that is partly upgraded", ["Empties mines, collectors and drills between two attacks", "Upgrades heroes, laboratory, buildings and walls in your order, and leaves as many builders free as you want", "Always keeps as much in the storages as you want", "Never spends gems and presses nothing in a message about money"]],
+    ["village", "In the village", "Mines with rising coins and a wall that is partly upgraded", ["Empties mines, collectors and drills once an hour", "Upgrades heroes, laboratory, buildings and walls in your order, and leaves as many builders free as you want", "Always keeps as much in the storages as you want", "Never spends gems and presses nothing in a message about money"]],
     ["through", "Through the night", "A phone shows the village while the monitor counts down the seconds", ["Loads the game again when the connection is lost", "Waits for forced breaks and maintenance to end", "Gives way when you open the game on your phone, and goes on later if you want that", "Tries again after a problem and keeps the PC awake while it farms"]],
     ["hands", "In your hands", "A large F8 key", ["F8 stops it from anywhere, your mouse stays free", "Starts and stops from your phone, and tells you there how it is going", "Stops after a number of attacks, after a time, at full storages or when no wall is left", "Sends reports into your own Discord server, if you want them", "Shows what every hour, day and run brought, and all of it together since the first one"]],
   ];
@@ -40,7 +40,7 @@
       ["End when nothing is destroyed for", "25 s", "For an army that is stuck or gone."],
     ]],
     ["Between attacks", [
-      ["Empty the mines, collectors and drills", "On", "One tap for each kind of loot that is ready."],
+      ["Empty the mines, collectors and drills", "On", "Once an hour, with one tap for each kind of loot that is ready."],
       ["What the loot goes into", "Walls", "Heroes, laboratory, buildings, walls and pets, in any order, and hero equipment with ores. Only walls are switched on at first."],
       ["In each of these, start with", "Nothing", "Names of upgrades, such as archer, army camp. No other one of the same kind is started before them, and their loot is kept."],
       ["Builders always free", "1", "Heroes and buildings never take these. Walls need one, but only for a moment."],
@@ -86,6 +86,7 @@
   ];
   const FIVE = ["Version of Night Raider: ", "What I wanted to do: ", "What the app said last: ", "Size and shape of the game window: ", "Since when it happens: "].join("\n");
   const CHANGES = [
+    ["2.8", "The page History tells in words what the bot did for each account: how much it brought, what it bought, how much of the loot did not fit into full storages, and how it ended. Write “report” on your phone, and you get the same about the last 24 hours. The page Lifetime shows what all the loot went into. When you use another window of the game in the middle of a battle, the bot goes on with that battle afterwards. Before, it only watched the rest of it. The mines are emptied once an hour now, because the time for that brings more in a battle. After a start, a game that has lost its connection is loaded at once. When the game takes a drag through the Build list for a tap, the bot closes the window that opens, and goes on. If the PC is shut down just while your settings are saved, they stay whole."],
     ["2.7", "Buys walls four at a time. Looking for a wall in the Build list takes as long as looking for several, so it waits until there is loot for four, for up to six battles, and it remembers where in the list they are. In a village with many upgrades left, that saves half a minute after each battle. If you have set a daily start and a daily stop, no time limit ends the farming between them, and an account that already farms when its daily start comes just goes on."],
     ["2.6", "Can take a break while your storages are full and nothing can be bought, because what a battle brings would be lost. It goes on by itself when the next builder is done, or when you have spent something. These breaks do not count in the loot per hour. The numbers of an account go on after an update, after a short pause and when the app is opened again, so in the morning you see what the whole night has brought, and since when."],
     ["2.5", "Goes on as soon as the game does. The bot knows each page again by its button, so it presses that right when it shows up, instead of reading the whole page first. Windows no longer slows it down to save power while other windows are in front, and it uses more of a strong processor, so it reads about twice as fast. Buys walls and starts upgrades with less waiting, too."],

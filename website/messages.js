@@ -39,7 +39,7 @@ const Messages = (() => {
       ["The battle did not finish, so I stopped.", "After five minutes the game still showed the battle, although it should be over by then. Look what the game shows, then start again."],
     ]],
     ["In the village", [
-      ["Emptied your mines and collectors: 109,212 gold, 101,135 elixir.", "What was waiting there. One tap empties all mines, collectors or drills of a kind."],
+      ["Emptied your mines and collectors: 109,212 gold, 101,135 elixir.", "What was waiting there. One tap empties all mines, collectors or drills of a kind. The bot does that once an hour, because the same time brings more in a battle."],
       ["Upgraded a wall for 3,200,000 gold.", "One piece of the wall is a level higher. It was paid with gold or elixir, never with gems."],
       ["Upgraded 3 walls for 9,600,000 gold.", "There was enough for several pieces of the same level, so the app selected them together with “Upgrade More” in the game and paid once for all."],
       ["Walls: all your builders are busy.", "A wall needs a free builder, if only for a moment. The app looks again after the next battle."],
@@ -57,6 +57,7 @@ const Messages = (() => {
       ["Walls: I found none in the Build list, so I look once more after the next battle.", "One look can miss a wall. When the next one finds none either, the app knows that none is left."],
       ["Walls: I found none in the Build list that there is enough loot for.", "The game writes a price in red when it is too high, and in a small window that can hardly be read. The app looks again when there is a quarter more loot."],
       ["Storages: gold and elixir are full. What the next battles bring of it is lost, until something is bought.", "Three battles in a row brought loot, and the numbers stayed the same. So everything that the loot can go into is done, too expensive for your storages, or waits for a builder. Free the last builder, or let the bot attack with another account. It can also take a break until something can be bought: that is a switch on the page Time."],
+      ["Storages: there is room again.", "There is less in your storages than before, although the bot has bought nothing: you have spent something yourself. What the next battles bring fits in again."],
     ]],
     ["When it upgrades", [
       ["Looking for upgrades: heroes.", "Enough gold, elixir or dark elixir has come together for the next upgrade, or a builder has just finished. So the app opens the Build menu and looks through that page."],
@@ -80,12 +81,12 @@ const Messages = (() => {
       ["The game window was closed. Open it again and I go on by myself. It can stay behind other windows.", "The app waits until Clash of Clans is open again, and goes on when your village is loaded."],
       ["You use another window of the game, and a press always goes to the one that was used last. I go on here when you use another program, or after a minute without mouse and keyboard.", "Google Play Games gives every click to the window of the game that was used last, whichever one it was meant for. So the bot would press in the village where you are playing. It waits instead. Your time limit keeps running."],
       ["Play Games does not pass my presses on to this window of the game. I go on here when you use another program, or after a minute without mouse and keyboard.", "The app asked Google Play Games for this window, and it did not answer. The app asks again every second."],
-      ["It is the turn of this window again.", "You do not use the other window any more, so the bot goes on here."],
+      ["It is the turn of this window again.", "You do not use the other window any more, so the bot goes on here, also in the middle of a battle."],
       ["This is the Builder Base. I take the boat to your village.", "The game was left in the Builder Base when the bot started. It only farms in the main village, so it zooms out and takes the boat there."],
       ["I do not get out of the Builder Base. Take the boat to your village, and I go on there.", "The bot did not find the boat in three tries. Tap on it yourself: it lies in the water at the upper right. The bot looks again after a few minutes."],
       ["The game window shows only black. Open it again and I go on by myself. It can stay behind other windows.", "Windows gave the app an empty picture, perhaps because the PC is locked. It goes on as soon as there is something to see."],
       ["I can see the game again.", "The window is back. The app looks at the screen and goes on from there."],
-      ["The game lost its connection. I load it again in 15 seconds.", "It loads the game after 15 seconds, then after one minute, then after five. If the connection still does not hold, that counts as a problem."],
+      ["The game lost its connection. I load it again in 15 seconds.", "It loads the game after 15 seconds, then after one minute, then after five. Right after a start it does not wait at all. If the connection still does not hold, that counts as a problem."],
       ["The game is open on another device. I load it here again in 1 minute.", "You opened the village on your phone, for example. The app waits as long as you set and then takes the game back, so your phone is logged out."],
       ["The game cannot be played for a while (maintenance). I go on when that is over.", "Supercell works on its servers, or the game wants you to take a break. The app looks again every few minutes."],
       ["The game shows a login. I press nothing there and go on when you are done.", "You sign in to an account, for example. The app never touches such a page. It looks again every minute and goes on once your village is there."],
@@ -97,8 +98,8 @@ const Messages = (() => {
       ["Your phone says: stop now.", "It stops as if you had pressed Stop. If you did not write that, press “New link” on the page Phone: then the old link does nothing any more."],
     ]],
     ["New versions", [
-      ["2.7.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
-      ["2.8.0 did not work here, so 2.7.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
+      ["2.8.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
+      ["2.9.0 did not work here, so 2.8.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
     ]],
     ["When it stops", [
       ["Stopped by you.", "You pressed Stop or F8."],

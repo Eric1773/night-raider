@@ -630,6 +630,20 @@ def test_with_full_storages_no_wall_in_the_list_means_that_none_is_left(capsys):
     assert said.count("Storages: gold and elixir are full. What the next battles bring of it is lost, until something is") == 1
 
 
+def test_says_when_there_is_room_in_the_storages_again(capsys):
+    class Spends(FakeGame):
+        """The player buys something by hand after the sixth battle."""
+        def tap(self, x, y):
+            before = self.state
+            super().tap(x, y)
+            if before == "results" != self.state and len(self.attacked) == 6:
+                self.have, self.most = {"gold": 200_000, "elixir": 200_000}, None
+
+    play(Spends([RICH], storages=(1_400_000, 1_300_000), most=1_500_000), max_attacks=8, walls=False)
+    said = [line.partition(".")[0] for line in capsys.readouterr().out.splitlines() if line.startswith("Storages: ")]
+    assert said == ["Storages: gold and elixir are full", "Storages: there is room again"]
+
+
 def test_leaves_walls_alone_after_three_visits_that_bought_nothing():
     game = FakeGame([RICH], storages=(9_000_000, 9_000_000), walls=[(3_200_000, 9)], stuck=True)
     pictures = []
@@ -655,6 +669,19 @@ def test_empties_the_mines_and_collectors(reader, one_by_one, taps):
     bot, _ = play(game, reader, max_attacks=1, walls_keep=0)
     assert not game.mines and len(game.bubble_taps) == taps and bot.collected == [2 * IN_MINE, 2 * IN_MINE]
     assert game.upgraded == [(3_200_000, "gold")] and game.attacked == [RICH]       # a wall with what was in the mines
+
+
+@pytest.mark.parametrize("apart, times", [(400, 1), (1_900, 2)])
+def test_empties_the_mines_once_an_hour(apart, times):
+    class Digs(FakeGame):
+        """There is always something in the mines, and it takes long to find a base."""
+        def search(self):
+            self.mines, self.now = list(MINES), self.now + apart
+            super().search()
+
+    game = Digs([RICH], mines=MINES)
+    play(game, max_attacks=3, walls=False)
+    assert len(game.bubble_taps) == 3 * times
 
 
 def test_leaves_the_mines_alone_when_storages_are_full_or_it_should():
@@ -729,6 +756,15 @@ def test_goes_on_after_a_lost_connection(reader):
     assert "losing its connection" in reason and bot.problem
     _, reason = play(FakeGame([RICH], offline=1, behind="results"), reader, max_attacks=2)
     assert reason == "Reached the attack limit."
+
+
+def test_loads_the_game_at_once_after_a_start(capsys):
+    """Nobody has played for a while, so the game says that it has lost its connection. Later, somebody else may play."""
+    for state, seconds in (("offline", ""), ("home", " in 15 seconds")):
+        game = FakeGame([RICH], offline=1)
+        game.state, game.behind = state, "home"
+        assert play(game, max_attacks=2)[1] == "Reached the attack limit."
+        assert f"The game lost its connection. I load it again{seconds}." in capsys.readouterr().out
 
 
 def test_gives_way_to_another_device(reader):
@@ -912,14 +948,32 @@ FIGHTING = lambda game: game.state == "battle" and game.now - game.begun > 15   
 DROPPING = lambda game: game.state == "battle"                                      # the first troop has landed
 
 
-@pytest.mark.parametrize("when, counted", [
-    (FIGHTING, 2), (DROPPING, 1), (lambda game: game.state == "home" and game.attacked, 2),
-    (lambda game: game.state == "scout" and game.now > game.clouds, 2)])
-def test_waits_while_the_window_is_minimized(when, counted):
+@pytest.mark.parametrize("when", [
+    FIGHTING, DROPPING, lambda game: game.state == "home" and game.attacked,
+    lambda game: game.state == "scout" and game.now > game.clouds])
+def test_waits_while_the_window_is_minimized(when):
     game = FakeGame([RICH], away=(when, 400), slow=1)
     bot, reason = play(game, max_attacks=2)
     assert reason == "Reached the attack limit." and not bot.problem and bot.attacks == 2
-    assert game.now > 400 and len(game.attacked) == 4 - counted     # one that was not finished does not count
+    assert game.now > 400 and len(game.attacked) == 2
+
+
+CASTING = lambda game: game.state == "battle" and sum(game.spells) == 5         # in the middle of the first spells
+USING = lambda game: 0 < game.abilities < 4             # in the middle of the hero abilities
+AROUND = lambda game: game.state == "battle" and game.camera        # the map is moved for the troops at the bottom
+HEROES = lambda game: game.state == "battle" and len(game.heroes) == 2
+
+
+@pytest.mark.parametrize("when", [DROPPING, AROUND, HEROES, CASTING, USING])
+@pytest.mark.parametrize("deploy", ["all_sides", "one_side"])
+def test_goes_on_with_a_battle_that_was_interrupted(when, deploy, capsys, monkeypatch):
+    monkeypatch.setattr(Bot, "pace", lambda bot: 10_000)            # a new battle brings more than the rest of this one
+    game = FakeGame([RICH], elsewhere=(when, 4), trickle=0.002)
+    bot, _ = play(game, max_attacks=1, deploy=deploy, walls=False)
+    assert (game.elsewhere is None) == ((when, deploy) != (AROUND, "one_side"))             # it was interrupted
+    assert not any(game.troops) and not any(game.spells) and game.heroes == set("QWER") and abs(game.camera) < 0.01
+    assert bot.attacks == len(game.attacked) == 1 and bot.gold > 0 and game.now < 100
+    assert "Only a little loot still comes in, ending the battle." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("title", ["Buildings & Heroes", "Buildings € Heroes"])      # as it is read in a small window
@@ -936,13 +990,13 @@ def test_the_time_limit_and_stop_also_count_while_the_window_is_minimized():
     assert reason == "Reached the time limit." and game.now < 700
 
 
-@pytest.mark.parametrize("when, counted", [
-    (DROPPING, 1), (lambda game: game.state == "results", 2), (lambda game: game.state == "home" and game.attacked, 2)])
-def test_waits_while_clicks_go_to_another_window_of_the_game(when, counted, capsys):
+@pytest.mark.parametrize("when", [
+    DROPPING, lambda game: game.state == "results", lambda game: game.state == "home" and game.attacked])
+def test_waits_while_clicks_go_to_another_window_of_the_game(when, capsys):
     game = FakeGame([RICH], elsewhere=(when, 400), slow=1)
     bot, reason = play(game, max_attacks=2)
     assert reason == "Reached the attack limit." and not bot.problem and bot.attacks == 2
-    assert game.now > 400 and len(game.attacked) == 4 - counted
+    assert game.now > 400 and len(game.attacked) == 2
     said = capsys.readouterr().out
     assert said.count("You use another window of the game. I go on here when you use another program, or after a minute") == 1
     assert said.count("It is the turn of this window again.") == 1 and "see the game" not in said

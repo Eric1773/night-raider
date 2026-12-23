@@ -1,7 +1,7 @@
 /* The app, to try out: a made-up village, a small game, and a bot that plays it with the rules and the words of the real
    app. Six seconds of the game pass in one second here. */
 const Demo = (() => {
-  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.7.0";
+  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.8.0";
   const HP = { hall: 6, gold: 4.5, elixir: 4.5, mine: 2, drop: 2, cannon: 3.2, tower: 2.8, crystal: 3.2, mortar: 3, hut: 1.2, camp: 2 };
   const HITS = { cannon: 0.75, tower: 0.7, crystal: 0.95, mortar: 0.45 };
   const TROOPS = {
@@ -495,7 +495,7 @@ const Demo = (() => {
       const g = this.game, c = this.cfg;
       g.show("home", g.home);
       yield 0.7;
-      if (c.collect && this.attacks % 2 === 0) {
+      if (c.collect && this.attacks % 40 === 0) {            // once an hour
         const mines = g.home.items.filter(it => it.kind === "mine" || it.kind === "drop"), got = [0, 0];
         for (const it of mines) {
           const k = it.kind === "mine" ? 0 : 1, some = Math.round(rand(14_000, 38_000));

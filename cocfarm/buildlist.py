@@ -233,6 +233,10 @@ class BuildList:
             if screen.list_open(self.bot.frame):
                 return number > 0
             button = screen.find(self.read(CORNER), "build")
+            if button is None and screen.window_open(self.bot.frame):
+                self.bot.trace("The window of an upgrade is in the way. The game took a drag for a tap. I close it.")
+                self.close()
+                button = screen.find(self.read(CORNER), "build")
             if button is None:
                 raise Unsure("I did not find the Build button.")
             self.bot.tap((button[0], button[1] - 0.05))

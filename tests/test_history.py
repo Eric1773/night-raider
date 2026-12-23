@@ -2,8 +2,8 @@ import time
 
 import pytest
 
-from cocfarm import history
-from cocfarm.history import History, by_account, growth, night, records, total
+from cocfarm import history, story
+from cocfarm.history import Bought, History, bought, by_account, growth, night, records, total
 
 LOG = """\
 2026-12-22 01:10:00  Attacking: 805,310 gold, 690,220 elixir.
@@ -23,6 +23,7 @@ LOG = """\
 2026-12-22 03:12:00  Battle 1 over: 900,000 gold, 800,000 elixir, bonus included.
 2026-12-22 03:12:20  Upgraded 14 walls for 3,500,000 elixir.
 2026-12-22 03:12:30  Walls: not enough loot for the next one yet. It costs 250,000.
+2026-12-22 03:12:35  Looking for upgrades: heroes.
 2026-12-22 03:12:40  Started the upgrade of Archer Queen for 112,000 dark elixir.
 2026-12-22 03:12:50  Upgraded the equipment Fire Heart for 840 shiny ore and 100 glowy ore.
 2026-12-22 03:12:55  Heroes: the next one costs 80,000 dark elixir. There is not enough yet.
@@ -54,8 +55,8 @@ def test_the_runs_in_a_log(log):
     assert cut_off.battles == [(moment("02:00:20"), 400_000, 300_000)]
     assert last.reason == "Stopped by you." and last.walls == [(moment("03:12:20"), 14, 3_500_000)]
     assert last.mines == [(moment("03:00:09"), 9_835, 1_165)]
-    assert last.upgrades == [(moment("03:12:40"), "Archer Queen", "112,000 dark elixir"),
-                             (moment("03:12:50"), "Fire Heart", "840 shiny ore and 100 glowy ore")] and not old.upgrades
+    assert last.upgrades == [(moment("03:12:40"), "Archer Queen", "112,000 dark elixir", "heroes"),
+                             (moment("03:12:50"), "Fire Heart", "840 shiny ore and 100 glowy ore", "equipment")] and not old.upgrades
     assert last.seen == [(moment("03:10:00"), 1_000_000, 1_000_000, True)] and cut_off.fights == []
     assert last.fights == [(moment("03:12:00"), 2_000_000, 1_700_000)]
 
@@ -90,7 +91,9 @@ def test_sums(log, tmp_path):
     made.read()
     everything = total(made.runs)
     assert (everything.gold, everything.elixir, everything.attacks) == (2_180_531, 1_800_000, 3)
-    assert (everything.walls, everything.paid, everything.skipped, everything.mined) == (15, 6_700_000, 1, 11_000)
+    assert (everything.walls, everything.skipped, everything.mined) == (15, 1, 11_000)
+    assert bought(made.runs) == {"walls": Bought(15, 6_700_000, 0, {"": 15}), "heroes": Bought(1, 0, 112_000, {"Archer Queen": 1}),
+                                 "equipment": Bought(1, 0, 0, {"Fire Heart": 1})}
     assert everything.loot == 3_980_531 and round(everything.an_attack) == 1_326_844
     assert everything.seconds == 150 + 1800 + 3600
     part = total(made.runs, moment("02:15:00"), moment("03:12:00"))     # from the first moment on, up to the last
@@ -210,3 +213,60 @@ def test_two_windows_of_the_game_at_once(tmp_path):
     assert total(made.runs, moment("05:25:00"), moment("05:35:00")).seconds == 600
     assert growth(made.runs) == [(moment("05:22:00"), 150_000, 160_000), (moment("05:23:00"), 1_050_000, 960_000)]
     assert {number: one.seconds for number, one in by_account(made.runs).items()} == {1: 1800, 2: 1800}
+
+
+FULL = """\
+2026-12-22 05:00:00  Started, version 2.8.0.
+2026-12-22 05:00:04  Account 1, level 187
+2026-12-22 05:02:00  Battle 1 over: 1,000,000 gold, 500,000 elixir, bonus included.
+2026-12-22 05:02:05  Storages: gold and elixir are full. What the next battles bring of it is lost, until something is bought.
+2026-12-22 05:04:00  Battle 2 over: 1,000,000 gold, 500,000 elixir, bonus included.
+2026-12-22 05:04:04  Upgraded 2 walls for 6,000,000 gold.
+2026-12-22 05:06:00  Battle 3 over: 1,000,000 gold, 500,000 elixir, 9,000 dark elixir, bonus included.
+2026-12-22 05:06:04  Looking for upgrades: laboratory.
+2026-12-22 05:06:08  Started the upgrade of Haste Spell for 9,000,000 elixir and 20,000 dark elixir.
+2026-12-22 05:08:00  Battle 4 over: 1,000,000 gold, 500,000 elixir, bonus included.
+2026-12-22 05:08:01  Storages: gold is full. What the next battles bring of it is lost, until something is bought.
+2026-12-22 05:08:03  The game is open on another device. I load it here again in 1 minute.
+2026-12-22 05:10:00  Battle 5 over: 1,000,000 gold, 500,000 elixir, bonus included.
+2026-12-22 05:10:01  Storages: there is room again.
+2026-12-22 05:12:00  Battle 6 over: 1,000,000 gold, 500,000 elixir, bonus included.
+2026-12-22 05:12:01  Storages: gold is full. What the next battles bring of it is lost, until something is bought.
+2026-12-22 06:00:00  Stopped by you. Attacks: 6. Loot taken: about 6,000,000 gold, 3,000,000 elixir.
+2026-12-22 06:10:00  Started, version 2.8.0.
+2026-12-22 06:10:04  Account 1, level 187
+2026-12-22 06:12:00  Battle 1 over: 1,000,000 gold, 500,000 elixir, bonus included.
+"""
+
+
+def test_what_did_not_fit_into_the_storages(tmp_path):
+    (tmp_path / "log.txt").write_text(FULL, encoding="utf-8")
+    made = History(tmp_path / "log.txt")
+    made.read()
+    first, second = made.runs
+    assert first.lost == [(moment("05:04:00"), 1_500_000), (moment("05:06:00"), 500_000), (moment("05:10:00"), 1_000_000)]
+    assert total(made.runs).lost == 3_000_000 and second.lost == []           # a new run has to find it out again
+    assert bought(made.runs)["laboratory"] == Bought(1, 9_000_000, 20_000, {"Haste Spell": 1})
+
+
+def test_tells_what_a_bot_did(tmp_path):
+    (tmp_path / "log.txt").write_text(FULL, encoding="utf-8")
+    made = History(tmp_path / "log.txt")
+    made.read()
+    assert story.tell(made.runs, moment("05:00:00"), moment("06:05:00")) == [
+        "6 attacks in 1 hour brought 6.0 million gold, 3.0 million elixir and 9,000 dark elixir.",
+        "It bought 2 walls for 6.0 million and Haste Spell.", "3.0 million of the loot did not fit into the full storages.",
+        "Another device took over the game once.", "It ended on Dec 22, 6:00 AM: Stopped by you."]
+    assert story.tell(made.runs, moment("06:05:00"), farming=True) == [
+        "1 attack in 2 minutes brought 1.0 million gold and 500,000 elixir.", "It bought nothing.", "It is farming now."]
+    assert story.tell(made.runs, moment("07:00:00")) == ["It did not farm in this time."]
+    assert story.tell(made.runs, moment("06:11:00"), moment("06:11:30"), True) == ["It has just begun."]
+
+
+def test_names_only_some_of_many_upgrades():
+    run = history.Run(0, 9_000, upgrades=[(n, name, "5 gold", "buildings") for n, name in enumerate(
+        ["Cannon", "Cannon", "Mortar", "Air Bomb", "Archer Tower", "Air Sweeper", "Hidden Tesla", "Bomb Tower", "Eagle Artillery"])])
+    assert story.goods([run], 0, 99) == \
+        "It bought Cannon (2 times), Mortar, Air Bomb, Archer Tower, Air Sweeper and 3 other upgrades."
+    assert [story.length(seconds) for seconds in (0, 59, 3_600, 7_260, 40_000)] == [
+        "0 minutes", "1 minute", "1 hour", "2 hours and 1 minute", "11 hours and 7 minutes"]

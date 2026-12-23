@@ -169,6 +169,7 @@ button.n-view { cursor: pointer; }
 .n-total { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 14px 32px; align-items: center; }
 .n-main .n-ever { font: 700 clamp(26px, 3.5vw, 42px)/1.2 var(--t); color: var(--ink); font-variant-numeric: tabular-nums; }
 .n-share { display: flex; gap: 2px; height: 8px; margin: 5px 0; } .n-share i { background: linear-gradient(90deg, #b37d12, var(--g)); } .n-share i + i { flex: 1; background: linear-gradient(90deg, var(--e), #a8359a); }
+.n-story { color: var(--muted); } .n-story p { margin: 0 0 6px; } .n-story p:last-child { margin: 0; } .n-story b { color: var(--ink); margin-right: 5px; }
 .n-kinds { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; font: 600 13px var(--t); }
 .n-middle { display: grid; grid-template-columns: minmax(0, 9fr) minmax(0, 5fr); gap: 12px; }
 .n-curve { height: 210px; }

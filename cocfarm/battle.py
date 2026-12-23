@@ -163,6 +163,10 @@ class Battle:
         self.tap, self.taps, self.press, self.wait, self.clock = bot.tap, bot.taps, bot.press, bot.wait, bot.clock
         self.side = None                # where the heroes were dropped, and the troops unless they go on all sides
         self.cards = []                 # the places of the counters on the troop bar
+        self.army, self.troops = None, {}       # what was on it at the beginning, and which of that are troops
+        self.sent = ""                  # the keys of the heroes and the siege machine that were dropped
+        self.up = 0.0                   # how far the map is moved now, as a part of the picture
+        self.on = False                 # the whole army was dropped, and it counts as an attack
         self.picks = 0                  # presses on a battle reward
         self.ability_at = None          # when to use the hero abilities
         self.waves = []                 # the spells still to cast: how many of each card, for each wave
@@ -204,10 +208,14 @@ class Battle:
 
     # --- dropping the army --------------------------------------------------------------------------------------
     def deploy(self) -> None:
+        """Drop the whole army, or what is still there of it when the player has interrupted this."""
         sides = list(SIDES)
         random.shuffle(sides)                       # another side of the base each time
-        left = self.bar() or self.bar()
-        army = self.bot.army(left)
+        left, again = self.bar() or self.bar(), self.army is not None
+        army = left if again else self.bot.army(left)
+        if not again:
+            self.army = army
+            self.troops = dict(list(army.items())[:troop_types(army)]) if army and min(army) < FIRST else {}
         self.wait(max(0, self.begun + ZOOM - self.clock()))
         self.bot.trace(f"On the troop bar: {list(left.values())}" + (f", most likely {list(army.values())}" if army != left else ""))
         if self.cfg.deploy == "loot_side":
@@ -216,26 +224,28 @@ class Battle:
             close = closest_sides(storages, self.loot if any(self.loot) else (1, 1))
             sides.sort(key=lambda side: side not in close)
             self.bot.trace(f"{len(storages)} elixir storages seen, {len(close)} sides are close to the loot")
-        troops = dict(list(army.items())[:troop_types(army)]) if army and min(army) < FIRST else {}
-        done = False
+        done = again and not left                   # there was nothing more to drop
         if self.cfg.deploy == "all_sides" and army:
-            left, done = self._drop_around(troops, left)
-        if not left and not army:
+            left, done = self._drop_around({x: left_at(left, x) for x in self.troops} if again else self.troops, left)
+        if not left and not self.army:
             self._drop_blind(sides[0])
         elif not done:
             left = self._drop(sides, left)
         self.side = sides[0]
         for key, spot in zip(SIEGE_KEY + HERO_KEYS, along(self.side, 7)[1:6]):
+            if key in self.sent:
+                continue
             with self.bot.game.turn:
                 self.press(key)
                 self.wait(0.15)
                 self.tap(spot)
+            self.sent += key
             self.wait(0.15)
         self.landed_at = self.cast_at = self.clock()
         if self.cfg.hero_ability_seconds:
             self.ability_at = self.clock() + self.cfg.hero_ability_seconds
         if self.cfg.spells:                         # they are the other cards with a counter
-            spells = [max(n, left_at(left, x)) for x, n in {**left, **army}.items() if not left_at(troops, x)]
+            spells = [max(n, left_at(left, x)) for x, n in {**left, **army}.items() if not left_at(self.troops, x)]
             self.waves = share_out(spells) if spells else [[BLIND] * len(SPELL_KEYS)] * WAVES
 
     def _points(self, side) -> list[tuple[float, float]]:
@@ -244,6 +254,7 @@ class Battle:
     def _drop_around(self, troops: dict[float, int], left: dict[float, int]) -> tuple[dict[float, int], bool]:
         """Drop these troops all the way around the base: of each kind first those for the part that can be seen, then the map
         is moved up for the others. Returns what is left on the bar, and whether it has no troops any more."""
+        self._move_back()
         first = min(troops, default=0.2)
         known = {round((x - first) / CARD): n for x, n in troops.items()}
         cards = [(key, first + i * CARD, known.get(i, SOME)) for i, key in enumerate(TROOP_KEYS[:max(known, default=0) + 1])]
@@ -253,7 +264,7 @@ class Battle:
             left = self._drop_at(key, around(seen))
             rest[card] = max(many - seen, left_at(left, card))
         moved = self._move_map(*MOVE_UP)
-        up = moved[1] if moved else MOVE_UP[1][1] - MOVE_UP[0][1]       # as far as it was dragged, if that cannot be seen
+        up = self.up = moved[1] if moved else MOVE_UP[1][1] - MOVE_UP[0][1]     # as far as it was dragged, if that is not seen
         if moved and up < -0.05:
             for key, card, _ in cards:
                 while many := rest[card]:
@@ -261,8 +272,7 @@ class Battle:
                     rest[card] = left_at(left, card)
                     if rest[card] >= many:
                         break                       # nothing lands there
-        if abs(up) > 0.01:
-            self.bot.drag((0.5, 0.3), (0.5, 0.3 - up))
+        self._move_back()
         self.bot.trace(f"Around the base: {[many for _, _, many in cards]}, the map moved by {moved and round(up, 2)}, "
                        f"left {list(rest.values())}")
         return left, len(known) == len(cards) and not any(rest.values())
@@ -281,6 +291,11 @@ class Battle:
         self.bot.drag(start, end)
         self.wait(0.2)
         return screen.moved(before, self.bot.game.grab())
+
+    def _move_back(self) -> None:
+        if abs(self.up) > 0.01:
+            self.bot.drag((0.5, 0.3), (0.5, 0.3 - self.up))
+        self.up = 0.0
 
     def _drop(self, sides: list, left: dict[float, int]) -> dict[float, int]:
         """Drop all troops, on the first of these sides. Another one comes to the front if nothing lands there. Returns
@@ -330,9 +345,9 @@ class Battle:
     def _abilities(self) -> None:
         """Use the hero abilities once their time has come: a second press of a hero's key."""
         if self.ability_at is not None and self.clock() >= self.ability_at:
-            self.ability_at = None
             for key in HERO_KEYS:
                 self.press(key)
+            self.ability_at = None
 
     def _follow(self) -> None:
         """Cast the next wave of spells when the fight has begun, or has moved on from where the last wave works."""
@@ -347,10 +362,10 @@ class Battle:
             due = len(beyond) > len(fight) / 2
         if waited < soonest or not (due or waited > latest):
             return
-        wave, number = self.waves.pop(0), WAVES - len(self.waves)
+        wave, number = self.waves[0], WAVES + 1 - len(self.waves)
         depth = 0.1 + 0.15 * number                 # of the way to the middle, when no fight can be seen
         blind = [(x + (CENTRE[0] - x) * depth, y + (CENTRE[1] - y) * depth) for x, y in along(self.side, 5)[1:4]]
-        self.cast_on = places = spell_places(fight or blind, max(wave, default=1) or 1)
+        places = spell_places(fight or blind, max(wave, default=1) or 1)
         for key, n in zip(SPELL_KEYS, wave):
             if n:
                 with self.bot.game.turn:
@@ -361,9 +376,10 @@ class Battle:
                         self.wait(0.1)
         self.bot.trace(f"Spells {number}/{WAVES}: {wave} at " + ", ".join(f"({x:.2f}, {y:.2f})" for x, y in places)
                        + f", {len(fight)} fights seen")
-        self.cast_at = self.clock()
-        if not self.waves:
+        self.cast_on, self.cast_at = places, self.clock()
+        if number == WAVES:
             self._empty(places)
+        self.waves.pop(0)                           # not before it is cast: the player can interrupt it
 
     def _empty(self, places) -> None:
         """Cast what is still there after the last wave: a counter that was not read, or a spell that did not land."""
