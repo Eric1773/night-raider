@@ -31,7 +31,8 @@ class FakeGame:
     `blocked`: "side" (the top left takes no troops) or "all".
     `rewards`: how much loot is taken when the game offers a choice of rewards. `walls`: [price, how many] per level.
     `sale`: the window to confirm also shows the old price of the wall, crossed out: twice as much.
-    `alone`: "Upgrade More" does not work. `selects`: it selects at most so many walls.
+    `alone`: "Upgrade More" does not work. `selects`: it selects at most so many walls. `smeared`: how many are selected
+    cannot be read above the buttons. `rings`: there is one more button, for wall rings.
     `goblin`: the free builder is one that works for gems. `stuck`: Confirm buys nothing. `loot_after`: seconds until
     the troops reach the loot. `slow`: seconds until the numbers of the village show up after a battle. `jumps`: buying
     a wall leaves the Build list at its end. `closes`: how many times the player's click closes the list.
@@ -57,8 +58,8 @@ class FakeGame:
                  mines=(), one_by_one=False, full=(), offline=0, window=False, globes=(), trickle=0, triple=False,
                  label="", dark=0, hangs=False, cooldown=0,
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
-                 alone=False, selects=99, war=False, cut=None, players=(), spells=(5, 1)):
-        self.sale, self.alone, self.selects = sale, alone, selects
+                 alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1)):
+        self.sale, self.alone, self.selects, self.smeared, self.rings = sale, alone, selects, smeared, rings
         self.many, self.asked, self.rounds = None, None, []         # walls selected together, the question, what was upgraded
         self.away, self.away_until = away, 0
         self.war, self.at_war, self.cut, self.players = war, False, cut, players
@@ -186,6 +187,20 @@ class FakeGame:
         """How far the Build list can be scrolled."""
         return 0.08 * len(self.rows()) - 0.6
 
+    def there(self):
+        """How many walls have the level of the selected ones."""
+        return next((w[1] for w in self.walls if w[0] == self.chosen), self.many)
+
+    def bar(self):
+        """The buttons of the selected wall, or of several, and where they are: side by side around the middle. The ones that
+        add walls are only there while there are so many more of them, and the last one takes wall rings."""
+        names = ["info", "row", "more", "gold", "elixir"]
+        if self.many:
+            more = self.there() - self.many
+            names = ["-1", *["+10"] * (more >= 10), *["+1"] * (more >= 1), "gold", "elixir"]
+        names += ["rings"] * self.rings
+        return [(name, 0.502 + 0.0805 * (i - (len(names) - 1) / 2)) for i, name in enumerate(names)]
+
     def tap_village(self, x, y):
         """The Build list and walls. True if the tap was for them; a tap outside a window closes it."""
         if self.missing:                            # nothing but its own buttons and the back key works now
@@ -226,17 +241,17 @@ class FakeGame:
                 self.asked = None
             return True
         if self.chosen and not self.listed and abs(y - 0.8) < 0.06:
-            kind = "gems" if self.goblin else "gold" if x < 0.62 else "elixir"
-            if abs(x - 0.58) < 0.035 or abs(x - 0.66) < 0.035:
+            button = next((b for b, at in self.bar() if abs(x - at) < 0.035), None)
+            assert button, f"pressed between two buttons at {x:.3f}: that selects what is behind them"
+            if button in ("gold", "elixir"):
+                kind = "gems" if self.goblin else button
                 if self.many:
                     self.asked = (self.many * self.chosen, kind)
                 else:
                     self.window = (self.chosen, kind)
             elif self.many:
-                more = -1 if abs(x - 0.34) < 0.035 else 10 if abs(x - 0.42) < 0.035 else abs(x - 0.50) < 0.035
-                there = next(w[1] for w in self.walls if w[0] == self.chosen)
-                self.many = max(1, min(self.many + more, there, self.selects))
-            elif abs(x - 0.50) < 0.035 and not self.alone:
+                self.many = max(1, min(self.many + {"-1": -1, "+10": 10, "+1": 1}[button], self.there(), self.selects))
+            elif button == "more" and not self.alone:
                 self.many = 1
             return True
         if self.listed and x > 0.73:
@@ -418,17 +433,18 @@ class FakeGame:
                 d.rectangle((x - 4, y + 10, x + 4, y + 14), box)
                 d.ellipse((x - 9, y - 9, x + 8, y + 8), {**COLOURS, "dark elixir": (45, 38, 55)}[kind], (0, 0, 0))
         if self.chosen and self.state == "home" and not self.listed:
-            text(f"Wall (Level 15)x {self.many}" if self.many else "Wall (Level 15)", 640, 514)
-            for label, at in (("Upgrade", 0.58), ("Upgrade", 0.66), *((("Add Wall", 0.42), ("Add Wall", 0.50)) if self.many else
-                                                                      (("Info", 0.34), ("Select", 0.42)))):
-                text(label, at * W, 604, 18)
-            text("Remove" if self.many else "Upgrade", (0.34 if self.many else 0.50) * W, 594, 15)
-            text("Wall" if self.many else "More", (0.34 if self.many else 0.50) * W, 615, 15)
-            if not self.many:
-                d.rectangle((0.505 * W, 0.745 * H, 0.525 * W, 0.775 * H), COLOURS["gold"])      # its picture, no price
-            on_button(self.chosen * (self.many or 1), "gold", 0.58 * W)
-            on_button(self.chosen * (self.many or 1), "elixir", 0.66 * W)
-            d.rectangle((0.693 * W, 0.74 * H, 0.71 * W, 0.8 * H), (235, 165, 40))       # golden walls beside the button
+            title = "Wall (Level 15)" + f"x {self.many}" * bool(self.many)
+            text(title.replace("5)x ", "S)x!") if self.smeared else title, 640, 514)
+            labels = {"-1": "Remove\nWall", "+10": "Add Wall", "+1": "Add Wall", "info": "Info", "row": "Select\nRow",
+                      "more": "Upgrade\nMore"}
+            for button, at in self.bar():
+                d.rectangle(((at - 0.036) * W, 0.74 * H, (at + 0.036) * W, 0.865 * H), (120, 112, 96), (30, 30, 30))
+                text(labels.get(button, "Upgrade"), at * W, 604, 15 if "\n" in labels.get(button, "") else 18)
+                if button in ("gold", "elixir"):
+                    on_button(self.chosen * (self.many or 1), button, at * W)
+                if button == "more":                                                    # its picture, no price
+                    d.rectangle(((at + 0.003) * W, 0.745 * H, (at + 0.023) * W, 0.775 * H), COLOURS["gold"])
+            d.rectangle((0.74 * W, 0.74 * H, 0.76 * W, 0.8 * H), (235, 165, 40))        # golden walls beside the buttons
         if self.listed and self.state == "home":
             d.rectangle((0.73 * W, 0, W, H), (110, 95, 85))
             for name, amount, y in self.rows():

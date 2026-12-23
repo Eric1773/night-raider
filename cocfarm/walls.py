@@ -139,7 +139,7 @@ class Walls:
             self.slips += 1                                 # until it has gone well
             many = self._more(most)
         cost = many * self.price
-        place = found[kind] if many == 1 else screen.pay_buttons(self.bot.frame, self._read(BAR), cost).get(kind)
+        place = screen.pay_buttons(self.bot.frame, self._read(BAR), cost).get(kind)     # "Upgrade More" has moved it
         if not place:
             raise Unsure("I did not find its Upgrade button.")
         self.bot.tap(place)
@@ -176,20 +176,28 @@ class Walls:
 
     def _more(self, most: int) -> int:
         """Select so many walls of this level, or as many as there are. Returns how many are selected then."""
+        def selected(words):
+            return screen.selected_walls(words, self.price)
+
         start = screen.find(self._read(BAR), "upgrade more", "more")
         if start:
             self.bot.tap(start)
-        if not start or not self._until(screen.selected_walls, BAR):
+        many = start and self._until(selected, BAR)
+        if not many:
             return 1
-        add = sorted(screen.find_all(self._read(BAR), "add wall"))
-        if len(add) == 2:
-            for place, times in zip(add, divmod(most - 1, 10)):     # the left one adds ten, the right one adds one
-                for _ in range(times):
-                    self.bot.tap(place)
-                    self.bot.wait(0.4)
-        many = self._until(screen.selected_walls, BAR)
-        if not many or many > most:
-            raise Unsure("I could not select several of them.")
+        while many < most:
+            add, before = screen.add_wall(self._read(BAR)), many    # for ten walls, and for one
+            if not add:
+                break
+            ten = len(add) > 1 and most - many >= 10        # with few walls left it goes away, and the others move
+            for _ in range(1 if ten else min(most - many, 9)):
+                self.bot.tap(add[0 if ten else -1])
+                self.bot.wait(0.4)
+            many = self._until(selected, BAR)
+            if not many or many > most:
+                raise Unsure("I could not select several of them.")
+            if many <= before:
+                break
         return many
 
     def _paid(self, kind, cost, had) -> bool:

@@ -520,15 +520,32 @@ def _count(text: str) -> int:
     return int(text.translate(str.maketrans("ilo", "110", " ")))
 
 
-def selected_walls(words: list[Word]) -> int | None:
-    """How many walls are selected after "Upgrade More", from the line above the buttons: "Wall (Level 9) x 12"."""
+def selected_walls(words: list[Word], price: int = 0) -> int | None:
+    """How many walls are selected after "Upgrade More". If one costs `price`: from what all of them cost, the number on two
+    buttons. Or else from the line above, "Wall (Level 9) x 12", which is hard to read between walls."""
+    many = None
     for title in words:
-        if title.key.startswith("wall"):
+        if title.key.startswith("wall") and title.y < 0.75:
             line = sorted((w for w in words if abs(w.y - title.y) < 0.015), key=lambda w: w.x)
             text = re.sub(r"[^a-z\d]", "", "".join(w.text for w in line).lower().replace("×", "x"))
-            if many := re.search(r"level[\dilo]+x([\dilo]+)$", text):
-                return _count(many[1])
-    return None
+            if found := re.search(r"level.{1,3}x([\dilo]+)$", text):
+                many = _count(found[1])
+    if many is None and not add_wall(words) and not find(words, "remove", "remove wall", y=(0.75, 0.9)):
+        return None                                         # the buttons of a single wall
+    costs = [str(_number(w.text)) for w in _prices([w for w in words if 0.7 < w.y < 0.8 and 0.2 < w.x < 0.8])]
+    if len(costs) == 1:                                     # both were read as one number
+        costs = [costs[0][:len(costs[0]) // 2], costs[0][len(costs[0]) // 2:]]
+    if price and len(costs) == 2 and costs[0] == costs[1] and int(costs[0] or 1) % price == 0:
+        many = int(costs[0]) // price
+    return many
+
+
+def add_wall(words: list[Word]) -> list[tuple[float, float]]:
+    """The buttons that select more walls: for ten of them, if there are so many, and for one."""
+    both = find(words, "add wall add wall", y=(0.75, 0.9))
+    if both:                                                # their words were read as one
+        return [(both[0] - 0.04, both[1]), (both[0] + 0.04, both[1])]
+    return sorted(find_all(words, "add wall", y=(0.75, 0.9)))
 
 
 def walls_question(words: list[Word], price: int, kind: str) -> tuple[float, float] | None:

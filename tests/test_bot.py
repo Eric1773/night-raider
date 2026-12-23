@@ -266,6 +266,17 @@ def test_upgrades_several_walls_at_once(reader):
     assert game.upgraded[:16] == [(250_000, "elixir")] * 14 + [(500_000, "elixir")] * 2 and min(game.have.values()) >= 100_000
 
 
+@pytest.mark.parametrize("left, rounds, more", [(7, [4, 3], {}), (7, [4, 3], {"smeared": True, "rings": True}), (2, [2, 2], {}),
+                                                (24, [24], {"storages": (0, 82_000_000)}), (12, [12, 14], {"rings": True,
+                                                "storages": (0, 100_000_000)})])
+def test_presses_the_buttons_where_they_are_now(reader, left, rounds, more):
+    """With few walls of a level left, the button that adds ten is not there, so the others have other places."""
+    game = FakeGame([RICH], walls=[(3_200_000, left), (4_000_000, 318)], **{"storages": (14_702_019, 18_387_766), **more})
+    bot, reason = play(game, reader, max_attacks=1, walls_keep=5_000_000)
+    assert reason == "Reached the attack limit." and game.rounds[:2] == rounds and bot.walls_built == len(game.upgraded)
+    assert min(game.have.values()) >= 5_000_000 or game.have["gold"] < 5_000_000 and not more.get("smeared")
+
+
 @pytest.mark.parametrize("selects, rounds", [(5, [5, 5, 4]), (1, [1, 1])])
 def test_takes_as_many_walls_as_the_game_selects(selects, rounds):
     game = FakeGame([RICH], walls=[(250_000, 14)], storages=(0, 4_700_000), selects=selects)
@@ -371,9 +382,15 @@ def test_tries_several_walls_at_once_again_after_a_while():
 
 def test_reads_what_the_game_says_about_several_walls():
     """Words and places from a real PC."""
-    def title(text):
-        return screen.selected_walls([Word(text, .502, .716), Word("Add Wall", .381, .839), Word("Wall", .3, .85)])
+    more = [Word("Add Wall", .381, .839), Word("Add Wall", .462, .839), Word("Wall", .3, .85)]
+
+    def title(text, *others, price=0):
+        return screen.selected_walls([Word(text, .502, .716), *others, *more], price)
     assert [title(f"Wall (Level {t}") for t in ("9)x'1", "9)x 12", "10)x3", "9)x Il", "9) × 137", "9)")] == [1, 12, 3, 11, 137, None]
+    costs = Word("12 800 000", .542, .76, .06), Word("12800 000", .622, .76, .06)
+    assert title("Wall (Level IS)x!", *costs, price=3_200_000) == 4 and title("Wall (Level IS)x!", *costs, price=3_000_000) is None
+    assert title("Wall", Word("1280000012800000", .582, .76, .14), price=3_200_000) == 4
+    assert screen.selected_walls([Word("Wall (Level 9)", .502, .716), *costs], 3_200_000) is None
     row = [Word("II", .746, .557), Word("Wall x Il", .808, .605), Word("10", .746, .637), Word("100 000", .952, .63)]
     assert wall_rows(row) == [(100_000, (.808, .605), 11)]
     question = [Word("UpgRade Walls", .502, .34), Word("Do you really want to upgrade the selected", .501, .442),
