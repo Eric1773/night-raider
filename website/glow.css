@@ -1,0 +1,56 @@
+/* The look of version 2 on the whole page: a grid with light behind it, corners that are cut off, and light blue where something is on. */
+@media screen {
+  body { background: linear-gradient(rgba(139, 92, 246, .05) 1px, transparent 1px) 0 0 / 48px 48px, linear-gradient(90deg, rgba(139, 92, 246, .05) 1px, transparent 1px) 0 0 / 48px 48px, var(--black); }
+  .top { background: rgba(5, 3, 11, .88); backdrop-filter: blur(12px); box-shadow: 0 1px rgba(139, 92, 246, .35); }
+  .brand { letter-spacing: .06em; text-transform: uppercase; }
+  .top nav a { font: 500 15px var(--display); letter-spacing: .04em; border-radius: 0; } .top nav a[aria-current] { color: var(--cyan); box-shadow: inset 0 -2px var(--cyan); }
+  .hero { background: radial-gradient(900px 620px at 72% 46%, rgba(112, 56, 238, .34), transparent 72%), radial-gradient(520px 380px at 4% 100%, rgba(44, 230, 255, .1), transparent 72%); }
+  h1 { background: linear-gradient(100deg, #fff 30%, #b79dff 85%); background-clip: text; -webkit-text-fill-color: transparent; }
+  h2::before { content: ""; display: block; width: 72px; height: 3px; margin-bottom: 16px; background: linear-gradient(90deg, var(--cyan), rgba(44, 230, 255, 0)); }
+  .purple { background: radial-gradient(1200px 560px at 50% -80px, rgba(112, 56, 238, .5), transparent 72%), radial-gradient(760px 420px at 0 100%, rgba(44, 230, 255, .09), transparent 70%), radial-gradient(760px 420px at 100% 100%, rgba(255, 92, 207, .1), transparent 70%),
+    linear-gradient(rgba(139, 92, 246, .07) 1px, transparent 1px) 0 0 / 48px 48px, linear-gradient(90deg, rgba(139, 92, 246, .07) 1px, transparent 1px) 0 0 / 48px 48px, var(--purple); box-shadow: 0 -1px rgba(139, 92, 246, .35), 0 1px rgba(139, 92, 246, .35); }
+
+  /* cut corners: the rim is the box itself, and what is in front of it lies one pixel further in */
+  .button, .button.line::before { clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)); }
+  .button { border-radius: 0; background: var(--shine); font: 600 17px/1.2 var(--display); letter-spacing: .04em; }
+  .button:hover { background: linear-gradient(90deg, #7f4bff, #b067ff); }
+  .button:active { transform: translateY(1px); }
+  .button:focus-visible { outline: 0; box-shadow: inset 0 0 0 3px var(--cyan); }
+  .button.line, .button.line:hover, .button.line:active { position: relative; isolation: isolate; background: linear-gradient(135deg, #8f72ff, #4b378f); box-shadow: none; }
+  .button.line::before { content: ""; position: absolute; inset: 1.5px; z-index: -1; background: #0e0722; }
+  .button.line:hover::before { background: #25134f; }
+  .button.line:focus-visible::before { box-shadow: inset 0 0 0 2px var(--cyan); }
+  .button:disabled, .button[aria-disabled=true] { background: #241a42; color: #a295c9; }
+  .button.line:disabled::before { background: #0e0722; }
+  .menu { border: 1px solid #6a4fd0; border-radius: 0; font: 600 16px var(--display); }
+  :is(.picky, .reckon, .card, .overnight, .helping, #found), :is(.picky, .reckon, .card, .overnight, .helping, #found)::before { clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 20px 100%, 0 calc(100% - 20px)); }
+  :is(.picky, .reckon, .card, .overnight, .helping, #found) { position: relative; isolation: isolate; border-radius: 0; background: linear-gradient(135deg, var(--cyan), #5f45b4 26%, #2d1f5c 60%, #6b3fb0); }
+  :is(.picky, .reckon, .card, .overnight, .helping, #found)::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: linear-gradient(150deg, #1a0f38, #0c061c 70%); }
+  :is(.reckon, .overnight) { background: linear-gradient(135deg, var(--pink), #5f45b4 26%, #2d1f5c 60%, #6b3fb0); }
+  .own { border: 1px dashed #7d62e0; border-radius: 0; background: rgba(112, 56, 238, .08); } .own.over { border: 1px solid var(--cyan); }
+  .soon { border: 1px dashed #7d62e0; border-radius: 0; font-family: var(--display); }
+  .scroll, .stage canvas, .card-maker img, .card code { border-radius: 0; } .scroll th { background: #26174d; }
+  .stage canvas { clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 24px 100%, 0 calc(100% - 24px)); }
+  #film-time { left: 0; bottom: 0; padding: 9px 18px 9px 32px; border-radius: 0; background: rgba(5, 3, 11, .86); letter-spacing: .06em; clip-path: polygon(0 0, 100% 0, 100% 100%, 24px 100%, 0 calc(100% - 24px)); }
+  .window { border-radius: 10px; box-shadow: 0 0 0 1px #5d45ab, 0 0 110px -14px rgba(122, 60, 245, .75), 0 30px 60px -20px #000; }
+
+  .by { border-radius: 0; background: var(--black); box-shadow: inset 0 0 0 1px var(--line); } .by span { border-radius: 0; font: 600 16px var(--display); } .by input:checked + span { background: var(--shine); }
+  :is(.asks input, .mine select, .find input) { border: 1px solid #5d45ab; border-radius: 0; background: #080412; font-family: var(--display); }
+  :is(.asks input, .mine select, .find input):hover { border-color: #8f72ff; } :is(.asks input, .mine select, .find input):focus { outline: 0; border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan); }
+  .reads input { border-radius: 0; background: #0a0517; box-shadow: inset 0 0 0 1px #6a4fd0; clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px)); }
+  .reads input::before { border-radius: 0; background: var(--lilac); } .reads input:checked { background: #0c3a47; box-shadow: inset 0 0 0 1px var(--cyan); } .reads input:checked::before { background: var(--cyan); } .reads input:focus-visible { outline: 0; box-shadow: inset 0 0 0 3px var(--cyan); }
+  :is(.slide, .reel) input::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -7px; border-radius: 2px; transform: rotate(45deg); }
+  :is(.slide, .reel) input::-moz-range-thumb { width: 20px; height: 20px; border-radius: 2px; transform: rotate(45deg); }
+  .legend i, .hour i { border-radius: 0; }
+
+  .steps li::before { border-radius: 0; background: linear-gradient(135deg, var(--cyan), #6d35f0 45%, #9a4df5); clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); }
+  .steps li:not(:last-child)::after { border-left: 1px solid rgba(44, 230, 255, .35); }
+  .cares li::before, .card li::before { width: 7px; height: 7px; top: .55em; border-radius: 0; background: var(--cyan); }
+  #trail path { stroke: var(--cyan); stroke-width: 4; opacity: .75; }
+  .warn { background: linear-gradient(100deg, #3a12a0, #7a1f8f 60%, #b01d5e); box-shadow: inset 0 1px rgba(255, 92, 207, .7), inset 0 -1px rgba(255, 92, 207, .7); } .warn h2::before { background: linear-gradient(90deg, #fff, rgba(255, 255, 255, 0)); }
+  :is(.totals, .facts, .brings) dd { font-family: var(--display); }
+  .answers summary { font: 600 17px/1.35 var(--display); letter-spacing: .01em; } .answers summary:hover { color: var(--cyan); } .answers summary::after, .options summary::after { border-color: var(--cyan); border-width: 0 2px 2px 0; }
+  .versions dt { color: var(--lilac); }
+  footer { box-shadow: 0 -1px rgba(139, 92, 246, .35); }
+}
+@media (max-width: 860px) { .top nav a { font-size: 18px; } .top nav a[aria-current] { box-shadow: none; } }

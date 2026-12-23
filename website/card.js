@@ -1,29 +1,44 @@
 /* A picture of a night, to send to somebody: 1200 x 675, drawn from the same numbers as the chart. And the same night as a short film. */
 const Card = (() => {
-  const W = 1200, H = 675, INK = "#f3edff", SOFT = "#c9bfe4", BACK = "#0b0911";
+  const W = 1200, H = 675, INK = "#f1ecff", SOFT = "#bdb0e2", BACK = "#05030b", CYAN = "#2ce6ff", LILAC = "#b39bff";
   const text = (c, words, x, y, font, fill = INK, align = "left") => { c.font = font; c.fillStyle = fill; c.textAlign = align; c.textBaseline = "alphabetic"; c.fillText(words, x, y); };
-  const big = size => `400 ${size}px "Lilita One", sans-serif`, small = (size, weight = 500) => `${weight} ${size}px Figtree, sans-serif`;
+  const big = size => `700 ${size}px Oxanium, sans-serif`, small = (size, weight = 500) => `${weight} ${size}px Figtree, sans-serif`;
 
   const brand = (c, x, y, size) => { c.save(); c.beginPath(); c.roundRect(x, y, size, size, size * 0.22); c.clip(); c.translate(x, y); c.scale(size / 512, size / 512); World.icon(c); c.restore(); };
+
+  const cut = (c, x, y, w, h, size) => { c.beginPath(); c.moveTo(x, y); c.lineTo(x + w - size, y); c.lineTo(x + w, y + size); c.lineTo(x + w, y + h); c.lineTo(x + size, y + h); c.lineTo(x, y + h - size); c.closePath(); };
+  const dark = (c, w, h) => {      // the same ground as the page: nearly black, a fine grid, light from two corners
+    c.fillStyle = BACK; c.fillRect(0, 0, w, h);
+    for (const [x, y, r, colour] of [[w * 0.9, 0, w * 0.75, "rgba(122, 66, 255, .34)"], [0, h, w * 0.55, "rgba(44, 230, 255, .10)"]]) {
+      const light = c.createRadialGradient(x, y, 0, x, y, r); light.addColorStop(0, colour); light.addColorStop(1, "rgba(0, 0, 0, 0)");
+      c.fillStyle = light; c.fillRect(0, 0, w, h);
+    }
+    c.fillStyle = "rgba(140, 110, 255, .07)";
+    for (let x = 48; x < w; x += 48) c.fillRect(x, 0, 1, h);
+    for (let y = 48; y < h; y += 48) c.fillRect(0, y, w, 1);
+  };
+  const rim = (c, x, y, w, h, size) => { const g = c.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, CYAN); g.addColorStop(0.3, "#8a52ff"); g.addColorStop(1, "#ff5ccf"); c.strokeStyle = g; c.lineWidth = 2; cut(c, x, y, w, h, size); c.stroke(); };
 
   const draw = night => {
     const canvas = document.createElement("canvas"), c = canvas.getContext("2d"), f = Nights.facts(night), { amount, clock } = Nights;
     canvas.width = W; canvas.height = H;
-    c.fillStyle = BACK; c.fillRect(0, 0, W, H);
-    text(c, "One night of farming", 48, 96, big(54));
+    dark(c, W, H);
+    const shine = c.createLinearGradient(48, 0, 520, 0); shine.addColorStop(0, "#ffffff"); shine.addColorStop(1, LILAC);
+    c.fillStyle = CYAN; c.fillRect(48, 42, 64, 3);
+    text(c, "ONE NIGHT OF FARMING", 47, 92, big(42), shine);
     text(c, `${Nights.day(night.zero)}, ${clock(night.zero + night.battles[0][0])} to ${clock(night.zero + night.end)}`, 48, 136, small(25), SOFT);
 
     // the village at the end of the night, with the walls that were upgraded
     const film = new Replay.Film(document.createElement("canvas"), [540, 276]);
     film.load(night);
     film.draw(film.to);
-    c.save(); c.beginPath(); c.roundRect(612, 40, 540, 276, 18); c.clip(); c.drawImage(film.canvas, 612, 40); c.restore();
+    c.save(); cut(c, 612, 40, 540, 276, 26); c.clip(); c.drawImage(film.canvas, 612, 40); c.restore(); rim(c, 612, 40, 540, 276, 26);
 
     // the four numbers
     const numbers = [[amount(f.gold), "gold", "#c58a1a"], [amount(f.elixir), "elixir", "#d964d0"], [Math.round(f.attacks).toLocaleString("en-US"), f.attacks === 1 ? "attack" : "attacks"], [Math.round(f.walls).toLocaleString("en-US"), f.walls === 1 ? "wall upgraded" : "walls upgraded"]];
     numbers.forEach(([n, name, colour], k) => {
       const x = 48 + 282 * (k % 2), y = 204 + 85 * (k >> 1);
-      text(c, n, x, y, big(42));
+      text(c, n, x, y, big(40));
       if (colour) { c.fillStyle = colour; c.beginPath(); c.roundRect(x, y + 16, 15, 15, 3); c.fill(); }
       text(c, name, x + (colour ? 24 : 0), y + 31, small(22), SOFT);
     });
