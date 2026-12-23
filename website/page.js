@@ -6,7 +6,7 @@
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-2.9.0-Web-Setup.exe", SHA256 = "E7B71A73E9401AF4FEAD4885A5A9A98CE87790991B958F990E14D2BDA433C4C9";
+  const SETUP = "NightRaider-2.9.0-Web-Setup.exe", SHA256 = "41EE9738E280131B613D23DB015D7293CF920375FB539262E58D531A97D96A1D";
 
   const $ = id => document.getElementById(id), fmt = Demo.fmt, { make } = Copy;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
