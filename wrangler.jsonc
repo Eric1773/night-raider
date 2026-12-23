@@ -1,0 +1,6 @@
+{
+  // Cloudflare puts the folder "public" online whenever this branch changes.
+  "name": "night-raider",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" }
+}
