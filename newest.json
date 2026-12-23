@@ -1,7 +1,7 @@
 {
-  "version": "2.7.0",
-  "commit": "012ae9b927ecffbe71b60f0d18ad1d6b5909532b",
-  "checksum": "e5c234e670487b9089f380ecbb271612c1f040818f486a12eb76c1a4489c12af",
+  "version": "2.8.0",
+  "commit": "4d6bd1905a62d3754511916ffde7211febf7f480",
+  "checksum": "990d74b23d3d3ea921ec302ef02323c3f6950242e1e24277cd8a55978990c74e",
   "libraries": 1,
-  "says": "New in 2.7: buys walls four at a time and remembers where they are in the Build list, which saves up to half a minute after each battle. Between a daily start and a daily stop, no time limit ends the farming. New in 2.6: an account can take a break while its storages are full, and the control page keeps the numbers of the whole night."
+  "says": "New in 2.8: the page History tells in words what the bot did for each account, what it bought and what did not fit into full storages. After an interruption in the middle of a battle it goes on with that battle. It empties the mines once an hour, which leaves more time for battles."
 }
