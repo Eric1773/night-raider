@@ -706,8 +706,8 @@ def add_wall(words: list[Word]) -> list[tuple[float, float]]:
 
 def walls_question(words: list[Word], price: int, kind: str) -> tuple[float, float] | None:
     """Where Okay is, if the game asks "Do you really want to upgrade the selected Walls for ... Elixir?", for exactly this
-    much gold or elixir."""
-    middle = sorted((w for w in words if 0.25 < w.x < 0.75 and 0.38 < w.y < 0.58), key=lambda w: (round(w.y * 40), w.x))
+    much gold or elixir. Signs of buildings beside that window do not belong to it."""
+    middle = sorted((w for w in words if 0.3 < w.x < 0.7 and 0.38 < w.y < 0.58), key=lambda w: (round(w.y * 40), w.x))
     asked = re.search(r"selectedwallsfor(.+)(gold|elixir)$", _together(middle))
     if asked is None or _number(asked[1]) != price or asked[2] != kind:
         return None

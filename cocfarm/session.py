@@ -26,6 +26,14 @@ def open_windows() -> dict[int, str]:
     return find_windows()
 
 
+def areas(windows) -> list[tuple[int, int, int, int]]:
+    """Where these windows of the game are on the screen: left, top, width, height."""
+    if sys.platform != "win32":
+        return []
+    from .window import area_of
+    return [area_of(window) for window in windows]
+
+
 def open_window(find):
     """`find()` returns the window of the game to work in."""
     if sys.platform != "win32":

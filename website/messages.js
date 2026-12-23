@@ -14,6 +14,7 @@ const Messages = (() => {
       ["Go back to your village and start there, so that I do not use up a ranked attack.", "You started it while the game showed a base that the app had not searched for itself. That can be a ranked battle, and you only have a few of those. Go to your village and press “Start farming” again."],
       ["It is time, so I start by myself.", "It is the time that you set for this account under “Every day” on its page Time."],
       ["It is time for the daily run, so I farm on. The limits count from now on.", "This account was already farming when its daily start came, so it just goes on. “Stop after” and “Or after so many attacks” count from that moment."],
+      ["Raven was to start at 10:00 PM, but its game is not open. Open it until 11:00 PM, and the bot starts.", "This account has a daily start, but none of the open windows of the game shows it. Open the game with that account, and the bot starts as soon as its village is there."],
       ["I wanted to start farming, but: Clash of Clans is not open in Google Play Games. Open it and try again.", "It was time to start, but the game was not there. The app writes this into your Discord channel if you set up the reports. Open the game and press “Start farming”."],
       ["Checked: Loading, or a screen I do not know.", "You pressed “Check screen” while the game showed something that the app does not know. Open your village and press it again. The words behind the message are what the app could read."],
       ["Your saved settings had a mistake, so the defaults are loaded.", "The app could not use its settings file and took the values that a new installation has. Look through the settings before you start."],
@@ -98,8 +99,8 @@ const Messages = (() => {
       ["Your phone says: stop now.", "It stops as if you had pressed Stop. If you did not write that, press “New link” on the page Phone: then the old link does nothing any more."],
     ]],
     ["New versions", [
-      ["2.8.1 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
-      ["2.9.0 did not work here, so 2.8.1 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
+      ["2.9.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
+      ["2.9.1 did not work here, so 2.9.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
     ]],
     ["When it stops", [
       ["Stopped by you.", "You pressed Stop or F8."],

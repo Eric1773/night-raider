@@ -10,8 +10,8 @@ from .dates import DAY, lately, minute_of
 from .farm import HOUR, Farm, lasting
 from .fields import UPGRADES, OnOff, Order, Segments, beside, field, named
 from .history import amount
-from .look import (CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET, Button, Light, Line, Meter, Panel, colour, cut,
-                   figures, label, rule, titles)
+from .look import (AMBER, CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET, Button, Light, Line, Meter, Panel, clear, colour,
+                   cut, figures, label, rule, titles)
 from .plots import clock, fill, short, table
 
 TABS = "Live", "Attack", "Upgrades", "Time"
@@ -124,6 +124,12 @@ class Village(QWidget):
         self.tabs.put(TABS[0])
         self.tabs.edited.connect(self._turn)
         outer.addWidget(self.tabs)
+        self.offer, self.offered, self.models = Panel(8, margins=(16, 11, 16, 12), accent=AMBER), None, QHBoxLayout()
+        self.models.setSpacing(8)
+        self.offer.box.addWidget(label("This account is new here, and has the standard settings. Take those of another one:", "", True))
+        self.offer.box.addLayout(self.models)
+        self.offer.hide()
+        outer.addWidget(self.offer)
         self.pages = QStackedWidget()
         for page in (self._live(), self._attack(), self._upgrades(), self._time()):
             self.pages.addWidget(page)
@@ -381,6 +387,7 @@ class Village(QWidget):
         self.light.show_state(farm.light())
         self.title.setText(farm.name.upper())
         self.status.setText(" \u00b7 ".join(part for part in (farm.level.capitalize(), farm.says()) if part))
+        self._offer(farm.models())
         self.start.setText({"starting": "Stop", "running": "Stop", "stopping": "Stopping"}.get(mode, "Start farming"))
         self.start.setEnabled(mode not in ("checking", "stopping"))
         self.start.set_kind("stop" if farm.farming else "main")
@@ -406,6 +413,26 @@ class Village(QWidget):
         self.left.setVisible(bool(self.left.text()))
         self.plan.setText(self._plans())
         self.plan.setVisible(bool(self.plan.text()))
+
+    def _offer(self, models) -> None:
+        """A button for each account whose settings this one could take."""
+        names = [name for name, _ in models]
+        if names == self.offered:
+            return
+        self.offered = names
+        clear(self.models)
+        for name in names[:4]:
+            button = Button(name)
+            button.setToolTip(f"Take all settings of {name}. You can change each of them afterwards.")
+            button.clicked.connect(lambda _=False, name=name: self._take(name))
+            self.models.addWidget(button)
+        self.models.addStretch()
+        self.offer.setVisible(bool(names))
+
+    def _take(self, name: str) -> None:
+        if cfg := dict(self.farm.models()).get(name):
+            self.farm.copy_from(cfg)
+            self.changed.emit()
 
     def show_picture(self) -> None:
         self.view.show_frame(*self.farm.picture(), keep=self.farm.session.busy)

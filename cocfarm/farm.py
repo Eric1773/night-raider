@@ -31,6 +31,24 @@ def lasting(seconds: float) -> str:
         else f"{minutes} min"
 
 
+def standard(cfg: Config) -> bool:
+    """True for the settings of an account for which nobody has set anything yet. A goal is no way of farming."""
+    plain = Config()
+    return all(getattr(cfg, one.name) == getattr(plain, one.name) for one in fields(cfg) if not one.name.startswith("goal"))
+
+
+def coming(waiting: list[tuple[str, float]]) -> str:
+    """What to say about accounts that are to start by themselves at these times, but whose game is not open."""
+    said, now = [], time.time()
+    for due in sorted({due for _, due in waiting}):
+        names = [name for name, at in waiting if at == due]
+        who, one = " and ".join(filter(None, (", ".join(names[:-1]), names[-1]))), len(names) == 1
+        said.append(f"{who} {"is" if one else "are"} to start at {time_of(due)}. {"Its game has" if one else "Their games have"} to be open then."
+                    if due > now else f"{who} {"was" if one else "were"} to start at {time_of(due)}, but {"its game is" if one else
+                    "their games are"} not open. Open {"it" if one else "them"} until {time_of(due + HOUR)}, and the bot starts.")
+    return " ".join(said)
+
+
 class Farm:
     """`cfg`: the settings of its account, which no other account shares. `address()` returns where the reports of the app go.
     `edition` goes up when a setting changes, so that all pages that show it know."""
@@ -90,10 +108,17 @@ class Farm:
         if s.busy and s.bot and self.account in (None, s.bot.account):
             s.bot.cfg = cfg
 
-    def copy_from(self, other: "Farm | None") -> None:
+    def copy_from(self, cfg: Config) -> None:
         """All settings of another account, or the standard ones. The goal stays: it is no way of farming."""
-        cfg = other.cfg if other else Config()
         self.use(**{f.name: getattr(cfg, f.name) for f in fields(cfg) if not f.name.startswith("goal")})
+
+    def models(self) -> list[tuple[str, Config]]:
+        """The names and the settings of other accounts, if this one still has the standard ones: it could take theirs."""
+        if not self.account or not standard(self.cfg):
+            return []
+        accounts = self.session.accounts
+        found = [(one.name or f"Level {one.level}", accounts.settings(one)) for one in accounts.all if one is not self.account]
+        return [(name, cfg) for name, cfg in found if cfg and not standard(cfg)]
 
     def _take(self, cfg: Config) -> None:
         before, self.cfg = self.cfg, cfg

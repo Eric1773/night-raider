@@ -13,18 +13,19 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, 
 from . import NAME, VERSION, history, phone, reports, story, update
 from .about import About
 from .accounts import Account
+from .board import Board, free_quarter
 from .bot import ENOUGH
 from .config import DATA, App, Config, bring_along
 from .control import Control, Table
 from .dates import DAY
-from .farm import Farm
+from .farm import HOUR, Farm, coming, next_time
 from .fields import SETTINGS, OnOff
 from .look import (CYAN, DIM, INK, LILAC, MAGENTA, MUTED, STYLE, VIOLET, Backdrop, Button, ByKey, Light, Panel, clear, colour,
                    cut, label, load_fonts, rule, titles)
 from .past import Life, Past, head
 from .plots import short
 from .remote import Remote
-from .session import SENDING, Session, hand_out, open_windows, stay_awake
+from .session import SENDING, Session, areas, hand_out, open_windows, stay_awake
 from .village import TABS, Village
 
 ICON = Path(__file__).with_name("icon.ico")
@@ -142,6 +143,7 @@ class Window(QMainWindow):
         self.app, self.windows, self.searched = app or App(), windows, 0.0
         self.updater = updater or update.Updater(DATA / "update")
         self.asked, self.going = [], {}                 # those that stop for a new version, and those that go on after it
+        self.dues, self.late = {}, ""                   # when accounts are to start whose game is not open, and what was said then
         self.setWindowTitle(f"{NAME} {VERSION}")
         self.setWindowIcon(QIcon(str(ICON)))
         self.resize(1000, 860)
@@ -151,6 +153,8 @@ class Window(QMainWindow):
 
         root = Backdrop()
         self.setCentralWidget(root)
+        self.board = Board(self.farms)
+        self.board.closed.connect(lambda: self.change_size(False))
         outer = QHBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -159,11 +163,14 @@ class Window(QMainWindow):
         self.remote, self.phone, self.about = Remote(self.app), None, About(self.app, self.updater)
         for page in (self.control, self.table, self.past, self.life, self._reports_page(), self.remote, self.about):
             self.pages.addWidget(page)
-        outer.addWidget(self._side())
-        inside = QVBoxLayout()
+        self.whole = self._side(), QWidget()
+        inside = QVBoxLayout(self.whole[1])
         inside.setContentsMargins(18, 14, 18, 16)
         inside.addWidget(self.pages)
-        outer.addLayout(inside, 1)
+        outer.addWidget(self.whole[0])
+        outer.addWidget(self.whole[1], 1)
+        outer.addWidget(self.board, 1)
+        self._show_parts()
         self._connect()
         self.farm = Farm(session, cfg, self._address)
         self._add(self.farm)
@@ -202,6 +209,13 @@ class Window(QMainWindow):
                 if name == "ACCOUNTS":
                     box.addLayout(self.accounts_box)
         box.addStretch()
+        smaller = Button("Small window")
+        smaller.setToolTip("Big numbers that can be read from far away, or on a phone in a stream of this screen")
+        smaller.clicked.connect(lambda: self.change_size(True))
+        line = QHBoxLayout()
+        line.setContentsMargins(14, 0, 14, 8)
+        line.addWidget(smaller)
+        box.addLayout(line)
         hint = label("F8 stops all bots from\nanywhere", "caption")
         hint.setContentsMargins(16, 0, 6, 4)
         box.addWidget(hint)
@@ -331,8 +345,11 @@ class Window(QMainWindow):
             if news := farm.news():
                 self.villages[farm].add_news(news)
                 self.control.add_news(farm, news)
+                self.board.add_news(farm, news)
             if farm.recognise():
                 self._arrange()
+            if farm.session.accounts.open and farm.account and (due := self.dues.pop(farm.account.number, 0)) and farm.due:
+                farm.due = min(farm.due, due)                       # it was to start, but its game was not open
             farm.on_time()
             farm.look_back(self.history.runs)
             way, now = self.ways[farm], farm.results()
@@ -346,6 +363,11 @@ class Window(QMainWindow):
             self.phone.say(phone.obey(text, self.farms, self._new_version, self._report))
         self._go_on()
         self._renew()
+        if self.app.small:
+            self.board.refresh(self.history.runs)
+            for farm in self.farms:
+                farm.session.watch(False)
+            return
         page = self.pages.currentWidget()
         if page is self.control:
             page.refresh()
@@ -365,6 +387,8 @@ class Window(QMainWindow):
 
     def _show_pictures(self) -> None:
         """The windows of the game as they look now, while somebody can see them here."""
+        if self.app.small:
+            return
         page, looking = self.pages.currentWidget(), self.isVisible() and not self.isMinimized()
         shown = [farm for farm in self.farms if looking and (page is self.control or page is self.villages[farm]
                                                              and page.tabs.get() == TABS[0])]
@@ -494,6 +518,28 @@ class Window(QMainWindow):
             if farm.session.window is not None and farm.session.accounts.open is None and self.searched - farm.looked > LOOK:
                 farm.looked = self.searched
                 farm.session.look_who()
+        self.control.show_waiting(self._look_ahead())
+
+    def _look_ahead(self) -> str:
+        """What to say about accounts that are to start by themselves while their game is not open. If it is opened within an hour
+        after that time, they start then."""
+        now, before, waiting = time.time(), self.dues, []
+        self.dues = {}
+        for account in self._known():
+            farm, due = self._farm_of(account), before.get(account.number, 0)
+            if farm or not (cfg := self._settings_of(account)).daily:
+                if farm and due:
+                    self.dues[account.number] = due                 # refresh() takes it as soon as its village shows up
+                continue
+            self.dues[account.number] = due = due if now < due + HOUR else next_time(cfg.daily_at)
+            waiting.append((account.name or f"Level {account.level}", due))
+        late = coming([one for one in waiting if one[1] <= now])
+        if late and late != self.late:
+            self.farm.session.log(late)
+            if self.phone:
+                self.phone.say(late)
+        self.late = late
+        return coming(waiting)
 
     # --- new versions ------------------------------------------------------------------------------------------
     def _new_version(self) -> str:
@@ -573,16 +619,56 @@ class Window(QMainWindow):
             self.farm.session.log(f"The settings of the app could not be saved: {error}")
 
     def place(self) -> None:
-        """Where the window was the last time, if there is still a screen."""
+        """Where the window was the last time, if there is still a screen. The small one has a place of its own."""
         try:
-            area = QRect(*self.app.place)
+            area = QRect(*(self.app.small_place if self.app.small else self.app.place))
         except TypeError:
-            return
+            area = QRect()
+        full = self.app.full and not self.app.small
         if area.width() > 300 and any(screen.availableGeometry().contains(area.center()) for screen in QApplication.screens()):
-            edge = area.height() // 8 if self.app.full else 0       # a window that fills the screen can be made smaller
+            edge = area.height() // 8 if full else 0                # a window that fills the screen can be made smaller
             self.setGeometry(area.adjusted(edge, edge, -edge, -edge))
-            if self.app.full:
+            if full:
                 self.setWindowState(Qt.WindowState.WindowMaximized)
+        elif self.app.small:
+            self._find_place()
+
+    def _find_place(self) -> None:
+        """The small window begins in a free quarter beside the games, or else where the whole one is."""
+        screens, inner, frame = QApplication.screens(), self.geometry(), self.frameGeometry()
+        sharp = any(screen.devicePixelRatio() != 1 for screen in screens)       # then Windows counts other pixels
+        free = None if sharp else free_quarter([screen.availableGeometry() for screen in screens],
+                                               [QRect(*area) for area in areas(self.windows())])
+        self.setGeometry(free.adjusted(inner.left() - frame.left(), inner.top() - frame.top(), inner.right() - frame.right(),
+                                       inner.bottom() - frame.bottom()) if free else QRect(inner.topLeft(), QSize(720, 387)))
+
+    def _keep_place(self) -> None:
+        if not self.isVisible() or self.isMinimized():
+            return
+        now = [*self.geometry().getRect()]
+        if self.app.small:
+            self.app.small_place = now
+        else:
+            self.app.place, self.app.full = now, self.isMaximized()
+
+    def change_size(self, small: bool) -> None:
+        """Show only the big numbers, in a small window, or everything again."""
+        self._keep_place()
+        self.app.small = small
+        if self.isMaximized():
+            self.showNormal()
+        self._show_parts()
+        self.place()
+        self.save()
+        self.refresh()
+        self.setFocus()
+
+    def _show_parts(self) -> None:
+        for part in self.whole:
+            part.setVisible(not self.app.small)
+        self.board.setVisible(self.app.small)
+        for box in (self.centralWidget().layout(), self.layout()):
+            box.activate()                                          # now, so that the window may be as small as this one needs
 
     def open_folder(self) -> None:
         DATA.mkdir(parents=True, exist_ok=True)
@@ -595,8 +681,7 @@ class Window(QMainWindow):
         super().changeEvent(event)
 
     def closeEvent(self, event) -> None:
-        if self.isVisible() and not self.isMinimized():
-            self.app.place, self.app.full = [*self.geometry().getRect()], self.isMaximized()
+        self._keep_place()
         self.save()
         for farm in self.farms:
             farm.session.watch(False)

@@ -8,11 +8,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QTime
+from PySide6.QtCore import QRect, Qt, QTime
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from cocfarm import config, farm, fields, history, phone, plots, remote, session, ui, update, web
 from cocfarm.accounts import Accounts
+from cocfarm.board import free_quarter
 from cocfarm.config import App, Config
 from cocfarm.dates import time_of
 from cocfarm.screen import Word
@@ -1033,6 +1035,90 @@ def test_the_window_fills_the_screen_again(window, folder):
     assert not App.load(folder / "app.json")[0].full
 
 
+def test_a_small_window_with_big_numbers(several, folder, monkeypatch):
+    monkeypatch.setattr(ui, "areas", lambda windows: [(0, 0, 400, 400), (400, 0, 400, 400)])     # the screen has 800x800 here
+    several.app.place = [30, 40, 1000, 700]
+    several.place()
+    several.show()
+    before, board, first = several.geometry().getRect(), several.board, several.farms[0]
+    next(button for button in several.findChildren(QPushButton) if button.text() == "Small window").click()
+    assert board.isVisible() and not several.pages.isVisible() and several.app.small
+    assert several.frameGeometry().topLeft().toTuple() == (0, 400) and several.frameGeometry().height() == 400
+    assert several.width() == 480                           # not smaller than this
+    first.start()
+    until(several, farming(several, first))
+    first.session.bot.gold, first.session.bot.elixir, first.session.bot.attacks = 1_500_000, 700_000, 2
+    several.refresh()
+    assert f"{first.name}: Farming" in board.accessibleName() and "2.2 M loot" in board.accessibleName()
+    assert "Not farming" in board.accessibleName() and board.sums["attacks"] == 2
+    first.session.log("Battle 2 over")
+    until(several, lambda: board.news[:2] == (first.name, "Battle 2 over"))
+    first.stop()
+    until(several, lambda: not first.session.busy)
+    for size in ((480, 260), (960, 1032), (700, 420)):
+        board.resize(*size)
+        board.grab()
+    several.setGeometry(33, 44, 500, 300)
+    several.close()
+    again = App.load(folder / "app.json")[0]
+    assert again.small and again.small_place == [33, 44, 500, 300] and again.place == [*before]
+    several.show()
+    QTest.keyClick(board, Qt.Key.Key_Escape)
+    assert not board.isVisible() and several.pages.isVisible() and several.geometry().getRect() == before
+    assert not App.load(folder / "app.json")[0].small
+
+
+def test_an_account_that_is_to_start_while_its_game_is_closed(several, folder, monkeypatch):
+    second = several.farms[1]
+    second.use(daily=True)
+    account, due = second.account, second.due
+    waiting = several.control.waiting
+    several.refresh()
+    assert not waiting.text()
+    monkeypatch.setattr(GameIn, "open", {1: GameIn.open[1]})
+    until(several, lambda: len(several.farms) == 1)
+    several.refresh()
+    assert waiting.text() == f"{account.name} is to start at {time_of(due)}. Its game has to be open then."
+    several.dues[account.number] = time.time() - 60             # that was a minute ago
+    several.refresh()
+    several.refresh()
+    assert (folder / "log.txt").read_text("utf-8").count("but its game is not open") == 1 and "Open it until" in waiting.text() and several.late == waiting.text()
+    monkeypatch.setattr(GameIn, "open", {**GameIn.open, 2: "Clash of Clans - Second"})
+    until(several, lambda: len(several.farms) == 2)
+    until(several, lambda: several.farms[1].session.busy)       # as soon as its village has shown up
+    assert not waiting.text() and several.farms[1].due > time.time() + 60
+    several.farms[1].stop()
+    until(several, lambda: not several.farms[1].session.busy)
+
+
+def test_a_new_account_takes_the_settings_of_another(several):
+    first, second = several.farms
+    first.copy_from(Config(min_gold=900_000, deploy="all_sides", max_attacks=0))
+    second.copy_from(Config())
+    page = several.villages[second]
+    several.go(second, "Attack")
+    several.refresh()
+    assert [name for name, _ in second.models()] == [first.name] and not page.offer.isHidden() and not first.models()
+    several.go(ui.CONTROL)
+    several.refresh()
+    assert several.control.cards[second].walls.text().startswith("New here.")
+    several.go(second, "Attack")
+    next(button for button in page.offer.findChildren(QPushButton) if button.text() == first.name).click()
+    assert (second.cfg.min_gold, second.cfg.deploy, second.cfg.max_attacks) == (900_000, "all_sides", 0)
+    several.refresh()
+    assert page.offer.isHidden() and not second.models()
+
+
+def test_the_quarter_beside_the_games():
+    left, right = QRect(-1920, 0, 1920, 1032), QRect(0, 0, 1920, 1032)
+    games = [QRect(-1920, 0, 960, 516), QRect(-960, 0, 960, 516), QRect(-960, 516, 960, 516)]
+    assert free_quarter([left, right], games) == QRect(-1920, 516, 960, 516)
+    assert free_quarter([right, left], games[1:]) == QRect(-1920, 0, 960, 516)
+    assert free_quarter([right, left], [QRect(-1000, 0, 1000, 1032)]) == QRect(-1920, 0, 960, 516)
+    assert free_quarter([left, right], [left]) is None and free_quarter([left, right], []) is None
+    assert free_quarter([left], [QRect(0, 0, 0, 0)]) is None        # minimized
+
+
 def test_whose_window_is_whose():
     def farm(window=None, title="", busy=False):
         return SimpleNamespace(window=window, title=title, busy=busy)
@@ -1121,7 +1207,9 @@ def test_installs_a_new_version_between_two_battles(several, updates):
     page.button.click()
     until(several, lambda: not first.session.busy and updates.changes)
     [going] = updates.changes
-    assert list(going) == [first.account.number] and going[1][0] == 7 and 600 < going[1][1] < 660
+    assert list(going) == [first.account.number]        # whichever number it got first
+    [(attacks, seconds)] = going.values()
+    assert attacks == 7 and 600 < seconds < 660
     assert not several.isVisible() and second.mode == "idle"        # the app has closed itself, and one account did not farm
 
 

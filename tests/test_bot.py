@@ -529,6 +529,7 @@ def test_reads_what_the_game_says_about_several_walls():
                 Word("Walls For 300000 Elixir?", .501, .476), Word("Cancel", .409, .617), Word("Okay", .593, .619),
                 Word("Battle", .056, .959)]
     assert screen.walls_question(question, 300_000, "elixir") == (.593, .619)
+    assert screen.walls_question([*question, Word("dIH", .718, .576)], 300_000, "elixir") == (.593, .619)     # beside the window
     assert not screen.walls_question(question, 300_000, "gold") and not screen.walls_question(question, 200_000, "elixir")
     assert classify(question).button == (.409, .617)            # anywhere else than in walls.py the answer is no
 

@@ -117,6 +117,8 @@ class App:
     discord: str = ""                  # address of a webhook that takes the reports; empty = no reports
     place: list = field(default_factory=list)       # of its window: left, top, width and height
     full: bool = False                 # the window filled the screen there
+    small: bool = False                # only the big numbers are shown, see board.py
+    small_place: list = field(default_factory=list)         # of the window then
     phone_on: bool = False             # listen to what the player writes on their phone
     channel: str = ""                  # the name of the channel for that, which only they should know
     updates: bool = False              # look for new versions, and install them between two battles

@@ -147,6 +147,14 @@ def find_windows() -> dict[int, str]:
     return dict(sorted(found.items()))
 
 
+def area_of(hwnd) -> tuple[int, int, int, int]:
+    """Where a window is on the screen, with its frame: left, top, width, height."""
+    r = wintypes.RECT()
+    if user32.IsIconic(hwnd) or not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return 0, 0, 0, 0
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
 def game_children(hwnd) -> list[int]:
     """The windows inside the frame that hold the game, in the order of GAME_CLASSES."""
     found = {}

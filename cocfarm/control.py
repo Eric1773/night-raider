@@ -5,10 +5,12 @@ import time
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QMenu, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
+from .config import Config
 from .dates import lately
 from .farm import HOUR, Farm
 from .fields import GROUPS, UPGRADES, field
-from .look import CYAN, DARK, DIM, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label, rule
+from .look import (AMBER, CYAN, DARK, DIM, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label,
+                   rule)
 from .plots import Pulse, clock, plain, short
 from .reports import count
 from .village import Feed, View
@@ -69,7 +71,8 @@ class Card(Panel):
         now = farm.results()
         for name, value in self.stats.items():
             value.setText(short(now[name]))
-        self.walls.setText(farm.walls())        # an empty line stays there: all cards are of the same height
+        self.walls.setText(farm.walls() or "New here. Settings: take those of another account, or your own" * bool(farm.models()))
+        # an empty line stays there: all cards are of the same height
         ends = farm.ends()
         self.meter.show_done(ends[0] if ends else 0)
         self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else farm.period())
@@ -119,6 +122,10 @@ class Control(QWidget):
         for button in (self.soon, self.stop, self.start):
             top.addWidget(button)
         outer.addLayout(top)
+        self.waiting = label("", "", True)          # accounts that are to start, but are not open
+        self.waiting.setStyleSheet(f"color: {AMBER};")
+        self.waiting.hide()
+        outer.addWidget(self.waiting)
 
         frame = Panel(margins=(16, 11, 16, 11), accent=MAGENTA)
         row, self.sums = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("dark", "DARK ELIXIR", DARK),
@@ -126,6 +133,7 @@ class Control(QWidget):
                                   ("since", "SINCE", INK)))
         frame.box.addLayout(row)
         outer.addWidget(frame)
+        self.above = top, frame                     # what is always there
 
         self.grid = QGridLayout()
         self.grid.setSpacing(12)
@@ -182,7 +190,8 @@ class Control(QWidget):
             wide = (self.width() - self.grid.spacing() * (len(self.farms) > 1)) / min(2, len(self.farms))
             sides = card.box.contentsMargins()
             high = card.box.minimumSize().height() - card.view.minimumHeight() + (wide - sides.left() - sides.right()) * 9 / 16
-            above = self.layout().itemAt(0).sizeHint().height() + self.layout().itemAt(1).sizeHint().height()
+            above = sum(one.sizeHint().height() for one in self.above) + (
+                self.waiting.heightForWidth(self.width()) + self.grid.spacing() if self.waiting.text() else 0)
             room = self.height() - above - rows * high - (rows + 2) * self.grid.spacing()
             self.chart.setVisible(room >= LIST + PULSE + self.grid.spacing())
             self.frame.setVisible(room >= LIST or rows == 1)
@@ -192,12 +201,8 @@ class Control(QWidget):
         for farm in self.farms:
             self.cards[farm].refresh()
         busy = [farm for farm in self.farms if farm.farming]
-        now = [farm.results() for farm in self.farms]
-        for name in ("gold", "elixir", "dark", "attacks", "walls_built"):
-            self.sums[name].setText(short(sum(one[name] for one in now)))
-        self.sums["an_hour"].setText(short(sum(farm.results()["an_hour"] for farm in busy)))
-        began = min((farm.times[0] for farm in self.farms if farm.times[0]), default=0)
-        self.sums["since"].setText(lately(began) if began else "\u2013")
+        for name, value in together(self.farms).items():
+            self.sums[name].setText(value or "\u2013" if name == "since" else short(value))
         waits = sum(bool(farm.session.bot and farm.session.bot.resting) for farm in busy)
         self.status.setText(f"{count(len(self.farms), 'account is', 'accounts are')} open"
                             + (f", {len(busy) - waits} farming" if busy else ", none is farming") + f", {waits} waiting" * bool(waits))
@@ -208,20 +213,18 @@ class Control(QWidget):
         self.soon.setVisible(bool(busy))
         self.soon.setEnabled(any(farm.mode == "running" and not farm.session.last_one for farm in busy))
 
+    def show_waiting(self, text: str) -> None:
+        if text != self.waiting.text():
+            self.waiting.setText(text)
+            self.waiting.setVisible(bool(text))
+            self._fit()
+
     def show_pictures(self) -> None:
         for farm, card in self.cards.items():
             card.view.show_frame(*farm.picture(), keep=farm.session.busy)
 
     def show_battles(self, runs) -> None:
-        """The battles of the last hour of all accounts that are open."""
-        now, made = time.time(), []
-        for farm in self.farms:
-            for run in runs if farm.account else ():
-                if run.end > now - HOUR:
-                    made += [(at, farm.name, colour_of(farm), gold, elixir) for number, start, end in run.parts()
-                             if number == farm.account.number for at, gold, elixir in run.battles
-                             if start <= at < end and at > now - HOUR]
-        self.pulse.show_battles(made, now)
+        self.pulse.show_battles(*last_hour(self.farms, runs))
         self.names.setText("&nbsp;&nbsp;&nbsp;".join(f'<span style="color:{colour_of(farm)}">\u25ae {plain(farm.name)}</span>'
                                                      for farm in self.farms))
 
@@ -232,6 +235,25 @@ class Control(QWidget):
             if not message.startswith("Skipping: "):
                 self.feed.appendHtml(f'<span style="color:{DIM}">{at}</span>&nbsp;&nbsp;<span style="color:{shown}"><b>{plain(farm.name)}'
                                      f'</b></span>&nbsp;&nbsp;{plain(message)}')
+
+
+def together(farms: list[Farm]) -> dict:
+    """What these accounts have brought, added up, and since when."""
+    now, began = [farm.results() for farm in farms], min((farm.times[0] for farm in farms if farm.times[0]), default=0)
+    return {name: sum(one[name] for one in now) for name in ("gold", "elixir", "dark", "attacks", "walls_built")} | {
+        "an_hour": sum(one["an_hour"] for one, farm in zip(now, farms) if farm.farming), "since": lately(began) if began else ""}
+
+
+def last_hour(farms: list[Farm], runs) -> tuple[list[tuple], float]:
+    """The battles of these accounts in the last hour, as a Pulse shows them, and the time."""
+    now, made = time.time(), []
+    for farm in farms:
+        for run in runs if farm.account else ():
+            if run.end > now - HOUR:
+                made += [(at, farm.name, colour_of(farm), gold, elixir) for number, start, end in run.parts()
+                         if number == farm.account.number for at, gold, elixir in run.battles
+                         if start <= at < end and at > now - HOUR]
+    return made, now
 
 
 def colour_of(farm: Farm) -> str:
@@ -362,7 +384,7 @@ class Table(QWidget):
 
     def _copy(self, source: Farm | None, farms) -> None:
         for farm in farms:
-            farm.copy_from(source)
+            farm.copy_from(source.cfg if source else Config())
         self.changed.emit()
 
     def _changed(self, name: str, value, farms) -> None:
