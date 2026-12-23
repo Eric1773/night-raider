@@ -1,7 +1,7 @@
 {
-  "version": "2.2.0",
-  "commit": "c5e6c0d41996f284ff77eb49f64505d1070707bc",
-  "checksum": "abe75cd6492735a26c6bd2c8b6ef1cd37f723f23d22da4633118b26f3f11d1ec",
+  "version": "2.3.0",
+  "commit": "2c5d4e70fec6a765a8ab533ca3a59f4fae27e500",
+  "checksum": "407a6522e687a17eccdfc5fe8169ed162034200cfbe4f7c2e5bba4c9fe6ead26",
   "libraries": 1,
-  "says": "Start and stop your accounts from your phone, and get new versions from inside the app."
+  "says": "You can name the upgrades that come first, and walls are counted right also when a timer shines through beside your loot."
 }
