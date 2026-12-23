@@ -1,5 +1,6 @@
 """One battle: drop the army along a side of the base, follow it with the spells, count the loot."""
 import random
+from collections import Counter, deque
 from math import hypot
 
 from . import screen
@@ -11,6 +12,9 @@ BURST = 12                  # troop taps between two looks at the counters
 MAX_BURSTS = 30             # per troop type
 BLIND = 4                   # bursts for each troop and spells for each wave when the counters cannot be read
 MAX_PICKS = 6               # presses on battle rewards in one battle
+CARD = 0.064                # the width of a card on the troop bar
+FIRST = 0.25                # the counter of the first card is always on the left of this
+SOME = 12                   # troops of a kind whose counter was not read
 
 # Lines on the grass just outside the base, with the camera zoomed all the way out: (start, end).
 SIDES = (
@@ -22,6 +26,11 @@ SIDES = (
 NAMES = dict(zip(SIDES, ("top left", "top right", "bottom right", "bottom left")))
 CENTRE = (0.5, 0.42)
 TILE = (0.011, 0.0144)      # one tile of the map, on the same view: its width and its height
+
+# All the way around the base, from its top along the left to the bottom and up again on the right.
+AROUND = ((0.40, 0.06), (0.13, 0.42), (0.10, 0.50), (0.50, 1.04), (0.91, 0.50), (0.91, 0.42), (0.62, 0.06))
+LOWEST = 0.73               # below it are the buttons and the troop bar: the map has to be moved up for the rest
+MOVE_UP = (0.5, 0.66), (0.5, 0.26)      # across the middle of the base, where no troop can land
 
 DEPTH = 44                  # tiles from one side of a base to the other
 
@@ -53,6 +62,22 @@ def tiles(a, b) -> float:
     return hypot((a[0] - b[0]) / TILE[0], (a[1] - b[1]) / TILE[1])
 
 
+TRAIL = [at for a, b in zip(AROUND, AROUND[1:]) for at in along((a, b), round(4 * tiles(a, b)))]     # four places on each tile
+UPPER = sum(y <= LOWEST for _, y in TRAIL) / len(TRAIL)             # the part of it that can be seen
+
+
+def around(n: int, lowest: float | None = None) -> list[tuple[float, float]]:
+    """n places at equal distances around the base: on the part that can be seen, or on the rest down to this height. In an
+    order that spreads even a few of them."""
+    if lowest is None:
+        there = [at for at in TRAIL if at[1] <= LOWEST]
+        points = [there[round(i * (len(there) - 1) / max(1, n - 1))] for i in range(n)]
+    else:
+        there = [at for at in TRAIL if LOWEST < at[1] <= lowest]
+        points = [there[int((i + 1) * len(there) / (n + 1))] for i in range(n)]
+    return points[::3] + points[1::3] + points[2::3]
+
+
 def towards(a, b, distance: float) -> tuple[float, float]:
     """The place this many tiles from a on the way to b, but not beyond b."""
     part = min(1.0, distance / (tiles(a, b) or 1))
@@ -80,6 +105,29 @@ def left_at(bar: dict[float, int], x: float) -> int:
 def spent(before: dict[float, int], now: dict[float, int]) -> list[float]:
     """The cards whose counter went down."""
     return [x for x, n in before.items() if left_at(now, x) < n]
+
+
+class Armies:
+    """The troop bar at the start of the last battles of each account. The army is mostly the same again, so a number that
+    cannot be read now, or only a part of it, is most likely what it was before."""
+
+    def __init__(self):
+        self.seen = {}
+
+    def whole(self, account, bar: dict[float, int]) -> dict[float, int]:
+        """This bar, with what is missing on it: the largest number that stood at a place at least twice."""
+        last = self.seen.setdefault(account, deque(maxlen=6))
+        full = {}
+        for x in sorted({x for before in last for x in before}):
+            again = [n for n, times in Counter(left_at(before, x) for before in last).items() if n and times > 1]
+            if again and not left_at(full, x):
+                full[x] = max(again)
+        if bar:
+            last.append(bar)
+        for x, n in bar.items():
+            at = next((at for at in full if abs(at - x) < 0.02), x)
+            full[at] = max(n, full.get(at, 0))
+        return dict(sorted(full.items()))
 
 
 def troop_types(bar: dict[float, int]) -> int:
@@ -158,16 +206,20 @@ class Battle:
         sides = list(SIDES)
         random.shuffle(sides)                       # another side of the base each time
         left = self.bar() or self.bar()
-        self.bot.trace(f"On the troop bar: {list(left.values())}")
+        army = self.bot.army(left)
+        self.bot.trace(f"On the troop bar: {list(left.values())}" + (f", most likely {list(army.values())}" if army != left else ""))
         if self.cfg.deploy == "loot_side":
             storages = screen.elixir_storages(self.bot.frame)
             close = closest_sides(storages, self.loot if any(self.loot) else (1, 1))
             sides.sort(key=lambda side: side not in close)
             self.bot.trace(f"{len(storages)} elixir storages seen, {len(close)} sides are close to the loot")
-        blind = not left
-        if blind:
+        troops = dict(list(army.items())[:troop_types(army)]) if army and min(army) < FIRST else {}
+        done = False
+        if self.cfg.deploy == "all_sides" and army:
+            left, done = self._drop_around(troops, left)
+        if not left and not army:
             self._drop_blind(sides[0])
-        else:
+        elif not done:
             left = self._drop(sides, left)
         self.side = sides[0]
         for key, spot in zip(SIEGE_KEY + HERO_KEYS, along(self.side, 7)[1:6]):
@@ -179,11 +231,53 @@ class Battle:
         self.landed_at = self.cast_at = self.clock()
         if self.cfg.hero_ability_seconds:
             self.ability_at = self.clock() + self.cfg.hero_ability_seconds
-        if self.cfg.spells:                         # they are what is left on the bar now
-            self.waves = [[BLIND] * len(SPELL_KEYS)] * WAVES if blind else share_out(list(left.values()))
+        if self.cfg.spells:                         # they are the other cards with a counter
+            spells = [max(n, left_at(left, x)) for x, n in {**left, **army}.items() if not left_at(troops, x)]
+            self.waves = share_out(spells) if spells else [[BLIND] * len(SPELL_KEYS)] * WAVES
 
     def _points(self, side) -> list[tuple[float, float]]:
         return ROUND if self.cfg.deploy == "all_sides" else drop_points(side)
+
+    def _drop_around(self, troops: dict[float, int], left: dict[float, int]) -> tuple[dict[float, int], bool]:
+        """Drop these troops all the way around the base: of each kind first those for the part that can be seen, then the map
+        is moved up for the others. Returns what is left on the bar, and whether it has no troops any more."""
+        first = min(troops, default=0.2)
+        known = {round((x - first) / CARD): n for x, n in troops.items()}
+        cards = [(key, first + i * CARD, known.get(i, SOME)) for i, key in enumerate(TROOP_KEYS[:max(known, default=0) + 1])]
+        rest = {}
+        for key, card, many in cards:
+            seen = round(many * UPPER) or 1
+            left = self._drop_at(key, around(seen))
+            rest[card] = max(many - seen, left_at(left, card))
+        moved = self._move_map(*MOVE_UP)
+        up = moved[1] if moved else MOVE_UP[1][1] - MOVE_UP[0][1]       # as far as it was dragged, if that cannot be seen
+        if moved and up < -0.05:
+            for key, card, _ in cards:
+                while many := rest[card]:
+                    left = self._drop_at(key, [(x + moved[0], y + up) for x, y in around(many, LOWEST - up)])
+                    rest[card] = left_at(left, card)
+                    if rest[card] >= many:
+                        break                       # nothing lands there
+        if abs(up) > 0.01:
+            self.bot.drag((0.5, 0.3), (0.5, 0.3 - up))
+        self.bot.trace(f"Around the base: {[many for _, _, many in cards]}, the map moved by {moved and round(up, 2)}, "
+                       f"left {list(rest.values())}")
+        return left, len(known) == len(cards) and not any(rest.values())
+
+    def _drop_at(self, key: str, points: list) -> dict[float, int]:
+        """Drop one troop of this kind at each of these places. Returns what is left on the bar."""
+        self.press(key)
+        self.wait(0.1)
+        for i in range(0, len(points), BURST):
+            self.taps(points[i:i + BURST])
+        return self.bar()
+
+    def _move_map(self, start, end) -> tuple[float, float] | None:
+        """Drag the map. Returns how far it has moved: at its edge it stops."""
+        before = self.bot.game.grab()
+        self.bot.drag(start, end)
+        self.wait(0.2)
+        return screen.moved(before, self.bot.game.grab())
 
     def _drop(self, sides: list, left: dict[float, int]) -> dict[float, int]:
         """Drop all troops, on the first of these sides. Another one comes to the front if nothing lands there. Returns

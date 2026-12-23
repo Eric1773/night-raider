@@ -27,6 +27,7 @@ RUNNING = 0.733, 0.755                  # where the names of upgrades that are r
 CARDS = 0.083, 0.1, 0.845               # the name of the first card in full view, the same with three prices, the last one
 WINDOW_TITLE, WINDOW_BUTTONS = (0.16, 0.042, 0.86, 0.095), (0.46, 0.68, 0.9, 1)
 KINDS = "gold", "elixir", "dark elixir"
+SEARCHES = 100_000                      # gold that nothing is ever bought with: the game takes some for each base it shows
 ORES = "shiny ore", "glowy ore", "starry ore"
 BLUE, PINK, ORANGE = (88, 112), (135, 168), (8, 34)            # the hues of the ores. An elixir drop is pink too
 LIGHT = {BLUE: dict(saturation=110, value=150), PINK: dict(saturation=110), ORANGE: dict(saturation=150, value=170)}

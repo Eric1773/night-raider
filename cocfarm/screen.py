@@ -433,17 +433,20 @@ def counters(reader, image, places=()) -> dict[float, int]:
     those that are known already. The others are found by their white digits."""
     (left, right), top, bottom = COUNTER
     h, w = image.shape[:2]
-    white = image[int(0.857 * h):int(0.9 * h)].min(axis=2) > 170
+    white = (image[int(0.857 * h):int(0.9 * h)].min(axis=2) > 170).astype(np.uint8)
+    white -= cv2.morphologyEx(white, cv2.MORPH_OPEN, np.ones((1, int(0.014 * w)), np.uint8))        # the light line above a card
     framed = white.mean(axis=0) > 0.9                       # the chosen card has a white frame
     columns = np.flatnonzero(white[:int(0.028 * h)].any(axis=0) & ~framed) / w
     groups = np.split(columns, np.flatnonzero(np.diff(columns) > 0.008) + 1) if len(columns) else []
     new = [float(group[-1]) for group in groups if 0.009 < group[-1] - group[0] < 0.045]
     found = {}
     for at in [*places, *(at for at in new if all(abs(at - known) > 0.02 for known in places))]:
-        text = reader.line(part(image, (at - left, top, at + right, bottom)), sure=0.7).lower()
-        if counter := re.fullmatch(r"[x×]([\dil|]{1,3})", text):
-            if n := int(re.sub(r"\D", "1", counter[1])):               # a 1 can look like a letter
-                found[at] = n
+        counter = part(image, (at - left, top, at + right, bottom))
+        for picture in (counter, _white(counter)):              # an unsure number can get clear without what is behind it
+            if text := re.fullmatch(r"[x×]([\dil|]{1,3})\W*", reader.line(picture, sure=0.7).lower()):
+                if n := int(re.sub(r"\D", "1", text[1])):       # a 1 can look like a letter
+                    found[at] = n
+                break
     return dict(sorted(found.items()))
 
 
@@ -455,6 +458,26 @@ def bar_counts(words: list[Word]) -> dict[float, int]:
         if w.y > 0.8 and counter and int(counter[1]):
             left[w.x + w.w / 2] = int(counter[1])
     return left
+
+
+def moved(before, after) -> tuple[float, float] | None:
+    """How far the map has moved from one picture of a battle to the next: right and down, as parts of the picture. Pieces of
+    the first picture are looked for in the second. None when too few of them are found again at the same distance."""
+    wide, high = 480, 270
+    first, then = (cv2.cvtColor(cv2.resize(im, (wide, high), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+                   for im in (before, after))
+    steps = []
+    for x in range(110, 350, 40):                           # between the texts and buttons on both sides
+        for y in range(30, 185, 30):
+            found = cv2.matchTemplate(then[24:216, x - 12:x + 52], first[y:y + 28, x:x + 40], cv2.TM_CCOEFF_NORMED)
+            _, sure, _, (right, down) = cv2.minMaxLoc(found)
+            if sure > 0.7:
+                steps.append((right - 12, down + 24 - y))
+    if not steps:
+        return None
+    best = max(steps, key=lambda at: sum(abs(at[0] - x) < 3 and abs(at[1] - y) < 3 for x, y in steps))
+    near = [step for step in steps if abs(step[0] - best[0]) < 3 and abs(step[1] - best[1]) < 3]
+    return tuple(float(np.mean(way)) / size for way, size in zip(zip(*near), (wide, high))) if len(near) > 3 else None
 
 
 def reward(words: list[Word]) -> tuple[str, tuple[float, float]] | None:

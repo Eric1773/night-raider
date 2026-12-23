@@ -1265,7 +1265,9 @@ class Window(QMainWindow):
                 continue
             now = self.settings() if shown else farm.cfg
             if s.busy and s.bot:
-                cfg = s.bot.cfg                             # the bot has changed them already
+                if s.bot.account is not account:
+                    continue                                # it is still looking up the settings of this account
+                cfg = s.bot.cfg
             else:
                 if farm.account:
                     s.accounts.keep(farm.account, now)

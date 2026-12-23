@@ -3,7 +3,7 @@ import time
 
 from . import screen
 from .accounts import Accounts
-from .battle import Battle
+from .battle import Armies, Battle
 from .buildlist import BuildList
 from .screen import ARMY, AWAY, BATTLE, BLOCKED, BUILDER_BASE, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
 from .stop import NotItsTurn, Problem, Stop, Unseen
@@ -20,6 +20,9 @@ HANGING = 5                 # presses that do nothing before it uses the back ke
 VILLAGE_LOOKS = 8           # looks at the village, back from a battle, until its numbers can be read
 UNREADABLE_LIMIT = 5        # bases in a row whose loot cannot be read before it attacks without knowing it
 LANDING_LIMIT = 3           # tries to drop troops on one base before it stops
+FRUITLESS = 5               # times in a row that it is back in the village without having seen a base before it stops
+LOW_GOLD = 5_000            # with less, there are only a few searches left, so it attacks the next base whatever it has
+GOLD_WAITS = (3, 5, 10)     # minutes it waits for the mines when even that is not there: the first time, the second ...
 RETRY_MINUTES, SOON = 3, 5  # after a problem it waits this long, then starts again with what is on the screen. After so many
 RETRY_LATER, LATER = 15, 40     # without a battle in between it calls the player and waits longer, and after so many it stops
 PASSING_LIMIT = 40          # looks at a message that should go away by itself before it stops
@@ -53,6 +56,8 @@ class Bot:
         self.boats = 0                  # tries in a row to leave the Builder Base
         self.troubles = 0               # problems since the last battle
         self.normal = False             # this search was started by the bot, so it is not a ranked battle
+        self.found, self.fruitless = False, 0   # it has shown a base, and how many in a row have not
+        self.short, self.dry = False, 0         # there is hardly any gold, and how often in a row too little for a search
         self.started = 0.0
         self.problem = False
         self.enough = False             # the player wants it to stop after the next battle
@@ -64,7 +69,12 @@ class Bot:
         self.list = BuildList(self)
         self.walls, self.upgrades, self.looks = Walls(self), Upgrades(self), VILLAGE_LOOKS
         self.uncollected, self.collected = True, [0, 0]     # gold and elixir from the mines and collectors
+        self.armies = Armies()
         self.stored = None              # gold and elixir in the storages, as last read
+
+    def army(self, bar: dict[float, int]) -> dict[float, int]:
+        """What is on the troop bar before the first troop is dropped, together with what was there in the last battles."""
+        return self.armies.whole(self.account and self.account.number, bar)
 
     @property
     def walls_built(self) -> int:
@@ -158,7 +168,8 @@ class Bot:
         if self.troubles == SOON + 1:
             self.call(message)
         self.keep_picture("last_problem.png", self.frame)
-        self.skips = self.unreadable = self.not_landed = self.lost = self.boats = 0
+        self.skips = self.unreadable = self.not_landed = self.lost = self.boats = self.fruitless = 0
+        self.looks, self.uncollected = VILLAGE_LOOKS, True
         if self.state in (HOME, MENU, RESULTS, DIALOG, BLOCKED):
             self.normal = False                 # from here a new search begins; one the player opens is not the bot's own
         self.rest(minutes, "Tries again soon")
@@ -188,6 +199,11 @@ class Bot:
         while True:
             seen = self.look()
             now = self.clock()
+            if self.normal and screen.offers_gems(seen.words) and (seen.state not in (BLOCKED, LOST) or
+                                                                   seen.reason == screen.MONEY):
+                self._no_gold(seen)
+                last_state, known_at = None, self.clock()
+                continue
             if seen.state == UNKNOWN:           # clouds, loading, animations
                 if seen.reason == screen.COUNTDOWN and now - known_at < COUNTDOWN_LIMIT:
                     self.wait(2)
@@ -246,7 +262,12 @@ class Bot:
                 known_at = self.clock()
                 continue
             if seen.state == HOME:
-                self.normal = False
+                if self.normal:
+                    self.fruitless = 0 if self.found else self.fruitless + 1
+                self.normal = self.found = False
+                if self.fruitless == FRUITLESS:
+                    self.fruitless = 0
+                    raise Problem("I press Attack, but the game does not show me a base, so I stopped.")
                 if self.looks and self._look_after(seen):
                     last_state, known_at = None, self.clock()
                     self.wait(1)
@@ -286,6 +307,29 @@ class Bot:
             self.tap(now.button)
         self.wait(5)
 
+    def _no_gold(self, seen) -> None:
+        """The game takes some gold for each base it shows, there is less than that, and it offers some for gems. That is
+        closed. In a search, the base that is still there has to do. In the village, the mines have some, or after a while."""
+        self.press("back")
+        self.wait(1)
+        self.short = True
+        if seen.state == SCOUT:
+            self.log("There is no gold left to look at another base, so I attack this one.")
+            return
+        self.looks, self.uncollected, self.dry = VILLAGE_LOOKS, True, self.dry + 1
+        message = "There is not enough gold for a search, since the game takes some for each base."
+        if self.dry == 1 and self.cfg.collect:
+            self.log(f"{message} I empty your mines and attack the next base, whatever it has.")
+            return
+        waits = self.dry - 1 - bool(self.cfg.collect)
+        minutes = GOLD_WAITS[min(waits, len(GOLD_WAITS) - 1)]
+        message += f" I look again in {minutes} minutes."
+        self.log(message)
+        if waits == 1:
+            self.call(message)
+        self.rest(minutes, "Waits for gold")
+        self._check_time()
+
     def _take_the_boat(self) -> None:
         """The player left the game in the Builder Base. Zoomed out, the boat to the village is just above the picture."""
         if self.boats == BOAT_LIMIT:
@@ -307,6 +351,11 @@ class Bot:
         stored = self._read_storages()
         if stored is None and self.looks:
             return True                         # after a battle, its numbers show up later than its buttons
+        if stored:
+            if stored[0] < LOW_GOLD and not self.short:
+                self.log(f"There are only {stored[0]:,} gold left, and each search costs some, so I attack the next base "
+                         "whatever it has.")
+            self.short = stored[0] < LOW_GOLD
         self._meet()
         if self.uncollected:
             self.uncollected = False
@@ -329,21 +378,21 @@ class Bot:
             return
         if self.account and not self.account.is_another(player):
             return
-        before, self.account = self.account, self.accounts.meet(player)
-        if self.account is before:
+        before, account, was = self.account, self.accounts.meet(player), self.cfg
+        if account is before:
             return                              # only its level was misread
-        self.trace(f"Account {self.account.number}, level {self.account.level}")
+        cfg = self.accounts.settings(account, self.cfg)
+        self.stranger, self.cfg = cfg is None and before is not None, cfg or self.cfg
+        self.account = account                  # from here on, the app takes the settings of this run for those of this account
+        self.trace(f"Account {account.number}, level {account.level}")
         self.walls.forget()
         self.upgrades.forget()
-        cfg = self.accounts.settings(self.account, self.cfg)
-        self.stranger = cfg is None and before is not None
         if self.stranger:
             self.log("An account that is new to me is open. I farm there with the settings of the last one, but I do not "
                      "spend its gold and elixir. Press Stop and Start farming if I may.")
         elif cfg is None:
             self.accounts.keep(self.account, self.cfg)
-        elif cfg != self.cfg:
-            self.cfg = cfg
+        elif cfg != was:
             self.log(f"The account with level {self.account.level} is open. I use its own settings.")
 
     def _grab(self):
@@ -412,6 +461,7 @@ class Bot:
         return all(checks) if self.cfg.loot_rule == "both" else any(checks)
 
     def _scout(self, seen) -> None:
+        self.found = True
         loot = screen.loot(seen.words)
         if loot is None:
             self.wait(0.7)
@@ -419,7 +469,7 @@ class Bot:
             if seen.state != SCOUT:
                 return
             loot = screen.loot(seen.words)
-        if loot is not None and loot == self.last_loot:
+        if loot is not None and loot == self.last_loot and not self.short:
             self.wait(1)                        # still the base that was just skipped, or Next did not register
             again = self.look()
             if again.state != SCOUT:
@@ -427,7 +477,7 @@ class Bot:
             seen, loot = again, screen.loot(again.words)
         if loot is None:
             self.unreadable += 1
-            if self.unreadable >= UNREADABLE_LIMIT:
+            if self.unreadable >= UNREADABLE_LIMIT or self.short:
                 self.log("I cannot read the loot, so I attack without knowing it. A larger game window can help.")
                 if self.unreadable == UNREADABLE_LIMIT:
                     self.keep_picture("loot_problem.png", self.frame)
@@ -437,7 +487,7 @@ class Bot:
             self.log("Could not read the loot, skipping this base.")
         else:
             self.unreadable = 0
-            if self.good(loot):
+            if self.good(loot) or self.short:
                 self.league = screen.league(seen.words)
                 self.log(f"Attacking: {loot[0]:,} gold, {loot[1]:,} elixir"
                          + (f", league {self.league}." if self.league else "."))
@@ -476,7 +526,8 @@ class Bot:
 
     def finished(self, battle, won, sure: bool) -> None:
         """A battle is over. `won` is (gold, elixir, how much of it was the bonus)."""
-        self.troubles = 0
+        self.troubles = self.dry = 0
+        self.short = False
         self.gold, self.elixir, seconds = self.gold + won[0], self.elixir + won[1], self.clock() - battle.begun
         if sure and battle.taken > 100_000:
             self.times = max(1.0, (won[0] + won[1] - won[2]) / battle.taken)

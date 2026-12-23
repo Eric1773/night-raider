@@ -21,6 +21,10 @@ CARDS = {"Wood": 0.30, "Gold": 0.50, "Ice Hound": 0.70}         # a choice of re
 IN_MINE = 20_000
 
 
+PATCHES = [(int(x), int(y), int(wide), int(high), int(light)) for x, y, wide, high, light in       # of grass, all over a base
+           np.random.default_rng(5).integers((330, 90, 14, 12, -20), (900, 980, 40, 34, 20), (170, 5))]
+
+
 def near(x, y, button):
     _, bx, by = BUTTONS[button]
     return abs(x * W - bx) < 90 and abs(y * H - by) < 40
@@ -58,17 +62,19 @@ class FakeGame(Menu):
     `away`: (when, seconds): the window is minimized for so long, as soon as `when(game)` is true.
     `elsewhere`: the same, but the input goes to another window of the game for so long.
     `boat`: the player left the game in the Builder Base, and this is where the boat to the village is, once the map is zoomed
-    out and moved down."""
+    out and moved down. `reach`: how far the map of a battle can be moved up, as a part of the picture. `fee`: the gold that
+    each base costs which it shows."""
 
     menu_title = "Buildings & Heroes"
 
     def __init__(self, bases, troops=(40, 5), blocked="", popup=None, deaf=0, chest=False, rewards=(), walls=(),
-                 builders=1, storages=(0, 0), goblin=False, stuck=False, loot_after=0, slow=0, jumps=False, closes=0,
+                 builders=1, storages=(50_000, 50_000), goblin=False, stuck=False, loot_after=0, slow=0, jumps=False, closes=0,
                  mines=(), one_by_one=False, full=(), offline=0, window=False, globes=(), trickle=0, triple=False,
                  label="", dark=0, hangs=False, cooldown=0,
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
                  alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1),
-                 elsewhere=None, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None):
+                 elsewhere=None, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
+                 reach=0.36, fee=0):
         self.set_up(menu, lab, pets, dark_elixir, ores, reduced)
         self.sale, self.alone, self.selects, self.smeared, self.rings = sale, alone, selects, smeared, rings
         self.many, self.asked, self.rounds = None, None, []         # walls selected together, the question, what was upgraded
@@ -91,6 +97,7 @@ class FakeGame(Menu):
         self.state, self.base, self.now, self.clouds = "builder base" if boat else "home", -1, 0.0, 0.0
         self.taps, self.attacked, self.abilities, self.zooms, self.boat, self.upper = [], [], 0, 0, boat, False
         self.ranked = self.cancelled = False
+        self.reach, self.camera, self.fee = reach, 0.0, fee
 
     # time only moves when the bot sleeps
     def clock(self): return self.now
@@ -112,12 +119,21 @@ class FakeGame(Menu):
             if self.offline and self.now - self.begun > 20:
                 self.state, self.lost_at = "offline", self.now
 
+    def search(self):
+        """With too little gold it offers some for gems, in front of the village, or of the last base."""
+        if self.have["gold"] < self.fee:
+            self.missing, self.offers = (self.fee - self.have["gold"], "gold"), self.offers + 1
+            self.state = "home" if self.state == "army" else self.state
+            return
+        self.have["gold"] -= self.fee
+        self.find()
+
     def find(self):
         self.base += 1
         self.state, self.clouds = "scout", self.now + 3
         self.troops, self.heroes, self.selected = list(self.start_troops), set(), None
         self.spells = list(self.start_spells)
-        self.landed, self.taken, self.wrecked, self.dropped = 0, 0.0, 0.0, []
+        self.landed, self.taken, self.wrecked, self.dropped, self.camera = 0, 0.0, 0.0, [], 0.0
 
     turn = nullcontext()                    # the only window of the game: nobody waits for its presses
 
@@ -149,7 +165,7 @@ class FakeGame(Menu):
             self.cancelled = self.cancelled or near(x, y, "cancel")
             return
         s = self.state
-        if s == "home" and self.tap_village(x, y):
+        if (s == "home" or self.missing) and self.tap_village(x, y):
             return
         if self.offer:
             for card, at in CARDS.items():
@@ -171,8 +187,8 @@ class FakeGame(Menu):
         elif s == "home" and near(x, y, "home"): self.state = "menu"
         elif s == "menu" and near(x, y, "ranked"): self.ranked = True
         elif s == "menu" and near(x, y, "menu") and self.now > self.lost_at + self.cooldown: self.state = "army"
-        elif s == "army" and near(x, y, "army"): self.find()
-        elif s == "scout" and near(x, y, "scout"): self.find()
+        elif s == "army" and near(x, y, "army"): self.search()
+        elif s == "scout" and near(x, y, "scout"): self.search()
         elif s in ("scout", "battle") and y < 0.75 and not near(x, y, "battle"): self.drop(x, y)
         elif s == "battle" and near(x, y, "battle"): self.state = "confirm"
         elif s == "confirm" and near(x, y, "confirm"): self.state = "results"
@@ -321,12 +337,16 @@ class FakeGame(Menu):
         if self.state == "builder base":
             self.upper = self.zooms > 0 and end[1] - start[1] > 0.4
             return
+        if self.state in ("scout", "battle"):
+            self.camera = min(0.05, max(-self.reach, self.camera + end[1] - start[1]))
+            return
         assert self.listed and start[0] > 0.73 and end[0] > 0.73, "dragged the village"
         self.scroll = max(0, min(self.scroll + start[1] - end[1], self.end()))
         if self.closes:
             self.closes, self.listed = self.closes - 1, False
 
     def drop(self, x, y):
+        y -= self.camera
         if self.blocked == "all" or (self.blocked == "side" and x < 0.5 and y < 0.45):
             return
         k = self.selected
@@ -414,6 +434,8 @@ class FakeGame(Menu):
                 words, end, up = f"x{n}", x + 82 * i, 6 * (key == self.selected)
                 d.rectangle((end - 66, 615 - up, end + 8, 709 - up), colour if n else (52, 52, 52),
                             (255, 255, 255) if up else (20, 20, 20), 2)
+                if n and not up:                    # a light line above the number
+                    d.rectangle((end - 64, 617, end - 4, 618), (232, 232, 232))
                 text(words, end - d.textlength(words, ImageFont.load_default(20)) / 2, 627 - up, 20,
                      (255, 255, 255) if n else (140, 140, 140))
 
@@ -528,14 +550,6 @@ class FakeGame(Menu):
             text(f"Walls For {25 if kind == "gems" else amount} {kind.title()}?", 0.501 * W, 0.476 * H, 20)
             text("Cancel", 0.409 * W, 0.617 * H)
             text("Okay", 0.593 * W, 0.619 * H)
-        if self.missing:
-            amount, kind = self.missing
-            d.rectangle((0.32 * W, 0.3 * H, 0.68 * W, 0.7 * H), (225, 220, 210))
-            text(f"You need more {kind.title()}!", 0.5 * W, 0.335 * H)
-            text(f"Buy the missing {amount} {kind.title()}?", 0.5 * W, 0.45 * H, 20)
-            red_x(0.67 * W, 0.335 * H, 31)
-            d.rectangle((0.42 * W, 0.55 * H, 0.58 * W, 0.65 * H), (130, 210, 60))
-            price(424, "gems", 0.5 * W, 0.6 * H)
         if self.state == "bonus":
             text("Star Bonus received!", 640, 150, 30)
         if self.state == "offer":
@@ -570,11 +584,16 @@ class FakeGame(Menu):
             if self.state != "scout":
                 text("Overall Damage", 0.926 * W, 545, 18)
                 text(f"{self.wrecked:.0f}%", 0.966 * W, 569, 20)
+            up = self.camera * H
+            for x, y, wide, high, light in PATCHES if self.state != "confirm" else ():
+                if 0.1 * H < y + up and y + high + up < 0.72 * H:
+                    d.rectangle((x, y + up, x + wide, y + high + up), (70 + light, 110 + light, 50 + light))
             for x, y in self.globes:
-                d.ellipse((x * W - 16, y * H - 14, x * W + 16, y * H + 14), COLOURS["elixir"])
+                d.ellipse((x * W - 16, y * H - 14 + up, x * W + 16, y * H + 14 + up), COLOURS["elixir"])
             for x, y in self.front() if self.state == "battle" and self.taken < 0.8 else ():
-                x, y = round(x * W) - 9, round((y - 0.035) * H)         # a health bar above each group of troops
-                d.rectangle((x, y, x + 17, y + 4), (80, 230, 40), (20, 20, 20))
+                x, y = round(x * W) - 9, round((y - 0.035) * H + up)    # a health bar above each group of troops
+                if y < 0.8 * H:
+                    d.rectangle((x, y, x + 17, y + 4), (80, 230, 40), (20, 20, 20))
             counters(self.troops, 246, "123456789", (70, 130, 60))
             counters(self.spells, 246 + 82 * (len(self.troops) + 2), "AS", (96, 74, 200))       # after a siege machine and a hero
         if self.offer:
@@ -583,6 +602,14 @@ class FakeGame(Menu):
             text("171 686", 640, 406)
             for card, at in CARDS.items():
                 text(card, at * W, 464)
+        if self.missing:
+            amount, kind = self.missing
+            d.rectangle((0.32 * W, 0.3 * H, 0.68 * W, 0.7 * H), (225, 220, 210))
+            text(f"You need more {kind.title()}!", 0.5 * W, 0.335 * H)
+            text(f"Buy the missing {amount} {kind.title()}?", 0.5 * W, 0.45 * H, 20)
+            red_x(0.67 * W, 0.335 * H, 31)
+            d.rectangle((0.42 * W, 0.55 * H, 0.58 * W, 0.65 * H), (130, 210, 60))
+            price(424, "gems", 0.5 * W, 0.6 * H)
         return finish()
 
 
@@ -597,6 +624,8 @@ class QuickReader:
             return self.game.words
         if image.shape[0] > H:
             return self._with_the_bar(image.shape[0])
+        if image.base is None:                      # made for the reader, such as the white alone: only OCR can tell
+            return []
         start = image.__array_interface__["data"][0] - self.game.picture.__array_interface__["data"][0]
         assert 0 <= start < W * H * 3, "that is not the last picture"
         (top, left), (high, wide) = divmod(start // 3, W), image.shape[:2]

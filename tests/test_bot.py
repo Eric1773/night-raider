@@ -1,5 +1,6 @@
 import random
 import re
+from math import atan2, degrees
 from types import SimpleNamespace
 
 import cv2
@@ -8,7 +9,7 @@ import pytest
 
 from cocfarm import screen
 from cocfarm.accounts import Accounts
-from cocfarm.battle import Battle
+from cocfarm.battle import TILE, Armies, Battle
 from cocfarm.bot import Bot
 from cocfarm.config import Config
 from cocfarm.screen import (
@@ -59,6 +60,70 @@ def test_all_sides():
     play(game, max_attacks=1, deploy="all_sides")
     drops = [t for t in game.taps if t[0] == "battle"]
     assert any(x < 0.4 for _, x, _ in drops) and any(x > 0.6 for _, x, _ in drops)
+
+
+def angles(places):
+    """The directions of these places, seen from the middle of the base, in degrees and in order."""
+    return sorted(degrees(atan2((y - 0.47) / TILE[1], (x - 0.5) / TILE[0])) % 360 for x, y in places)
+
+
+@pytest.mark.parametrize("troops", [(21,), (16, 9), (4, 30, 1)])
+def test_troops_land_all_the_way_around_the_base(troops):
+    """The lower end of the base is behind the troop bar."""
+    game, log = FakeGame([RICH], troops=troops, trickle=0.004), []
+    drag = game.drag
+    game.drag = lambda *way: (drag(*way), game.state == "battle" and log.append(round(game.camera, 2)))
+    play(game, max_attacks=1, deploy="all_sides")
+    assert game.troops == [0] * len(troops) and game.heroes == set("QWER") and game.spells == [0, 0]
+    assert log == [-0.36, 0]                                        # moved up to its end, and back again
+    seen = angles(game.dropped)
+    gaps = [b - a for a, b in zip(seen, seen[1:] + [seen[0] + 360])]
+    assert len(seen) == sum(troops) and max(gaps) < 45                # at its top is the clock of the battle
+    assert sum(y > 0.75 for _, y in game.dropped) == pytest.approx(0.32 * sum(troops), abs=2)
+
+
+def test_an_army_is_known_from_the_battles_before():
+    """Seen on 2026-12-23: the 11 of the spells was read as 1, or not at all, and x16 not in most battles."""
+    armies, read = Armies(), []
+    for bar in ({0.205: 16, 0.412: 11}, {0.412: 1}, {0.204: 16, 0.413: 11}, {}, {0.205: 16}, {0.411: 1}):
+        read.append(list(armies.whole(1, bar).values()))
+    assert read == [[16, 11], [1], [16, 11], [16, 11], [16, 11], [16, 11]]
+    assert armies.whole(2, {0.2: 21}) == {0.2: 21}                  # another account has another army
+    for _ in range(5):
+        assert max(armies.whole(1, {0.205: 9, 0.412: 4}).values()) <= 16
+    assert list(armies.whole(1, {0.205: 9, 0.412: 4}).values()) == [9, 4]
+
+
+@pytest.mark.parametrize("lost", ["x16", "x11", "x16 x11"])
+def test_everything_is_dropped_and_cast_although_a_counter_is_seldom_read(lost):
+    game = FakeGame([RICH], troops=(16,), spells=(11,), trickle=0.004)
+    quick, there = QuickReader(game), []
+
+    class Unsure:
+        """It reads these counters in the first two battles only."""
+        def _sees(self, text): return len(game.attacked) + (game.state == "scout") < 3 or text not in lost.split()
+
+        def words(self, image): return [w for w in quick.words(image) if self._sees(w.text)]
+
+        def line(self, image, sure=0.8): return text if self._sees(text := quick.line(image, sure)) else ""
+
+    find = game.find
+    game.find = lambda: (there.append((game.troops, game.spells)) if game.base >= 0 else None, find())
+    play(game, Unsure(), max_attacks=4, deploy="all_sides")
+    assert there[2:] == [([0], [0])] or there == [([0], [0])] * 3
+    assert game.troops == [0] and game.spells == [0]
+
+
+def test_a_map_that_cannot_be_moved_takes_all_troops_on_the_part_that_is_seen():
+    game = FakeGame([RICH], troops=(21,), reach=0)
+    play(game, max_attacks=1, deploy="all_sides")
+    assert game.troops == [0] and game.heroes == set("QWER") and all(y < 0.75 for _, y in game.dropped)
+
+
+def test_troops_that_do_not_land_on_one_side_go_to_another():
+    game = FakeGame([RICH], troops=(21,), blocked="side")
+    play(game, max_attacks=1, deploy="all_sides")
+    assert game.troops == [0]
 
 
 def test_drops_every_troop_when_a_counter_is_not_read_at_first(reader):
@@ -326,7 +391,7 @@ def test_a_wall_is_paid_although_a_number_was_misread_before(monkeypatch):
 
 def test_a_message_while_it_looks_for_walls_is_not_their_fault():
     why = "Another device is connecting to this village."
-    game = FakeGame([RICH], walls=[(100_000, 14)], storages=(300_000, 0), offline=1, why=why, behind="home",
+    game = FakeGame([RICH], walls=[(100_000, 14)], storages=(400_000, 0), offline=1, why=why, behind="home",
                     cut=lambda game: game.listed)
     bot, reason = play(game, max_attacks=1, walls_keep=0, resume_minutes=1)
     assert reason == "Reached the attack limit." and bot.walls.failures == 0 and game.rounds == [12, 2]
@@ -571,6 +636,54 @@ def test_tries_again_after_a_problem():
     assert "do not recognise" in reason and bot.problem and bot.attacks == 1
 
 
+def test_gets_gold_from_the_mines_when_there_is_none_for_a_search():
+    """All of it went into walls, for example. The game offers some for gems, which is never pressed."""
+    calls, game = [], FakeGame([POOR, RICH], storages=(905, 132_284), fee=1_000)
+    sleep = game.sleep
+
+    def later(seconds):
+        sleep(seconds)
+        if game.now > 400 and not game.attacked and not game.bubble_taps:
+            game.mines = [("gold", 0.36, 0.63), ("elixir", 0.22, 0.52)]
+
+    game.sleep = later
+    bot, reason = play(game, max_attacks=2, call=calls.append)
+    assert reason == "Reached the attack limit." and not bot.problem
+    assert game.offers == 3 and {*game.bubble_taps} == {"gold", "elixir"} and game.attacked == [RICH, RICH]
+    assert calls == ["There is not enough gold for a search, since the game takes some for each base. I look again in 5 minutes."]
+
+
+def test_attacks_the_last_base_that_it_has_gold_for(capsys):
+    game = FakeGame([POOR], storages=(7_500, 0), fee=2_000)
+    bot, reason = play(game, max_attacks=1)
+    assert game.attacked == [POOR] and game.base == 2 and game.offers == 1 and bot.skipped == 3
+    assert "no gold left to look at another base, so I attack this one." in capsys.readouterr().out
+    game = FakeGame([POOR, POOR, RICH], storages=(3_000, 0), fee=1_000)
+    play(game, max_attacks=2)
+    assert game.attacked == [POOR, RICH] and not game.offers        # the first one brought enough to choose again
+    assert "There are only 3,000 gold left, and each search costs some" in capsys.readouterr().out
+
+
+def test_always_leaves_gold_for_searches(capsys):
+    game = FakeGame([RICH], walls=[(500_000, 9)], storages=(1_000_905, 1_000_905))
+    play(game, max_attacks=1, walls_keep=0, time_is_up=lambda: game.upgraded)
+    assert game.upgraded == [(500_000, "elixir")] * 2 + [(500_000, "gold")] and game.have == {"gold": 500_905, "elixir": 905}
+    game = FakeGame([RICH], walls=[(500_000, 9)], storages=(599_000, 0))
+    play(game, max_attacks=1, walls_keep=0, walls_with="gold", time_is_up=lambda: True)
+    assert not game.upgraded and "100,000 gold always stay, since each search for a base costs some" in capsys.readouterr().out
+
+
+def test_does_not_go_round_in_circles():
+    """The village comes back after each press on Attack, for a reason that it does not know."""
+    game, tries = FakeGame([RICH]), []
+    game.find = lambda: (tries.append(game.now), setattr(game, "state", "home"))
+    bot, reason = play(game, max_attacks=1, keep_trying=False)
+    assert "does not show me a base" in reason and bot.problem and len(tries) == 5
+    tries.clear()
+    play(game, max_attacks=1, max_minutes=10)
+    assert 10 <= len(tries) <= 20 and max(b - a for a, b in zip(tries, tries[1:])) > 180
+
+
 def test_goes_on_trying_through_the_night():
     calls = []
     bot, reason = play(FakeGame([RICH], dark=9_000), max_attacks=2, max_minutes=0, call=calls.append)
@@ -583,7 +696,7 @@ def test_goes_on_trying_through_the_night():
 
 
 def test_tells_the_app_why_it_waits():
-    bot, said = Bot(FakeGame([RICH]), None, Config(resume_minutes=1), lambda _: None), []
+    bot, said = Bot(FakeGame([RICH]), None, Config(resume_minutes=1, max_minutes=0), lambda _: None), []
     bot.wait, bot.look = lambda seconds: said.append((bot.resting, seconds)), lambda: screen.Seen(screen.HOME)
     bot._try_again(Problem("Something went wrong."))
     bot._give_way(screen.Seen(BLOCKED, reason=screen.OTHER_DEVICE))
@@ -592,7 +705,7 @@ def test_tells_the_app_why_it_waits():
 
 
 def test_a_search_the_player_opens_while_it_waits_is_not_its_own():
-    bot = Bot(FakeGame([RICH]), None, Config(), lambda _: None)
+    bot = Bot(FakeGame([RICH]), None, Config(max_minutes=0), lambda _: None)
     for state, own in ((RESULTS, False), (MENU, False), (BLOCKED, False), (SCOUT, True)):
         bot.normal, bot.state, bot.troubles, bot.wait = True, state, 0, lambda _: None
         bot._try_again(Problem("Something went wrong."))

@@ -5,7 +5,7 @@ Gems are never spent. A price is only pressed with a coin or an elixir drop draw
 the game asks about upgrading walls, for the same price in the same kind of loot.
 """
 from . import screen
-from .buildlist import ALL, CORNER, GROUND, SCROLLS, SIDE, STEP, VILLAGE, Unsure
+from .buildlist import ALL, CORNER, GROUND, SCROLLS, SEARCHES, SIDE, STEP, VILLAGE, Unsure
 
 TRIES = 3                   # visits in a row that went wrong before it leaves the walls alone for a while
 PAUSE = 5                   # battles: that while
@@ -52,6 +52,9 @@ class Walls:
             return self.skip("not enough loot for the next one yet." + price)
         if any(self.saved.get(kind, 0) > self.cfg.walls_keep for kind in self._payable(self.stored)):
             return self.skip("the loot is kept for an upgrade that comes first." + price)
+        if self.cfg.walls_keep < SEARCHES:
+            return self.skip(f"{SEARCHES:,} gold always stay, since each search for a base costs some, so there is not enough "
+                             f"for the next one.{price}")
         return self.skip(f"your settings say to always keep {self.cfg.walls_keep:,}, so there is not enough for the next "
                          f"one.{price}")
 
@@ -60,7 +63,7 @@ class Walls:
         return {kind: amount for kind, amount in zip(KINDS, stored) if self.cfg.walls_with in (kind, "either")}
 
     def _keep(self, kind) -> int:
-        return max(self.cfg.walls_keep, self.saved.get(kind, 0))
+        return max(self.cfg.walls_keep, self.saved.get(kind, 0), SEARCHES * (kind == "gold"))
 
     def visit(self, stored, last_look: bool, saved=None) -> bool | None:
         """Called on the village screen with (gold, elixir) in the storages, and how much of each is `saved` for something

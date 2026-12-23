@@ -265,7 +265,7 @@ class Upgrades:
 
     def _budget(self) -> dict[str, int]:
         """What may be spent now of each kind of loot."""
-        keep = self.cfg.upgrades_keep, self.cfg.upgrades_keep, self.cfg.dark_keep
+        keep = max(self.cfg.upgrades_keep, buildlist.SEARCHES), self.cfg.upgrades_keep, self.cfg.dark_keep
         return {kind: self.have[kind] - left - self.saved[kind] for kind, left in zip(KINDS, keep)}
 
     def _next(self, look) -> str | None:
