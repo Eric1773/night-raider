@@ -17,6 +17,7 @@ WORKERS = {"heroes": "builders", "lab": "laboratory", "buildings": "builders", "
 HEROES = "barbarian king", "archer queen", "minion prince", "grand warden", "royal champion", "dragon duke"
 AGAIN = 20                  # battles until it looks through a page again, although nothing that it knows of has changed
 FULL = 5                    # battles that bring no more of a kind of loot: its storage is full
+SAME = 3                    # the same after so many battles, to the last digit
 TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
 
 
@@ -61,6 +62,7 @@ class Upgrades:
     def forget(self) -> None:
         """This is another village than before, or the first one."""
         self.looks: dict[str, Look] = {}
+        self.list.jobs = {}
         self.missing = set()                # pages that this village does not have yet
         self.avoid: dict[str, int] = {}     # upgrades that went wrong, and the visit from which on it tries them again
         self.trying = ""                    # the one that it is about to start
@@ -68,6 +70,8 @@ class Upgrades:
         self.told = {}
         self.have = dict.fromkeys(KINDS, 0)
         self.still = dict.fromkeys(KINDS, 0)        # battles in a row that brought no more of it
+        self.same = dict.fromkeys(KINDS, 0)         # and after which there was exactly as much
+        self.counted = None                         # how many battles there had been at the last count
         self.saved = dict.fromkeys(KINDS, 0)        # for upgrades that come first and cannot be paid yet
 
     @property
@@ -83,7 +87,11 @@ class Upgrades:
         if stored:
             before, dark = self.have, screen.read_dark(self.bot.reader, self.bot.frame)
             self.have = dict(zip(KINDS, (*stored, dark or 0)))
-            self.still = {kind: (self.still[kind] + 1) * (self.have[kind] <= before[kind]) for kind in KINDS}
+            if self.counted != self.bot.attacks:            # else this is another look after the same battle
+                self.counted = self.bot.attacks
+                self.still = {kind: (self.still[kind] + 1) * (self.have[kind] <= before[kind]) for kind in KINDS}
+                self.same = {kind: (self.same[kind] + 1) * (self.have[kind] == before[kind] > 0) for kind in KINDS}
+                self._tell_full()
         self.saved, done = dict.fromkeys(KINDS, 0), False
         try:
             for step in steps:
@@ -247,7 +255,16 @@ class Upgrades:
         if step == "equipment":
             return 1                                        # it takes nobody, and no time
         free = buildlist.crew(self.bot.reader, self.bot.frame).get(WORKERS[step])
-        return free - self.cfg.builders_free if free is not None and WORKERS[step] == "builders" else free
+        return free - self._kept() if free is not None and WORKERS[step] == "builders" else free
+
+    def _kept(self) -> int:
+        """Builders that stay free. A wall needs one for a moment, so the player can say that all of them work once no wall is
+        left to upgrade."""
+        return 0 if self.cfg.last_builder and self.bot.walls.finished else self.cfg.builders_free
+
+    def full(self, kind) -> bool:
+        """The storage for this kind of loot is full: battles bring some, and there is as much as before."""
+        return self.same[kind] >= SAME
 
     def _worth_a_look(self, last) -> bool:
         """There is loot for something now that could not be paid at the last look, or that was a while ago."""
@@ -315,9 +332,17 @@ class Upgrades:
             self.told[step] = reason
             self.bot.log(f"{NAMES.get(step, step)}: {reason}")
 
+    def _tell_full(self) -> None:
+        full = [kind for kind in KINDS[:2] if self.full(kind)]
+        if full:
+            self._tell("Storages", f"{" and ".join(full)} {"are" if len(full) > 1 else "is"} full. What the next battles bring "
+                                   "of it is lost, until something is bought.")
+        else:
+            self.told.pop("Storages", None)
+
     def _busy(self, step) -> None:
         if WORKERS[step] == "builders":
-            keep = self.cfg.builders_free
+            keep = self._kept()
             self._tell("Builders", f"none is free for upgrades now. Your settings always keep {keep} free." if keep
                        else "all of them are busy.")
         else:

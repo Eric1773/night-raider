@@ -15,7 +15,7 @@ const Copy = (() => {
   /* --- the settings, each with its title and its field, as in the app ----------------------------------------------- */
   const STANDARD = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
     end_when_idle_seconds: 25, end_early: true, collect: true, order: "heroes lab buildings walls pets", heroes: false, lab: false, buildings: false, walls: true,
-    pets: false, equipment: false, builders_free: 1, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
+    pets: false, equipment: false, builders_free: 1, last_builder: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
     max_minutes: 60, resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, daily: false, daily_at: 1320, daily_stop: false, daily_until: 420, reports: true };
   const number = (title, step, high, more = {}) => ({ kind: "number", title, step, high, low: 0, zero: "", suffix: "", ...more });
   const flag = (title, short) => ({ kind: "switch", title, short }), choice = (title, options, short) => ({ kind: "choice", title, options, short }), clock = title => ({ kind: "time", title });
@@ -37,6 +37,7 @@ const Copy = (() => {
       order: { kind: "order", title: "What comes first" },
       equipment: flag("Hero equipment, with ores"),
       builders_free: number("Builders always free", 1, 6, { zero: "None" }),
+      last_builder: flag("When no wall is left, use all builders"),
       heroes_at_once: number("Heroes at a time, at most", 1, 6, { zero: "No limit" }),
       upgrades_keep: number("Gold and elixir", 500_000, 100_000_000, { short: "These leave gold and elixir" }),
       dark_keep: number("Dark elixir", 10_000, 1_000_000, { short: "These leave dark elixir" }),
@@ -145,6 +146,13 @@ const Copy = (() => {
     get results() {
       const b = this.bot || { gold: 0, elixir: 0, attacks: 0, walls: 0, skipped: 0, seconds: 0 };
       return { gold: b.gold, elixir: b.elixir, attacks: b.attacks, walls: b.walls, skipped: b.skipped, seconds: b.seconds, an_hour: b.seconds > 120 ? (b.gold + b.elixir) / b.seconds * 3600 : 0 };
+    }
+    /* How many walls are left at their lowest level, and how long they take at the pace of this run. */
+    get toGo() {
+      if (!this.cfg.walls || !this.bot || !this.bot.attacks) return "";
+      const { levels } = this.player.game.home, low = Math.min(...levels), left = levels.filter(level => level === low).length, { an_hour, seconds } = this.results;
+      const minutes = Math.max(1, Math.round(left * Demo.WALL_PRICE / an_hour * 60)), price = Demo.WALL_PRICE, text = `${some(left, "wall", "walls")} left at ${price >= 1e6 ? `${price / 1e6} million` : fmt(price)}`;
+      return seconds < 600 || !an_hour ? text : `${text}, about ${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}`;
     }
     /* How far the run is, and what is left of it. */
     get ends() {
@@ -260,11 +268,11 @@ const Copy = (() => {
     const soon = button("Stop all after battle", () => { for (const a of accounts) if (a.farming) a.bot.enough = true; refresh(); }), stop = button("Stop all", () => { for (const a of accounts) a.player.stop(); }, "n-large n-stop");
     const start = button("Start all", () => { for (const a of accounts) a.start(); }, "n-large n-go");
     const cards = accounts.map(a => {
-      const text = says(""), now = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"]], "n-small"), done = meter(), left = make("span", { className: "n-left" });
+      const text = says(""), now = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"]], "n-small"), toGo = says("\u00a0"), done = meter(), left = make("span", { className: "n-left" });
       const after = named(button("After battle", () => { a.bot.enough = !a.bot.enough; refresh(); }), { "aria-label": `After battle, stop ${a.title}` }), go = button("Start", () => a.farming ? a.player.stop() : a.start(), "n-go");
       const seen = make("span", { className: "n-seen" }), view = button("", () => open(a), "n-view");
       view.replaceChildren(make("span", { className: "unseen", textContent: `Open the page of ${a.name}. ` }), a.canvas, seen);
-      const box = plate(CYAN, make("div", { className: "n-top" }, make("i", { className: "n-light" }), make("div", {}, heading(a.name), text), named(button("Settings", () => open(a, "Attack")), { "aria-label": `Settings of ${a.name}` })), view, now.box, done.box,
+      const box = plate(CYAN, make("div", { className: "n-top" }, make("i", { className: "n-light" }), make("div", {}, heading(a.name), text), named(button("Settings", () => open(a, "Attack")), { "aria-label": `Settings of ${a.name}` })), view, now.box, toGo, done.box,
         make("div", { className: "n-end" }, left, after, go));
       return { box, tell: () => {
         const r = a.results, ends = a.ends;
@@ -272,6 +280,7 @@ const Copy = (() => {
         text.textContent = `Level ${a.level} · ${a.does}`;
         seen.textContent = a.player.seen;
         now.tell({ gold: short(r.gold), elixir: short(r.elixir), an_hour: short(r.an_hour), attacks: fmt(r.attacks), walls: fmt(r.walls) });
+        toGo.textContent = a.toGo || "\u00a0";
         done.tell(ends ? ends[0] : 0);
         left.textContent = ends ? `${ends[1]} left` : a.farming ? "No limit" : "";
         after.hidden = !a.farming; after.setAttribute("aria-pressed", !!(a.farming && a.bot.enough));
@@ -322,14 +331,15 @@ const Copy = (() => {
     })), { role: "tablist", "aria-label": `Pages of ${a.name}` });
     let tell = () => {}, parts = [];
     if (tab === "Live") {
-      const now = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"], ["skipped", "Skipped"], ["time", "Running"]]), done = meter(), left = make("span", { className: "n-left" }), seen = make("span", { className: "n-seen" });
+      const now = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"], ["skipped", "Skipped"], ["time", "Running"]]), toGo = says(""), done = meter(), left = make("span", { className: "n-left" }), seen = make("span", { className: "n-seen" });
       const { box, add } = list("Activity", "Skipped bases, attacks and loot are listed here.", a.lines, line => line.who === a, false);
       heard.add(add);
-      parts = [plate("m", now.box, make("div", { className: "n-end" }, done.box, left)), make("div", { className: "n-view" }, a.canvas, seen), plate("", tag("Activity"), box)];
+      parts = [plate("m", now.box, make("div", { className: "n-end" }, done.box, left), toGo), make("div", { className: "n-view" }, a.canvas, seen), plate("", tag("Activity"), box)];
       tell = () => {
         const r = a.results, ends = a.ends;
         now.tell({ gold: fmt(r.gold), elixir: fmt(r.elixir), an_hour: short(r.an_hour), attacks: fmt(r.attacks), walls: fmt(r.walls), skipped: fmt(r.skipped), time: lasted(r.seconds) });
         done.tell(ends ? ends[0] : 0); left.textContent = ends ? `${ends[1]} left` : a.farming ? "No limit" : ""; seen.textContent = a.player.seen;
+        toGo.textContent = a.toGo; toGo.hidden = !a.toGo;
       };
     }
     if (tab === "Attack") parts = [make("div", { className: "n-both" },
@@ -352,8 +362,8 @@ const Copy = (() => {
       sort();
       parts = [make("div", { className: "n-both" }, make("div", {}, plate(CYAN, heading("What the loot goes into"), says("Between two attacks, the bot goes down this list and starts what it can pay for. It never spends gems. In this copy there are only walls to upgrade."), order, make("hr"),
         turn("equipment"), says("It needs no builder and no loot, so it has no place in the list."))),
-      make("div", {}, plate("", heading("Builders and storages"), pair(of("builders_free", "Builders always free"), of("heroes_at_once", "Heroes at a time, at most")), says("Heroes, laboratory, buildings and pets leave at least"),
-        pair(of("upgrades_keep", "Gold and elixir"), of("dark_keep", "Dark elixir")), says("Walls need a builder too, but only for a moment, so they may take the free one.")),
+      make("div", {}, plate("", heading("Builders and storages"), pair(of("builders_free", "Builders always free"), of("heroes_at_once", "Heroes at a time, at most")), turn("last_builder"), says("Heroes, laboratory, buildings and pets leave at least"),
+        pair(of("upgrades_keep", "Gold and elixir"), of("dark_keep", "Dark elixir"))),
       plate("g", heading("Walls"), picked("walls_with", "Pay for them with"), of("walls_keep", "Leave at least this much gold and elixir"), says("100,000 gold always stay, whatever is set here: the game takes some for each search."))))];
     }
     if (tab === "Time") parts = [make("div", { className: "n-both" },

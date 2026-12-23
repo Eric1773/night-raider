@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QHeaderView, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from .farm import DAY, HOUR, Farm
+from .farm import DAY, HOUR, Farm, lasting
 from .fields import UPGRADES, OnOff, Order, Segments, beside, field, named
 from .history import amount
 from .look import (CYAN, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET, Button, Light, Line, Meter, Panel, colour, cut, figures,
@@ -168,6 +168,8 @@ class Village(QWidget):
         line.addWidget(self.meter, 1)
         line.addWidget(self.left)
         numbers.box.addLayout(line)
+        self.walls = label("", "caption")
+        numbers.box.addWidget(self.walls)
         box.addWidget(numbers)
         self.view = View((420, 236))
         box.addWidget(self.view, 1000)
@@ -255,10 +257,10 @@ class Village(QWidget):
         crew.box.addWidget(label("BUILDERS AND STORAGES", "heading"))
         crew.box.addLayout(beside(self._field("builders_free", "Builders always free"),
                                   self._field("heroes_at_once", "Heroes at a time, at most")))
+        crew.box.addWidget(self._field("last_builder"))
         crew.box.addWidget(label("Heroes, laboratory, buildings and pets leave at least", "caption", True))
         crew.box.addLayout(beside(self._field("upgrades_keep", "Gold and elixir"), self._field("dark_keep", "Dark elixir")))
-        crew.box.addWidget(label("Walls need a builder too, but only for a moment, so they may take the free one.", "caption",
-                                 True))
+        self.fields["builders_free"].setToolTip("Walls may take these all the same: they need a builder only for a moment")
         walls = Panel(accent=GOLD)
         walls.box.addWidget(label("WALLS", "heading"))
         walls.box.addLayout(self._field("walls_with", "Pay for them with"))
@@ -267,11 +269,14 @@ class Village(QWidget):
                                   "caption", True))
         did = Panel(4)
         did.box.addWidget(label("UPGRADES SO FAR", "heading"))
+        self.jobs = label("", "caption", True)
+        did.box.addWidget(self.jobs)
         self.none_yet = label("When the bot starts an upgrade, it is listed here.", "muted", True)
         did.box.addWidget(self.none_yet)
         self.upgraded = table("Upgrades so far", ("When", "Upgrade", "Paid"), ())
         self.upgraded.horizontalHeader().setVisible(False)
         self.upgraded.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.upgraded.setMinimumHeight(40)
         did.box.addWidget(self.upgraded, 1)
         did.box.addStretch()
         for box, those in ((left, (first,)), (right, (crew, walls, did))):
@@ -384,6 +389,10 @@ class Village(QWidget):
             self.stats[name].setText(f"{now[name]:,}")
         self.stats["an_hour"].setText(short(now["an_hour"]))
         self.stats["time"].setText(clock(now["seconds"]))
+        self.walls.setText(farm.walls())
+        self.walls.setVisible(bool(self.walls.text()))
+        self.jobs.setText("Under way: " * bool(farm.jobs()) + ", ".join(f"{name} {lasting(left)}" for name, left in farm.jobs()))
+        self.jobs.setVisible(bool(self.jobs.text()))
         ends = farm.ends()
         self.meter.show_done(ends[0] if ends else 0)
         self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else "")

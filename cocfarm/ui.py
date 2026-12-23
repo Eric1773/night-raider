@@ -353,7 +353,9 @@ class Window(QMainWindow):
                 self._arrange()
             farm.on_time()
             way, now = self.ways[farm], farm.results()
-            way.says, way.loot = farm.says(), short(now["gold"] + now["elixir"]) if now["attacks"] else ""
+            way.loot = short(now["gold"] + now["elixir"]) if now["attacks"] else ""
+            says = farm.says().removeprefix("Farming, ")        # there is little room, and its light shows that it farms
+            way.says = says[:1].upper() + says[1:]
             way.setText(f"{farm.title}\n{farm.tells()}")
             way.setToolTip(way.text())
             way.light.show_state(farm.light())

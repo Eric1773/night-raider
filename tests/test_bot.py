@@ -519,9 +519,37 @@ def test_never_pays_the_goblin_builder_for_a_wall(reader):
     assert reason == "Reached the attack limit." and not game.upgraded and game.attacked == [RICH]
 
 
-@pytest.mark.parametrize("trouble", [{"walls": [(3_200_000, 9)], "stuck": True}, {"walls": []}])
-def test_leaves_walls_alone_after_three_visits_that_bought_nothing(trouble):
-    game = FakeGame([RICH], storages=(9_000_000, 9_000_000), **trouble)
+def test_knows_when_no_wall_is_left(capsys):
+    """It looks through the whole list twice with plenty of loot, and then not again for a long time."""
+    game, pictures = FakeGame([RICH], walls=[(500_000, 3)], storages=(9_000_000, 9_000_000)), []
+    bot, _ = play(game, max_attacks=6, keep_picture=lambda name, image: pictures.append(name))
+    said = capsys.readouterr().out
+    assert bot.walls_built == 3 and bot.walls.finished and not pictures and said.count("Looking for walls") == 2
+    assert said.count("Walls: none is left to upgrade. I look again after 40 battles.") == 1
+    bot.walls.pause = 0                                     # after those: it may keep a builder for a new wall again
+    assert not bot.walls.finished
+
+
+def test_a_wall_with_a_price_that_cannot_be_read_is_still_there(capsys):
+    """A red price gets lost in a small window. The bot looks again when there is more loot, not after every battle."""
+    game = FakeGame([(200_000, 0)], walls=[(3_200_000, 9)], storages=(300_000, 0), lost=True)
+    bot, _ = play(game, max_attacks=9, walls_with="gold", min_gold=100_000)
+    said = capsys.readouterr().out
+    assert game.upgraded[0] == (3_200_000, "gold") and not bot.walls.finished and said.count("Looking for walls") < 8
+    assert "Walls: I found none in the Build list that there is enough loot for." in said
+
+
+def test_with_full_storages_no_wall_in_the_list_means_that_none_is_left(capsys):
+    """Storages that hold less than four times the price of the last wall, or a price that it does not know."""
+    game = FakeGame([RICH], storages=(1_400_000, 1_300_000), most=1_500_000)
+    bot, _ = play(game, max_attacks=6)
+    said = capsys.readouterr().out
+    assert bot.walls.finished and bot.upgrades.full("gold") and said.count("Looking for walls") <= 4
+    assert said.count("Storages: gold and elixir are full. What the next battles bring of it is lost, until something is") == 1
+
+
+def test_leaves_walls_alone_after_three_visits_that_bought_nothing():
+    game = FakeGame([RICH], storages=(9_000_000, 9_000_000), walls=[(3_200_000, 9)], stuck=True)
     pictures = []
     bot, reason = play(game, max_attacks=4, keep_picture=lambda name, image: pictures.append(name))
     assert reason == "Reached the attack limit." and len(game.attacked) == 4
@@ -869,6 +897,19 @@ def test_numbers_split_in_pieces():
     assert loot(tripled) == (2010156, 2110881)
     assert loot([Word("Available Loot:", .08, .1), Word("9549935", .07, .13), Word("833845", .07, .17)]) is None
     assert bar_counts([Word("x5", .6, .9), Word("X106", .2, .9), Word("x0", .3, .9)]) == {.2: 106, .6: 5}
+
+
+def test_the_question_whether_to_end_a_battle_is_not_about_money():
+    """The own elixir at the top right was once read as "$238 649", and the bot left the question to the player."""
+    own, end, okay = Word("$238 649", .92, .1), Word("End Battle", .06, .72), Word("Okay", .59, .62)
+    for asks in (["Chief, are you sure you want to end the fight now?"], ["Chief, are you sure you want to end", "the fight now?"],
+                 ["Chief, are you sure you want to surrender?"]):
+        seen = classify([own, end, Word("End Battle?", .5, .33), Word("Cancel", .41, .62), okay,
+                         *(Word(text, .5, .43 + .04 * i) for i, text in enumerate(asks))])
+        assert seen.state == "dialog" and seen.button == (.59, .62)
+    assert not screen.about_money([own]) and not screen.about_money([Word("$238 649", .65, .1)])        # beside the open list
+    assert classify([own, Word("Only today: $4.99", .5, .4), okay]).state == "blocked"
+    assert screen.about_money([Word("$4.99", .92, .8)]) and screen.about_money([Word("$4.99", .5, .1)])
 
 
 def test_real_money_is_not_mistaken_for_an_ampersand():

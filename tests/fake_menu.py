@@ -38,7 +38,8 @@ class Menu:
 
     def cards(self):
         """(item, y) of the open page. What is being upgraded comes first."""
-        items = sorted(self.menu.get(self.page, []), key=lambda item: not item.busy)
+        items = sorted((item for item in self.menu.get(self.page, []) if any(n for _, n in self.walls)
+                        or not item.name.startswith("Wall x")), key=lambda item: not item.busy)
         return [(item, 0.12 + 0.08 * i - self.scroll) for i, item in enumerate(items)]
 
     def tap_card(self, x, y):

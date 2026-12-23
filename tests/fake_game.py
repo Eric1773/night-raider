@@ -63,7 +63,8 @@ class FakeGame(Menu):
     `elsewhere`: the same, but the input goes to another window of the game for so long.
     `boat`: the player left the game in the Builder Base, and this is where the boat to the village is, once the map is zoomed
     out and moved down. `reach`: how far the map of a battle can be moved up, as a part of the picture. `fee`: the gold that
-    each base costs which it shows."""
+    each base costs which it shows. `most`: what fits into each storage. `lost`: the price of a wall that costs more than there
+    is cannot be read."""
 
     menu_title = "Buildings & Heroes"
 
@@ -74,7 +75,8 @@ class FakeGame(Menu):
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
                  alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1),
                  elsewhere=None, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
-                 reach=0.36, fee=0):
+                 reach=0.36, fee=0, most=0, lost=False):
+        self.most, self.lost = most, lost
         self.set_up(menu, lab, pets, dark_elixir, ores, reduced)
         self.sale, self.alone, self.selects, self.smeared, self.rings = sale, alone, selects, smeared, rings
         self.many, self.asked, self.rounds = None, None, []         # walls selected together, the question, what was upgraded
@@ -202,6 +204,7 @@ class FakeGame(Menu):
         elif s == "results" and near(x, y, "results") and not self.hangs:
             for kind, offered, bonus in zip(self.have, self.bases[self.base % len(self.bases)], BONUS):
                 self.have[kind] += int(offered * self.taken) + bonus
+                self.have[kind] = min(self.have[kind], self.most or self.have[kind])
             self.state, self.home_at = "chest" if self.chest else self.bonus if self.bonus else "popup" if self.popup else "home", self.now
             if self.war: self.state = "war"
             if self.state == "popup": self.shown, self.popup = self.popup, None
@@ -214,7 +217,7 @@ class FakeGame(Menu):
         for price, n in self.walls:
             if n:
                 payer = "elixir" if self.have["elixir"] >= price else "gold" if self.have["gold"] >= price else None
-                places[payer].append((f"Wall x{n}", price))
+                places[payer].append((f"Wall x{n}", price if payer or not self.lost else 0))
         names = [("Minion Prince", 116_000), ("Hero Hall", 14_500_000), ("Blacksmith", 8_000_000), ("Barracks", 7_000_000),
                  ("Workshop", 7_600_000), ("Clan Castle", 11_000_000), ("Pet House", 9_500_000), ("Gold Mine", 3_360_000)]
         names += places["elixir"] + [("Laboratory", 18_400_000), ("Archer Tower", 3_200_000), ("Mortar", 2_720_000),
@@ -524,7 +527,8 @@ class FakeGame(Menu):
                 if 0.06 < y < 0.87:
                     text("10", 0.745 * W, y * H, 16)            # its level, beside the elixir for the row at the top
                     text(name, 0.83 * W, y * H, 20)
-                    price(amount, "gold", 0, y * H + 20, 16, coin=0.981 * W)
+                    if amount:
+                        price(amount, "gold", 0, y * H + 20, 16, coin=0.981 * W)
             d.rectangle((0.73 * W, 0, W, 0.08 * H), (110, 95, 85))
             text(self.menu_title, 0.87 * W, 23, 22)
             red_x(0.984 * W, 0.032 * H, 31)

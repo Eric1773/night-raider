@@ -8,6 +8,7 @@ from .config import DAILY, Config
 from .history import amount
 from .look import ENDS, IDLE, LIVE, WAITS
 from .session import Session, player_in
+from .upgrades import nice
 
 HOUR, DAY = 3600, 86400
 
@@ -18,6 +19,14 @@ def next_time(minutes: int) -> float:
     day = time.localtime(now)
     times = [time.mktime((day.tm_year, day.tm_mon, day.tm_mday + later, *divmod(minutes, 60), 0, 0, 0, -1)) for later in (0, 1)]
     return next(at for at in times if at > now)
+
+
+def lasting(seconds: float) -> str:
+    """So long, not to the minute if it is many hours: "45 min", "5 h 36 min", "19 h" or "3 days"."""
+    minutes = max(1, round(seconds / 60))
+    hours = minutes // 60
+    return f"{hours // 24:,} days" if hours >= 48 else f"{hours} h" if hours > 9 else f"{hours} h {minutes % 60} min" if hours \
+        else f"{minutes} min"
 
 
 class Farm:
@@ -53,7 +62,7 @@ class Farm:
         """Its settings are those of the account that is open there. Until the game has shown which one that is, they are those
         of the account that was open there the last time. True if they have changed."""
         s = self.session
-        account = s.accounts.open or not self.account and s.accounts.expected()
+        account = s.accounts.open or s.accounts.expected(self.account)
         if not account or account is self.account or s.busy and s.bot and s.bot.account is not account:
             return False                            # or the bot is still looking up the settings of this account
         own = s.bot.cfg if s.busy and s.bot else s.accounts.settings(account)
@@ -137,7 +146,9 @@ class Farm:
             return "Not farming"
         if self.mode != "running":
             return {"starting": "Starting", "checking": "Checking the screen", "stopping": "Stopping"}[self.mode]
-        return (bot and bot.resting or "Farming") + ", until this battle is over" * s.last_one
+        full = bot and [kind for kind in ("gold", "elixir") if bot.upgrades.full(kind)]
+        return (bot and bot.resting or "Farming") + ", until this battle is over" * s.last_one \
+            + (f", {"storages" if len(full) > 1 else full[0]} full" if full and not bot.resting else "")
 
     def tells(self) -> str:
         """The same with what it has brought so far."""
@@ -166,6 +177,27 @@ class Farm:
         made = {name: getattr(bot, name) if bot else 0 for name in ("gold", "elixir", "attacks", "skipped", "walls_built",
                                                                     "upgrades_started")}
         return made | {"seconds": seconds, "an_hour": (made["gold"] + made["elixir"]) / seconds * HOUR if seconds > 60 else 0}
+
+    def walls(self) -> str:
+        """How many walls are left at their lowest level, and how long they take at the pace of this run."""
+        bot = self.session.bot
+        there = bot.walls.to_go() if bot and self.cfg.walls else None
+        if there is None:
+            return ""
+        (left, price), now = there, self.results()
+        if not left:
+            jobs = self.jobs()
+            return "No wall is left to upgrade" + (f", next builder in {lasting(jobs[0][1])}" if jobs else "")
+        text = f"{reports.count(left, "wall", "walls")} left at {f"{price / 1e6:g} million" if price >= 1e6 else f"{price:,}"}"
+        if now["seconds"] < 600 or not now["an_hour"]:
+            return text                                     # too early to tell
+        return f"{text}, about {lasting(left * price / now["an_hour"] * HOUR)}"
+
+    def jobs(self) -> list[tuple[str, float]]:
+        """(what a builder is working on, seconds left), the first to be done first, as far as the bot has seen it."""
+        bot, now = self.session.bot, time.time()
+        return sorted(((nice(name), done - now) for name, done in (bot.list.jobs if bot else {}).items() if done > now),
+                      key=lambda job: job[1])
 
     def ends(self) -> tuple[float, float] | None:
         """(the part of its time that is over, seconds left) if this run has a limit."""

@@ -34,6 +34,7 @@ MONEY_WORDS = ("gem", "buy", "purchase", "price", "missing resources", "not enou
 CURRENCY = re.compile(r"[$€£¥](?! ?[a-z]{3})|\b(usd|cad|eur|gbp)\b", re.IGNORECASE)     # not the "&" of "Buildings & Heroes"
 OFFER = re.compile("youneedmore|buythemissing")     # what it says when something costs more than there is, without spaces
 SEVERAL = "upgradetheselected"      # in the question about several walls, without spaces: only walls.py says yes to it
+ENDING = re.compile("wantto(end|surrender)|endthefight")        # in the question whether to end a battle, without spaces
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
 # Your own gold and elixir, up to their coin and drop, which can look like one more digit: from left to right, the middles
 # of the two lines, and half their height. Then where the last digit begins at the earliest. The open Build list moves them
@@ -177,9 +178,18 @@ def _together(words) -> str:
     return "".join(w.key.replace(" ", "") for w in words)
 
 
+def _own(word: Word) -> bool:
+    """One of the player's own amounts at the top right, which the open Build list moves to the left. A digit in it can be
+    taken for a dollar sign."""
+    (left, right), lines, _ = STORAGES
+    return (any(abs(word.y - y) < BORDER for y in (*lines, DARK))
+            and any(left < word.x + aside < right for aside in (0, LIST_WIDTH)))
+
+
 def about_money(words) -> bool:
     words = said(words)
-    return any(m in " ".join(w.key for w in words) for m in MONEY_WORDS) or any(CURRENCY.search(w.text) for w in words)
+    return any(m in " ".join(w.key for w in words) for m in MONEY_WORDS) \
+        or any(CURRENCY.search(w.text) for w in words if not _own(w))
 
 
 def offers_gems(words) -> bool:
@@ -237,6 +247,8 @@ def classify(words: list[Word]) -> Seen:
     end = find(words, "surrender", "end battle", x=(0, 0.25), y=(0.6, 0.95))
     if end and not okay and not again:
         return seen(BATTLE, end)
+    if okay and not again and ENDING.search(_together(said(words))):
+        return seen(DIALOG, okay)               # the bot's own question, which costs nothing, whatever is read behind it
     money = about_money(words)
     for phrase in BLOCKED_WORDS:
         if phrase in text:

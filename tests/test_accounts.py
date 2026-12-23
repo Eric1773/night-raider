@@ -15,7 +15,7 @@ def test_an_account_that_counted_twice_becomes_one_again(tmp_path):
     accounts = Accounts(path)
     assert [(a.number, a.level, a.settings and a.settings["min_gold"]) for a in accounts.all] == \
         [(2, 62, 500_000), (1, 174, 1_000_000), (3, 187, None)]
-    assert accounts.same == {5: 2} and accounts.open.number == 2
+    assert accounts.same == {5: 2} and accounts.expected().number == 2
     assert accounts.meet((63, "Mr. Moss")).number == 2 and accounts.settings(accounts.open).min_gold == 500_000
     assert accounts.meet((19, "Mr. Moss")).number == 6                  # 5 is in the log already
     again = Accounts(path)                                              # it stays so
@@ -50,3 +50,16 @@ def test_a_new_account_never_takes_a_number_that_is_in_the_log(tmp_path):
     path.write_text(json.dumps([{"number": 3, "level": 311, "name": "x", "settings": None},
                                 {"number": 1, "level": 31, "name": "Mr. Moss", "settings": None}]))
     assert Accounts(path).meet((187, "Somebody")).number == 4
+
+
+def test_whose_window_it_probably_is(tmp_path):
+    path = tmp_path / "accounts.json"
+    path.write_text(json.dumps([{"number": 2, "level": 96, "name": "Luna", "window": "B"},
+                                {"number": 1, "level": 42, "name": "Raven", "window": "A"}]))
+    accounts = Accounts(path)
+    beside = accounts.beside()
+    assert accounts.open is None and accounts.expected().number == 2 and beside.expected() is None      # no title says it
+    accounts.window, beside.window = "A", "B"
+    assert (accounts.expected().number, beside.expected().number) == (1, 2)
+    accounts.window = "C"
+    assert accounts.expected(accounts.all[0]) is None                                                   # somebody new

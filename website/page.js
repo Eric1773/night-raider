@@ -6,7 +6,7 @@
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-2.0.0-Web-Setup.exe", SHA256 = "D0B7B2FC30A3A2075D90F8D65A72B574A30F60F2D8310EE772884CE3942890AF";
+  const SETUP = "NightRaider-2.1.0-Web-Setup.exe", SHA256 = "243AC3459D55E9A59E65D95149EBAE90BA444FA8745997670AD85D65808964E8";
 
   const $ = id => document.getElementById(id), fmt = Demo.fmt, { make } = Copy;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -43,6 +43,7 @@
       ["Empty the mines, collectors and drills", "On", "One tap for each kind of loot that is ready."],
       ["What the loot goes into", "Walls", "Heroes, laboratory, buildings, walls and pets, in any order, and hero equipment with ores. Only walls are switched on at first."],
       ["Builders always free", "1", "Heroes and buildings never take these. Walls need one, but only for a moment."],
+      ["When no wall is left, use all builders", "Off", "Then no builder has to wait for walls any more."],
       ["Heroes at a time, at most", "2", "A hero does not fight while it is being upgraded."],
       ["Heroes, laboratory, buildings and pets leave at least", "0", "An amount of gold and elixir, and one of dark elixir."],
       ["Pay for walls with", "Either one", "Gold, elixir, or whichever is enough."],
@@ -82,6 +83,7 @@
   ];
   const FIVE = ["Version of Night Raider: ", "What I wanted to do: ", "What the app said last: ", "Size and shape of the game window: ", "Since when it happens: "].join("\n");
   const CHANGES = [
+    ["2.1", "Shows how many walls are left and how long they take at the pace of this run, and when the next builder is done. Knows when all your walls are as high as your Town Hall allows, and looks for them much less often then. The builder that stayed free for them can work from then on, too, if you want that. Tells you when your storages are full. Answers the question “End Battle?” also when a number beside it looks like a price: before, it took that for a message about money and waited for three minutes. Every window has the name and the settings of its account from the start."],
     ["2.0", "A control page shows all your accounts at once: the picture of each game, what the bot does there, and what it has brought. It starts and stops them together or one by one. Up to four accounts farm at the same time. Every account has all of its settings to itself, the times of day and the limits too, and a table shows them side by side, so that you can also change one of them everywhere. All pages have a new look. Finds the walls in the Build list faster, because it goes straight to where they were the last time. You can take accounts that you do not need any more off the list."],
     ["1.12.3", "Drops the troops all the way around the base when you choose that. Before, most of them landed on the upper half in a small window. Reads every counter on the troop bar, so nothing stays behind. Always leaves 100,000 gold: the game takes some for each search, and once walls had used up all of it, no search could start any more."],
     ["1.12.2", "Goes on after a problem all night, instead of giving up after five. Finds the Upgrade button of the walls also when a digit of its price looks like a letter. An account whose level was misread is no longer taken for a new one."],

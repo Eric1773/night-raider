@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -89,6 +90,37 @@ def test_keeps_builders_free_and_heroes_in_battle(settings, started, builders):
     game = FakeGame([RICH], menu=menu(), builders=4, dark_elixir=370_000, storages=(20_000_000, 1_000_000))
     play(game, max_attacks=1, **{**ALL, "lab": False, "pets": False, "equipment": False, **settings})
     assert len(game.started) == started and game.builders == builders
+
+
+@pytest.mark.parametrize("settings, started", [
+    ({"last_builder": True}, ["Archer Tower"]), ({}, []), ({"last_builder": True, "walls": False}, []),
+    ({"last_builder": True, "builders_free": 2}, ["Archer Tower", "Cannon"])])
+def test_the_last_builder_works_once_no_wall_is_left(settings, started):
+    """And not before that. The Town Hall and its weapon stay as they are then, too."""
+    page = [Item("Town Hall", {GOLD: 2_000_000}), Item("Archer Tower", {GOLD: 1_500_000}), Item("Cannon", {GOLD: 1_000_000}),
+            Item("Wall x 1", {GOLD: 500_000})]
+    settings = {"builders_free": 1, "walls": True, **settings}
+    free = settings["builders_free"]
+    game = FakeGame([RICH], menu={VILLAGE: page}, walls=[(500_000, 1)], builders=free, storages=(9_000_000, 9_000_000))
+    play(game, max_attacks=3, **{**ALL, **settings})
+    assert names(game) == started and game.builders == free - len(started) and len(game.upgraded) == settings["walls"]
+
+
+def test_sees_what_the_builders_are_working_on(reader):
+    page = [Item("Monolith", busy=True), Item("Archer Tower", {GOLD: 1_500_000})]
+    game = FakeGame([RICH], menu={VILLAGE: page, ARMY: [Item("Bat Spell", busy=True)]}, builders=1, storages=(900_000, 900_000))
+    bot, _ = play(game, reader, max_attacks=1, **{**ALL, "builders_free": 0})
+    (name, done), = bot.list.jobs.items()
+    assert name == "monolith" and 26 * 3600 < done - time.time() <= 27 * 3600
+    assert [buildlist.seconds(text) for text in ("19H 52M", "1d 3H", "IH", "Id 12H", "4m 10s", "2d", "New", "22 500")] \
+        == [71_520, 97_200, 3_600, 129_600, 250, 172_800, 0, 0]
+
+
+def test_the_last_builder_stays_free_as_long_as_there_are_walls():
+    page = [Item("Archer Tower", {GOLD: 1_500_000}), Item("Wall x 9", {GOLD: 1_000_000})]
+    game = FakeGame([RICH], menu={VILLAGE: page}, walls=[(1_000_000, 99)], builders=1, storages=(0, 0))
+    play(game, max_attacks=3, **{**ALL, "walls": True, "last_builder": True})
+    assert game.upgraded and not game.started and game.builders == 1
 
 
 def test_leaves_the_town_hall_and_what_is_kept():

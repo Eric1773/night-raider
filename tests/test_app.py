@@ -258,7 +258,7 @@ def test_each_account_has_its_own_settings(window, folder, monkeypatch):
     assert "body" not in (folder / "log.txt").read_text(encoding="utf-8")
     again = session.Session(lambda find: (window.game, lambda: False), HomeReader)
     assert [(a.number, a.level, a.name, a.settings["walls_keep"]) for a in again.accounts.all] == \
-        [(2, 187, "Some<b>body", 17_000_000), (1, 42, "Night Raider", 0)] and again.accounts.open is again.accounts.all[0]
+        [(2, 187, "Some<b>body", 17_000_000), (1, 42, "Night Raider", 0)] and again.accounts.expected() is again.accounts.all[0]
     window.go(ui.APP)                                   # the player does not need that one any more
     window.refresh()
     forget, = [button for button in window.app_page.findChildren(ui.Button) if button.text() == "Forget"]
@@ -662,6 +662,21 @@ def test_each_window_of_the_game_has_its_own_settings_start_and_stop(several, fo
     assert not any("First" in line or "Somebody" in line for line in lines)
 
 
+def test_each_window_has_the_right_account_from_the_start(several):
+    """Seen: until the first look at the game, both windows had the name and the settings of the account that was used last."""
+    first, second = several.farms
+    first.use(min_gold=1)
+    second.use(min_gold=2)
+    second.session.accounts.meet((187, "Somebody"))         # the last one that was used
+
+    def not_yet(find):
+        raise RuntimeError("The game is not to be seen yet.")
+    again = Window(session.Session(not_yet, ReaderOfAll), Config(), windows=lambda: dict(GameIn.open))
+    again.refresh()
+    assert [(farm.name, farm.cfg.min_gold) for farm in again.farms] == [("Night Raider", 1), ("Somebody", 2)]
+    again.close()
+
+
 @pytest.mark.parametrize("several", [4], indirect=True)
 def test_four_accounts_at_once(several, folder):
     control, farms = several.control, several.farms
@@ -755,6 +770,28 @@ def test_says_on_its_line_why_it_waits(several):
     first.session.bot.attacks, first.session.bot.gold = 2, 3_000_000
     several.refresh()
     assert several.ways[first].text().endswith("Open on another device, 2 attacks, 3.0 million loot")
+    first.session.bot.resting, first.session.bot.upgrades.same = "", {"gold": 3, "elixir": 9, "dark elixir": 0}
+    several.go(ui.CONTROL)
+    walls = several.control.cards[first].walls
+    first.use(walls=True)
+    several.refresh()
+    assert walls.text() == several.villages[first].walls.text() == ""
+    first.session.bot.walls.counts, first.session.started = {4_000_000: 140, 8_000_000: 9}, time.time() - 180
+    several.refresh()
+    assert several.ways[first].text().endswith("Farming, storages full, 2 attacks, 3.0 million loot")
+    assert walls.text() == "140 walls left at 4 million"        # after three minutes it cannot tell more
+    first.session.started, first.session.bot.gold = time.time() - 3600, 100_000_000
+    several.refresh()
+    assert walls.text() == "140 walls left at 4 million, about 5 h 36 min"
+    first.session.bot.walls.none, first.session.bot.walls.pause = 2, 40
+    several.refresh()
+    assert walls.text() == "No wall is left to upgrade"
+    first.session.bot.list.jobs = {"archer queen": time.time() + 79_980, "laboratory": time.time() + 15_630, "cannon": time.time() - 5}
+    several.refresh()
+    assert walls.text() == "No wall is left to upgrade, next builder in 4 h 20 min"
+    several.go(first)
+    several.refresh()
+    assert several.villages[first].jobs.text() == "Under way: Laboratory 4 h 20 min, Archer Queen 22 h"
     first.stop()
     until(several, lambda: several.ways[first].text().endswith("Not farming") and several.ways[first].light.name == farm.IDLE)
 

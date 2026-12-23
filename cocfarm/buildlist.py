@@ -4,6 +4,7 @@ upgraded. A tap on a card opens the window that asks whether to upgrade it.
 `walls.py` and `upgrades.py` look for what they want in it. Whatever they press, they look at the screen before and after.
 """
 import re
+import time
 from dataclasses import dataclass
 
 from . import screen
@@ -118,10 +119,19 @@ def cards(reader, image, words, ores=False) -> list[Card]:
     return found
 
 
-def running(words) -> list[str]:
-    """What is being upgraded: these come first on each page, on a green bar, and their names begin further to the left."""
-    return [w.key for w in sorted(words, key=lambda w: w.y) if RUNNING[0] < w.x - w.w / 2 < RUNNING[1] and w.y > 0.06
-            and sum(c.isalpha() for c in w.text) > 2]
+def running(words) -> dict[str, int]:
+    """What is being upgraded, and for how many more seconds, 0 if that cannot be read. These come first on each page, on a
+    green bar, and their names begin further to the left."""
+    return {name.key: max((seconds(w.text) for w in words if w.x > 0.92 and abs(w.y - name.y) < 0.02), default=0)
+            for name in sorted(words, key=lambda w: w.y) if RUNNING[0] < name.x - name.w / 2 < RUNNING[1] and name.y > 0.06
+            and sum(c.isalpha() for c in name.text) > 2}
+
+
+def seconds(text: str) -> int:
+    """The time in "1d 3h", "19h 52m" or "4m 10s". A 1 can look like an I there."""
+    parts = re.findall(r"([\diIlLoO|]+) ?([dhms])(?![a-z])", text.lower())
+    return sum(int(number.translate(str.maketrans("il|o", "1110"))) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
+               for number, unit in parts)
 
 
 def crew(reader, image) -> dict[str, int | None]:
@@ -184,11 +194,16 @@ class BuildList:
     def __init__(self, bot):
         self.bot = bot
         self.last = None, None, []      # the last picture, the part of it that was read, and its words
+        self.page = ""                  # the one that is open
+        self.jobs = {}                  # {name: when it is done} of what the builders are working on
 
     def read(self, part=ALL) -> list[screen.Word]:
         """The words on this part of the last picture."""
         if self.last[0] is not self.bot.frame or self.last[1] != part:
             self.last = self.bot.frame, part, screen.read_part(self.bot.reader, self.bot.frame, part)
+            jobs = running(self.last[2]) if part == SIDE and self.page == VILLAGE else {}
+            if jobs:                                        # they are at the top of the list
+                self.jobs = {name: time.time() + left for name, left in jobs.items() if left}
         return self.last[2]
 
     def until(self, check, part=ALL, looks=3):
@@ -223,6 +238,7 @@ class BuildList:
         for _ in range(3):
             title = screen.plain(self.bot.reader.line(screen.part(self.bot.frame, TITLE), 0))
             if word in title:
+                self.page = page
                 return at_top
             self.bot.tap((x, TABS))
             self.bot.wait(0.5)

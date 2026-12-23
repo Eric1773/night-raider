@@ -13,12 +13,19 @@ SLIPS = 2                   # times in a row that several walls at once went wro
 AGAIN = 10                  # visits: then it tries several at once again
 LEAST = 100_000             # no wall worth a look costs less than this
 ALL_OF_IT = 6               # visits: then it reads the whole list again, in case there are cheaper walls further up
+PLENTY = 4                  # times the price of the last wall: with so much loot, a wall that is not in the list is not there
+SURE, LATER = 2, 40         # looks that found none although there was plenty: then none is left, and it looks again after
+                            # so many battles
 KINDS = "gold", "elixir"
 
 # Parts of the screen that are read on their own. On the whole screen, small text is sometimes missed.
 BAR = (0.3, 0.4, 0.75, 0.9)             # the buttons of the selected wall
 CONFIRM = (0.5, 0.7, 0.9, 1)            # the button in the window to confirm, with one price in it, or two while walls are on sale
 QUESTION = (0.25, 0.3, 0.75, 0.7)       # the question about several walls, with its Cancel and Okay
+
+
+class NoWall(Unsure):
+    """There is none in the whole list."""
 
 
 class Walls:
@@ -30,9 +37,12 @@ class Walls:
         """This is another village than before, or the first one."""
         self.price = LEAST              # of the cheapest wall, as last seen
         self.left = 1                   # how many walls there are at that price
+        self.counts = {}                # {price: how many} of every level it has seen in the list
         self.slips = 0                  # times in a row that several at once went wrong
         self.deep = 0.0                 # how far down in the list they were the last time, in heights of the screen
         self.visits = self.failures = self.pause = 0
+        self.none = 0                   # looks in a row that found no wall, although there was plenty of loot
+        self.enough = 0                 # it looks again when there is so much loot
         self.told = ""
         self.stored = 0, 0              # gold and elixir, as last read
         self.saved = {}                 # of these, what is kept for upgrades that come first
@@ -40,6 +50,16 @@ class Walls:
     @property
     def cfg(self):
         return self.bot.cfg
+
+    @property
+    def finished(self) -> bool:
+        """No wall is left to upgrade, as far as it saw not long ago."""
+        return self.none >= SURE and self.pause > 0
+
+    def to_go(self) -> tuple[int, int] | None:
+        """(how many walls have the lowest level, what one of them costs), (0, 0) if none is left, None if it has seen none."""
+        counts = dict(self.counts)
+        return (0, 0) if self.finished else (counts[min(counts)], min(counts)) if counts else None
 
     def skip(self, reason: str) -> bool:
         """Tell the player why there are no more walls now, once until the reason changes."""
@@ -87,6 +107,8 @@ class Walls:
         budget = {kind: amount - self._keep(kind) for kind, amount in self._payable(stored).items()}
         if max(budget.values()) < self.price:
             return self.too_poor()
+        if max(budget.values()) < self.enough and not self._full():
+            return False                                        # there was none for that much, see _none_there
         before = self.built
         self.visits += 1
         if self.visits % AGAIN == 0:
@@ -96,6 +118,9 @@ class Walls:
             while self._upgrade(budget):
                 pass
             self.failures = 0
+        except NoWall:
+            self.failures = 0
+            self._none_there(budget)
         except Unsure as problem:
             seen = screen.classify(self.list.read())
             if seen.state in (screen.LOST, screen.BLOCKED) and seen.reason != screen.MONEY:
@@ -110,6 +135,23 @@ class Walls:
             self.bot.tap(GROUND)
         return True
 
+    def _full(self) -> bool:
+        """There will never be more of the loot that pays for walls."""
+        return all(map(self.bot.upgrades.full, self._payable(self.stored)))
+
+    def _none_there(self, budget) -> None:
+        """No wall was in the list. The price of one that costs more than there is gets lost in it, since it is red. So it
+        looks again when there is more loot, and only with plenty of it, or full storages, this means that none is left."""
+        best = max(budget.values())
+        if not (best >= PLENTY * self.price > PLENTY * LEAST or self._full()):
+            self.enough = best * 5 // 4
+            self.skip("I found none in the Build list that there is enough loot for.")
+            return
+        self.none = min(self.none + 1, SURE)
+        self.pause = LATER if self.none == SURE else 0
+        self.skip(f"none is left to upgrade. I look again after {LATER} battles." if self.pause else
+                  "I found none in the Build list, so I look once more after the next battle.")
+
     def _upgrade(self, budget) -> bool:
         """Upgrade walls of the cheapest level, as many at once as there is loot for. False if it is not enough for one."""
         if max(budget.values()) < self.price:
@@ -118,6 +160,7 @@ class Walls:
         self.stored = screen.read_storages(self.bot.reader, self.bot.frame) or self.stored
         for kind in budget:                                 # a number can be read with a digit too many: the lower one counts
             budget[kind] = min(budget[kind], self.stored[KINDS.index(kind)] - self._keep(kind))
+        self.none = self.enough = 0
         if place is None or max(budget.values()) < self.price:
             return self.too_poor()
         self.told = ""
@@ -159,6 +202,9 @@ class Walls:
                          else "Confirm did nothing.")
         budget[kind] -= cost
         self.built += many
+        self.counts[self.price] = self.counts.get(self.price, many) - many
+        if self.counts[self.price] < 1:
+            del self.counts[self.price]
         self.bot.log(f"Upgraded {"a wall" if many == 1 else f"{many} walls"} for {cost:,} {kind}.")
         if several:                                         # they stay selected, and could be upgraded once more
             self.slips = 0 if many > 1 else self.slips
@@ -222,7 +268,7 @@ class Walls:
             if found:
                 return found
             if found is not None:
-                raise Unsure("I found no wall in the Build list.")
+                raise NoWall
         raise Unsure("the Build list closed each time I looked through it.")
 
     def _search(self, most: int, from_top: bool) -> tuple | None:
@@ -240,6 +286,7 @@ class Walls:
             rows = screen.wall_rows(words)
             self.bot.trace(f"Walls: in the list {[(price, round(y, 2), many) for price, (_, y), many in rows]}")
             prices.update(price for price, *_ in rows)
+            self.counts.update({price: many for price, _, many in rows})
             rows = [row for row in rows if row[0] <= most]
             heights = [y for _, (_, y), _ in rows]
             at_edge = rows and (max(heights) > 0.7 if step > 0 else min(heights) < 0.2)

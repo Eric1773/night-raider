@@ -30,17 +30,18 @@ class Account:
 
 
 class Accounts:
-    """`all`: the last one used is the first. `open`: the one that the game showed last. `window`: who plays in the window of
-    the game that this is for, if its title says so. Without a path, nothing is saved."""
+    """`all`: the last one used is the first. `open`: the one that the game has shown last, None before it has shown any.
+    `window`: who plays in the window of the game that this is for, if its title says so. `first`: it is for the first
+    window. Without a path, nothing is saved."""
 
     def __init__(self, path=None):
-        self.path, self.all, self.lock, self.window = path and Path(path), [], threading.RLock(), ""
+        self.path, self.all, self.lock = path and Path(path), [], threading.RLock()
+        self.open, self.window, self.first = None, "", True
         try:
             self.all = [Account(**known) for known in json.loads(self.path.read_text(encoding="utf-8"))]
         except (AttributeError, OSError, ValueError, TypeError):
             pass                                    # none yet, or a file with a mistake: it learns them again
         self._mend()
-        self.open = self.all[0] if self.all else None
 
     def _mend(self) -> None:
         """Up to version 1.12.1, a level could be read with digits too many. Then the account counted as a new one, and
@@ -65,7 +66,7 @@ class Accounts:
     def beside(self) -> "Accounts":
         """The same accounts for another window of the game, which has shown none of them yet."""
         other = copy.copy(self)
-        other.open, other.window = None, ""
+        other.open, other.window, other.first = None, "", False
         return other
 
     def meet(self, player) -> Account:
@@ -111,11 +112,12 @@ class Accounts:
         except (TypeError, ValueError):
             return Config()                         # with a mistake: the standard settings
 
-    def expected(self) -> Account | None:
-        """The account that was open the last time in this window of the game, by who plays in it."""
+    def expected(self, known: Account | None = None) -> Account | None:
+        """The account that was open the last time in this window of the game, by who plays in it. As long as no title says
+        that, it is the one `known` so far, or for the first window the one that was used last."""
         if self.window:
             return next((account for account in self.all if account.window == self.window), None)
-        return self.all[0] if self.all and not any(account.window for account in self.all) else None
+        return known or (self.all[0] if self.all and self.first else None)
 
     def forget(self, account: Account) -> None:
         """The player does not want to see it any more. If the game shows it again, it is a new one."""

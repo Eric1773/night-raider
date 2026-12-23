@@ -41,6 +41,8 @@ class Card(Panel):
         row, self.stats = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("an_hour", "AN HOUR", CYAN),
                                    ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK)), small=True)
         self.box.addLayout(row)
+        self.walls = Line("", "caption")
+        self.box.addWidget(self.walls)
         self.meter = Meter(height=4)
         self.box.addWidget(self.meter)
         line = QHBoxLayout()
@@ -64,6 +66,7 @@ class Card(Panel):
         now = farm.results()
         for name, value in self.stats.items():
             value.setText(short(now[name]))
+        self.walls.setText(farm.walls())        # an empty line stays there: all cards are of the same height
         ends = farm.ends()
         self.meter.show_done(ends[0] if ends else 0)
         self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else "")

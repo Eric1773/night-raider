@@ -44,6 +44,7 @@ class Config:
     pets: bool = False
     equipment: bool = False            # the equipment of the heroes, with ores: no place in the order, no builder
     builders_free: int = 1             # builders that never get a hero or a building to do
+    last_builder: bool = False         # but for these too, once no wall is left to upgrade: only walls need them
     heroes_at_once: int = 2            # heroes that are upgraded at the same time: they do not fight until then; 0 = no limit
     upgrades_keep: int = 0             # gold and elixir that stay in the storages, for all but walls
     dark_keep: int = 0                 # dark elixir that stays there

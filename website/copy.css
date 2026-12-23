@@ -111,6 +111,7 @@ button.n-view { cursor: pointer; }
 .n-top p { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .n-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .n-cards .n-plate { gap: 9px; padding: 11px 12px 13px; }
+.n-cards .n-meter { flex: none; }
 .n-cards.n-of1 { grid-template-columns: minmax(0, 1fr); }
 
 /* the table with all settings */

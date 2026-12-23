@@ -52,6 +52,7 @@ GROUPS = {
         Setting("order", "What comes first", "order"),
         Setting("equipment", "Hero equipment, with ores", "switch"),
         Setting("builders_free", "Builders always free", high=6, zero="None"),
+        Setting("last_builder", "When no wall is left, use all builders", "switch"),
         Setting("heroes_at_once", "Heroes at a time, at most", high=6, zero="No limit"),
         Setting("upgrades_keep", "Gold and elixir", step=500_000, high=100_000_000, short="These leave gold and elixir"),
         Setting("dark_keep", "Dark elixir", step=10_000, high=1_000_000, short="These leave dark elixir"),
