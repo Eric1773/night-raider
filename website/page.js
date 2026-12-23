@@ -6,14 +6,9 @@
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-1.12.1-Web-Setup.exe", SHA256 = "4D63A47DF9D27305C8DBFB1291B298DD2BB0E756319DC7FD5813F2365749B93E";
+  const SETUP = "NightRaider-2.0.0-Web-Setup.exe", SHA256 = "D0B7B2FC30A3A2075D90F8D65A72B574A30F60F2D8310EE772884CE3942890AF";
 
-  const $ = id => document.getElementById(id), fmt = Demo.fmt;
-  const make = (tag, props = {}, ...children) => {
-    const el = Object.assign(document.createElement(tag), props);
-    el.append(...children.filter(c => c !== undefined && c !== null));
-    return el;
-  };
+  const $ = id => document.getElementById(id), fmt = Demo.fmt, { make } = Copy;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
   /* --- the words that repeat ---------------------------------------------------------------------------------------- */
@@ -34,11 +29,11 @@
     ["Which bases", [
       ["Gold, at least", "400,000", "What a base must have for an attack."],
       ["Elixir, at least", "400,000", "The same for elixir."],
-      ["Either one, or both", "Either one", "Whether one of the two amounts is enough."],
+      ["Enough when it has", "Either one", "One of the two amounts, or both."],
       ["Stop after skipping this many bases in a row", "60", "So that it does not search all night when your amounts are too high."],
     ]],
     ["Attacking", [
-      ["Drop troops on", "The side with the loot", "You can also choose any side, which is picked by chance, or all four sides."],
+      ["Drop troops on", "Loot side", "The side with the most loot, any side, which is picked by chance, or all around the base."],
       ["Cast spells where the troops fight", "On", "Off means that the spells stay unused."],
       ["End a battle when a new one brings more loot", "On", "It compares the battle with what your attacks brought per second so far."],
       ["Use hero abilities after", "12 s", "Counted from the moment the heroes land."],
@@ -51,15 +46,16 @@
       ["Heroes at a time, at most", "2", "A hero does not fight while it is being upgraded."],
       ["Heroes, laboratory, buildings and pets leave at least", "0", "An amount of gold and elixir, and one of dark elixir."],
       ["Pay for walls with", "Either one", "Gold, elixir, or whichever is enough."],
-      ["Walls leave at least this much gold and elixir", "100,000", "It is there for the other upgrades."],
+      ["Walls leave at least this much gold and elixir", "100,000", "It is there for the other upgrades. 100,000 gold always stay, because the game takes some for each search."],
     ]],
     ["Starting, stopping and going on", [
-      ["Start and stop by itself every day at", "Off", "Two times of day, for all windows of the game. The app and the game must be open then, and the app keeps the PC awake."],
-      ["Stop after attacks", "20", "0 means no limit."],
-      ["Stop after a time", "60 min", "0 means no limit. A battle that has begun is finished first."],
+      ["Start and stop every day at", "Off", "Two times of day for each account. The app and the game must be open then, and the app keeps the PC awake."],
+      ["Stop after", "1 h", "You can type 6h, or 6h 30m. 0 means no limit. A battle that has begun is finished first."],
+      ["Or after so many attacks", "20", "0 means no limit."],
       ["Stop when both storages reach", "Off", "An amount of gold and one of elixir."],
-      ["When you open the game on another device, go on after", "Never", "Or after as many minutes as you set."],
-      ["When something goes wrong, try again after 3 minutes", "On", "Up to five times without a battle in between, then it stops."],
+      ["If you play on another device, go on here after", "Never", "Or after as many minutes as you set."],
+      ["After a problem, wait a little and try again", "On", "After 3 minutes, and after five times without a battle in between only every 15 minutes."],
+      ["Report this account in Discord", "On", "For this, you paste the address of a webhook of your own server once into the page Reports."],
     ]],
   ];
   const ANSWERS = [
@@ -73,11 +69,11 @@
     ["Which army should I use?", "One that needs no steering. The app drops everything within seconds and then only follows with spells and hero abilities. It was tested with ten electro dragons, four balloons, the Grand Warden and six spells."],
     ["How much loot should I ask for?", "That depends on the bases you meet. On one real night the bot attacked from one million gold or elixir on. One million of both would have brought a little more, and 400,000 clearly less.| Open your own log on this page, and it works this out for your bases."],
     ["Does it play ranked battles, clan wars or the Builder Base?", "No. It plays normal battles from the main village and nothing else."],
-    ["Can it start and stop by itself?", "Yes, every day at the times that you choose on the Farm page, in all windows of the game. Before it stops, it finishes the battle that is on. Leave the app and the game open. The app keeps the PC from going to sleep until then, and it tells you on Discord if it could not start, provided that you set up the reports."],
+    ["Can it start and stop by itself?", "Yes, every day at the times that you choose for each account on its page Time. Before it stops, it finishes the battle that is on. Leave the app and the game open. The app keeps the PC from going to sleep until then, and it tells you on Discord if it could not start, provided that you set up the reports."],
     ["Do I lose trophies, my league or my shield?", "No. Supercell writes about normal battles that nobody can lose trophies in them, that there is no limit to them, and that attacking does not shorten a shield. Trophies and leagues belong to the ranked battles, which the app leaves alone.", "https://supercell.com/en/games/clashofclans/blog/release-notes/get-ready-for-ranked-update", "Supercell’s notes"],
-    ["Does it start upgrades?", "Yes, if you want that. Between two attacks it puts the loot into heroes, laboratory, buildings, walls and pets, in the order that you choose on the Upgrades page, and ores into the equipment that your heroes wear. One builder always stays free, or as many as you set. It never touches the Town Hall and never spends gems. A hero does not fight while it is being upgraded, so it starts two of them at a time at most. Troops cost nothing in the game, and it uses the army that you have loaded."],
+    ["Does it start upgrades?", "Yes, if you want that. Between two attacks it puts the loot into heroes, laboratory, buildings, walls and pets, in the order that you choose for each account on its page Upgrades, and ores into the equipment that your heroes wear. One builder always stays free, or as many as you set. It never touches the Town Hall and never spends gems. A hero does not fight while it is being upgraded, so it starts two of them at a time at most. Troops cost nothing in the game, and it uses the army that you have loaded."],
     ["Does it run in BlueStacks, on a Mac or on a phone?", "No. It is made for the window of Google Play Games on a Windows PC, with the game set to English."],
-    ["Can it farm with several accounts?", "Yes, at the same time. Google Play Games can open the game in up to four windows, each with another Google account. Every window gets a tab in the app with its own settings, start, stop and numbers. The app never switches the account in a window. When you do, it goes on there with the settings that you made for that account, and on one that is new to it, it spends no loot until you have pressed Start again.| Each account that a bot plays can be banned."],
+    ["Can it farm with several accounts?", "Yes, with up to four at the same time. Google Play Games can open the game in several windows, each with another Google account. The control page of the app shows them side by side, with what each one is doing and what it has brought, and starts and stops them together or one by one. Every account has all of its settings to itself. The app never switches the account in a window. When you do, it goes on there with the settings that you made for that account, and on one that is new to it, it takes the standard settings and spends no loot until you have pressed Start again.| Each account that a bot plays can be banned."],
     ["What if the game gets an update?", "The app reads the words on the screen, so it does not mind new pictures. If a button gets a new name, the app may no longer know that screen. Then it tries again a few times, stops, and keeps a picture of the screen, and it needs a new version."],
     ["How large must the game window be?", "Large enough that you can read the loot of a base in it. The app skips bases whose loot it cannot read. After five of them in a row it attacks anyway and tells you that a larger window can help."],
     ["What does it store, and does it send anything?", "It keeps your settings, the names and levels of your accounts, a log, a table of your attacks and a few pictures of the game in the folder %APPDATA%\\NightRaider on your PC. It sends nothing anywhere, unless you want reports. For them you make a webhook in your own Discord server and paste its address into the app. Then the app writes the numbers of the run into that channel, and what happened last. There are no pictures and no names from the game in it."],
@@ -86,6 +82,9 @@
   ];
   const FIVE = ["Version of Night Raider: ", "What I wanted to do: ", "What the app said last: ", "Size and shape of the game window: ", "Since when it happens: "].join("\n");
   const CHANGES = [
+    ["2.0", "A control page shows all your accounts at once: the picture of each game, what the bot does there, and what it has brought. It starts and stops them together or one by one. Up to four accounts farm at the same time. Every account has all of its settings to itself, the times of day and the limits too, and a table shows them side by side, so that you can also change one of them everywhere. All pages have a new look. Finds the walls in the Build list faster, because it goes straight to where they were the last time. You can take accounts that you do not need any more off the list."],
+    ["1.12.3", "Drops the troops all the way around the base when you choose that. Before, most of them landed on the upper half in a small window. Reads every counter on the troop bar, so nothing stays behind. Always leaves 100,000 gold: the game takes some for each search, and once walls had used up all of it, no search could start any more."],
+    ["1.12.2", "Goes on after a problem all night, instead of giving up after five. Finds the Upgrade button of the walls also when a digit of its price looks like a letter. An account whose level was misread is no longer taken for a new one."],
     ["1.12.1", "Knows when an upgrade in the laboratory or of equipment has begun. Before, it said that Confirm did nothing, although it had worked. Closes a Build menu that was left open in a small window, where it could stand still before. Takes the boat back to your village when the game was left in the Builder Base. It never upgrades the Town Hall, and now checks that a second time right before Confirm. When a version brings new settings, each account begins with them turned off."],
     ["1.12", "Farms on several accounts at once: open the game in a window for each, and every window gets a tab with its own settings, start, stop and numbers. Starts upgrades by itself, in the order you choose: heroes, laboratory, buildings, walls and pets, and hero equipment with ores. As many builders stay free as you want. Stops every day at a time that you set, too, and not only starts. Shows the game live, up to ten times a second."],
     ["1.10.1", "Upgrades walls again when only a few of a level are left. The game then shows fewer buttons, and the bot had pressed where one used to be."],
@@ -147,307 +146,63 @@
     : [make("button", { type: "button", className: "button", disabled: true, ariaDisabled: "true", textContent: "Download the setup file" }), make("p", { textContent: "The file is not online yet. As soon as it is, this button leads to it." })]));
 
   /* --- the app ------------------------------------------------------------------------------------------------------ */
-  const cfg = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
-    end_when_idle_seconds: 25, end_early: true, collect: true, walls: true, walls_with: "either", walls_keep: 100_000, max_attacks: 20, max_minutes: 60,
-    resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, heroes: false, lab: false, buildings: false, pets: false, equipment: false,
-    builders_free: 1, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0 };
-
-  const shows = [], apply = change => { Object.assign(cfg, change); shows.forEach(show => show()); };
-  const field = (name, label, step, high, { zero = "", suffix = "", low = 0 } = {}) => {
-    const input = make("input", { type: "text", inputMode: "numeric", autocomplete: "off", spellcheck: false });
-    input.name = name;
-    const show = () => { input.value = cfg[name] === 0 && zero ? zero : fmt(cfg[name]) + suffix; };
-    const take = text => { const n = parseFloat(text.replace(/[^\d.]/g, "")); return Math.min(high, Math.max(low, Number.isFinite(n) ? Math.round(n) : cfg[name])); };
-    input.addEventListener("focus", () => { input.value = String(cfg[name]); input.select(); });
-    input.addEventListener("blur", () => { cfg[name] = take(input.value); show(); });
-    input.addEventListener("input", () => { if (/\d/.test(input.value)) cfg[name] = take(input.value); });
-    input.addEventListener("keydown", e => {
-      if (e.key === "Enter") { e.preventDefault(); input.blur(); }
-      const by = { ArrowUp: step, ArrowDown: -step }[e.key];
-      if (by) { e.preventDefault(); cfg[name] = Math.min(high, Math.max(low, take(input.value) + by)); input.value = String(cfg[name]); }
-    });
-    show();
-    shows.push(show);
-    return make("label", { className: "field" }, make("span", { textContent: label }), input);
-  };
-  const segments = (name, title, options, hidden = false) => {
-    const row = make("div", { className: "segments" }, ...options.map(([value, text]) => {
-      const input = make("input", { type: "radio", name, value, checked: cfg[name] === value });
-      input.addEventListener("change", () => { cfg[name] = value; });
-      shows.push(() => { input.checked = cfg[name] === value; });
-      return make("label", {}, input, make("span", { textContent: text }));
-    }));
-    row.setAttribute("role", "radiogroup");
-    row.setAttribute("aria-label", title);
-    return hidden ? row : make("div", { className: "field" }, make("span", { textContent: title }), row);
-  };
-  const tick = (name, text) => {
-    const input = make("input", { type: "checkbox", checked: cfg[name], name });
-    input.addEventListener("change", () => { cfg[name] = input.checked; });
-    shows.push(() => { input.checked = cfg[name]; });
-    return make("label", { className: "tick" }, input, make("span", { textContent: text }));
-  };
-  const title = text => make("h3", { textContent: text }), muted = text => make("p", { textContent: text });
-  const panel = (...children) => make("div", { className: "panel" }, ...children), pair = (...children) => make("div", { className: "pair" }, ...children);
-
-  const check = make("button", { type: "button", className: "app-button", textContent: "Check screen", title: "Look at the game once without clicking anything" });
-  const finish = make("button", { type: "button", className: "app-button", textContent: "Stop after this battle", hidden: true }); finish.setAttribute("aria-pressed", "false");
-  const go = make("button", { type: "button", className: "go", textContent: "Start farming" });
-  $("side").append(title("Attack a base when it has"), field("min_gold", "Gold, at least", 50_000, 20_000_000), field("min_elixir", "Elixir, at least", 50_000, 20_000_000),
-    segments("loot_rule", "How many of the two", [["either", "Either one"], ["both", "Both"]], true), make("hr"), title("Stop after"),
-    field("max_attacks", "Attacks", 5, 10_000, { zero: "No limit" }), field("max_minutes", "Time", 15, 10_000, { zero: "No limit", suffix: " min" }),
-    make("div", { className: "push" }), check, finish, go, make("p", { className: "hint", textContent: "F8 stops the bot from anywhere" }));
-  $("side").addEventListener("submit", e => e.preventDefault());
-
-  const folder = make("button", { type: "button", className: "app-button folder", textContent: "Open log folder" });
-  folder.addEventListener("click", () => {
+  const player = Copy.accounts[0].player;               // the first account is also on the monitor at the top of the page
+  Copy.onFolder(() => {
     why("In the real app this opens the folder with log.txt and attacks.csv. Further down on this page you can open such a log.");
     $("why").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
   });
-  /* What the loot goes into, in the order that the player chooses. The made-up village has only walls to upgrade. */
-  const KINDS = { heroes: ["Heroes", "A hero does not fight while it is being upgraded."], lab: ["Laboratory", "Troops, spells and siege machines."],
-    buildings: ["Buildings", "Traps too, but never the Town Hall."], walls: ["Walls", "The cheapest first, several at once."], pets: ["Pets", "The Pet House needs dark elixir, like most heroes."] };
-  const order = make("ol", { className: "order" }), ends = () => [...order.children].forEach((row, k, all) => {
-    row.querySelector(".up").disabled = !k; row.querySelector(".down").disabled = k === all.length - 1;
-  });
-  for (const [name, [text, about]] of Object.entries(KINDS)) {
-    const arrow = (way, words) => {
-      const button = make("button", { type: "button", className: `app-button ${way}`, ariaLabel: `${text}: one ${words}`, textContent: way === "up" ? "↑" : "↓" });
-      button.addEventListener("click", () => {
-        const row = button.closest("li");
-        if (way === "up") row.previousElementSibling.before(row); else row.nextElementSibling.after(row);
-        ends();
-        (button.disabled ? row.querySelector(way === "up" ? ".down" : ".up") : button).focus();
-      });
-      return button;
-    };
-    order.append(make("li", {}, make("div", {}, tick(name, text), make("small", { textContent: about })), arrow("up", "up"), arrow("down", "down")));
-  }
-  ends();
-  $("page-upgrades").append(
-    panel(title("What the loot goes into"), muted("Between two attacks, the bot goes down this list and starts what it can pay for. It never spends gems. In this copy there are only walls to upgrade."),
-      order, make("hr"), tick("equipment", "Hero equipment, with ores"), muted("It needs no builder and no loot, so it has no place in the list.")),
-    make("div", { className: "both" },
-      panel(title("Builders and storages"), pair(field("builders_free", "Builders always free", 1, 6, { zero: "None" }), field("heroes_at_once", "Heroes at a time, at most", 1, 6, { zero: "No limit" })),
-        muted("Heroes and buildings never take these builders. Walls need one, but only for a moment."), muted("Heroes, laboratory, buildings and pets leave at least"),
-        pair(field("upgrades_keep", "Gold and elixir", 500_000, 100_000_000), field("dark_keep", "Dark elixir", 10_000, 1_000_000))),
-      panel(title("Walls"), segments("walls_with", "Pay for them with", [["gold", "Gold"], ["elixir", "Elixir"], ["either", "Either one"]]),
-        field("walls_keep", "Walls leave at least this much gold and elixir", 500_000, 100_000_000), muted("What they leave is there for the other upgrades."))));
-  $("page-setup").append(
-    make("p", { className: "muted whose", innerHTML: "These are the settings for <b>Raider</b>, level 120. Each of your accounts has its own, and they change when you open another one in the game." }),
-    panel(title("Attacking"), muted("The bot uses the army that is loaded in the game."), segments("deploy", "Drop troops on", [["loot_side", "The side with the loot"], ["one_side", "Any side"], ["all_sides", "All sides"]]),
-      tick("spells", "Cast spells where the troops fight"), tick("end_early", "End a battle when a new one brings more loot"),
-      pair(field("hero_ability_seconds", "Use hero abilities after", 1, 120, { zero: "Never", suffix: " s" }), field("end_when_idle_seconds", "End when nothing is destroyed for", 5, 180, { zero: "Never", suffix: " s" }))),
-    panel(title("Between attacks"), tick("collect", "Empty the mines, collectors and drills"),
-      muted("What the loot goes into, and how much of it stays in your storages, is on the page Upgrades.")),
-    panel(title("Stopping"), field("max_skips", "Stop after skipping this many bases in a row", 10, 1000, { low: 1 }), muted("Stop when both storages reach"),
-      pair(field("stop_at_gold", "Gold", 500_000, 100_000_000, { zero: "Off" }), field("stop_at_elixir", "Elixir", 500_000, 100_000_000, { zero: "Off" })),
-      field("resume_minutes", "When you open the game on another device, go on after", 5, 1440, { zero: "Never, just stop", suffix: " min" }), tick("keep_trying", "When something goes wrong, try again after 3 minutes")),
-    panel(title("Good to know"), muted("Supercell can permanently ban accounts that use bots, and this one does not hide. Use an account you can afford to lose."),
-      muted("The game must be in English. Its window can have any shape and be behind others. While it is minimized, the bot waits."),
-      muted("The log folder has a table of all your attacks (attacks.csv), and a picture of the screen if the bot stops where it should not."), folder));
-
-  /* The reports: what the app writes into a channel. Here it has the numbers of the run above, or made-up ones before it. */
-  const report = make("div", { className: "report" }), news = { text: "Battle 33 over: 1,240,000 gold, 1,185,000 elixir, bonus included.", at: -120 };
-  $("page-reports").append(
-    panel(title("Reports in Discord"), muted("The bot can write into a channel of your own Discord server, so you see on your phone how it is doing."),
-      make("ol", {}, ...["In Discord, open the settings of a channel: the gear beside its name.", "Choose “Integrations”, then “Webhooks”, then “New Webhook”.", "Press “Copy Webhook URL” and paste it into the app."].map(text => make("li", { textContent: text }))),
-      muted("Whoever has this address can write into that channel. The app keeps it on your PC and gives it to nobody but Discord. Without an address, nothing is sent.")),
-    panel(title("What you get"), muted("One message that keeps itself up to date while the bot farms:"), report,
-      muted("And a new one, which your phone announces, when the bot has reached a limit, when a problem does not go away, or when the game window is minimized or closed.")));
-  const some = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
-  const hour = s => { const h = Math.floor(s / 3600) % 24; return `${h % 12 || 12}:${String(Math.floor(s / 60) % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
-  const write = () => {
-    const bot = player.bot || { gold: 34_250_000, elixir: 35_810_000, attacks: 33, skipped: 45, walls: 6, seconds: 0 }, [gold, elixir] = player.bot ? player.game.stored : [17_600_000, 18_100_000];
-    const ago = Math.floor((bot.seconds - news.at) / 60), line = (...parts) => make("p", {}, ...parts), much = n => make("b", { textContent: fmt(n) });
-    report.classList.toggle("over", !!player.bot && !player.running);
-    report.replaceChildren(make("strong", { textContent: player.bot && !player.running ? "Stopped" : "Farming" }), line(much(bot.gold), " gold"), line(much(bot.elixir), " elixir"),
-      line([some(bot.attacks, "attack", "attacks"), some(bot.skipped, "base skipped", "bases skipped"), some(bot.walls, "wall upgraded", "walls upgraded")].join(", ")),
-      ...(player.bot && bot.seconds < 600 ? [] : [line(`Loot an hour: ${Nights.amount((bot.gold + bot.elixir) / (player.bot ? bot.seconds : 4800) * 3600)}`)]),
-      line(`In your storages: ${fmt(gold)} gold, ${fmt(elixir)} elixir`), make("p", { className: "news", textContent: `${ago < 1 ? "just now" : ago === 1 ? "a minute ago" : `${ago} minutes ago`}: ${news.text}` }),
-      make("small", { textContent: `Night Raider ${Demo.VERSION}, started today at ${hour(player.began ?? 81_900)}` }));
-  };
-
-  /* The history: the run above, and before it the real night from further down on this page. Times count from the midnight before the run above. */
-  const DAY = 86_400, TITLES = ["Started", "Farmed for", "Attacks", "Gold", "Elixir", "Walls", "Loot an hour", "Stopped because"];
-  const lasted = s => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(Math.floor(s) % 60).padStart(2, "0")}`;
-  const past = { period: "hours", key: "", now: { battles: [], walls: [] }, night: { start: 81_900 - DAY, end: 81_900 - DAY + NIGHT.end, reason: "Reached the time limit.",
-    battles: NIGHT.battles.map(b => [81_900 - DAY + b[0] + b[1], b[4], b[5]]), walls: NIGHT.walls.map(([t]) => [81_900 - DAY + t, 1]) } };
-  const date = t => new Date((NIGHT.zero - 81_900 + DAY + t) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }), hourOf = t => { const h = Math.floor(t / 3600 + 24) % 24; return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`; };
-  const sums = (runs, a = -Infinity, b = Infinity) => {
-    const s = { gold: 0, elixir: 0, attacks: 0, walls: 0, seconds: 0 };
-    for (const r of runs) {
-      for (const [t, g, e] of r.battles) if (t >= a && t < b) { s.gold += g; s.elixir += e; s.attacks++; }
-      for (const [t, n] of r.walls) if (t >= a && t < b) s.walls += n;
-      s.seconds += Math.max(0, Math.min(r.end, b) - Math.max(r.start, a));
-    }
-    return { ...s, rate: s.seconds ? (s.gold + s.elixir) / s.seconds * 3600 : 0 };
-  };
-  const pick = make("div", { className: "segments" }, ...[["hours", "24 hours"], ["week", "7 days"], ["all", "All"]].map(([value, text]) => {
-    const input = make("input", { type: "radio", name: "period", value, checked: value === "hours" });
-    input.addEventListener("change", () => { past.period = value; remember(); });
-    return make("label", {}, input, make("span", { textContent: text }));
-  }));
-  pick.setAttribute("role", "radiogroup"); pick.setAttribute("aria-label", "Show");
-  const made = make("dl", { className: "stats" }), bars = make("div", { className: "bars" }), about = make("p", { className: "about" }), rows = make("tbody");
-  const chartTitle = make("h3"), legend = make("span", { className: "legend" }, ...["Gold", "Elixir"].map(name => make("span", {}, make("i", { className: name.toLowerCase() }), name)));
-  const runsTable = make("div", { className: "runs", tabIndex: 0 }, make("table", {}, make("thead", {}, make("tr", {}, ...TITLES.map(text => make("th", { scope: "col", textContent: text })))), rows));
-  runsTable.setAttribute("role", "region"); runsTable.setAttribute("aria-label", "All runs");
-  $("page-history").append(pick, made, make("div", { className: "panel" }, make("div", { className: "head" }, chartTitle, legend), bars, about), make("div", { className: "panel" }, runsTable));
-  const remember = () => {
-    const bot = player.bot, now = player.clock, runs = [past.night], hours = past.period === "hours";
-    if (bot) runs.push({ ...past.now, start: player.began, end: player.began + bot.seconds, reason: player.running ? "It is still farming." : bot.reason });
-    const step = hours ? 3600 : DAY, last = Math.floor(now / step) * step, edges = Array.from({ length: hours ? 25 : 8 }, (_, k) => last + step * (k + 2 - (hours ? 25 : 8)));
-    const slots = edges.slice(0, -1).map((a, k) => ({ a, b: edges[k + 1], ...sums(runs, a, edges[k + 1]) })), all = sums(runs, edges[0]);
-    const amount = Nights.amount, most = Math.max(1e6, ...slots.map(s => s.gold + s.elixir)), grid = [1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9].map(n => n / 5).find(n => most / n <= 5) ?? 1e9, top = Math.ceil(most / grid) * grid;
-    made.replaceChildren(...[["Gold taken", fmt(all.gold), "g"], ["Elixir taken", fmt(all.elixir), "e"], ["Attacks", fmt(all.attacks), ""], ["Walls upgraded", fmt(all.walls), ""], ["Farmed for", lasted(all.seconds), ""], ["Loot an hour", amount(all.rate), ""]]
-      .map(([name, value, className]) => make("div", {}, make("dt", { textContent: name }), make("dd", { textContent: value, className }))));
-    chartTitle.textContent = `Loot of each ${hours ? "hour" : "day"}, in millions`;
-    const says = s => `${hours ? `${hourOf(s.a)} to ${hourOf(s.b)}` : date(s.a)}: ${s.attacks ? `${some(s.attacks, "attack", "attacks")}, ${fmt(s.gold)} gold and ${fmt(s.elixir)} elixir` : "no attack"}`;
-    const lines = Array.from({ length: Math.round(top / grid) + 1 }, (_, k) => { const line = make("i", { textContent: String(+(k * grid / 1e6).toFixed(1)) }); line.style.bottom = `${k * grid / top * 100}%`; return line; });
-    bars.replaceChildren(make("div", { className: "grid" }, ...lines), ...slots.map((s, k) => {
-      const part = (n, name) => { const el = make("b", { className: name }); el.style.height = `${n / top * 100}%`; return n ? el : null; };
-      const bar = make("div", { className: "bar" }, part(s.elixir, "elixir"), part(s.gold, "gold"), make("small", { className: (hours ? k % 6 === 2 : k % 2) ? "roomy" : "", textContent: hours ? k % 3 === 2 ? hourOf(s.a) : "" : date(s.a) }));
-      bar.addEventListener("pointerenter", () => { about.textContent = says(s); });
-      return bar;
-    }));
-    bars.setAttribute("role", "img"); bars.setAttribute("aria-label", slots.filter(s => s.attacks).map(says).join(". "));
-    if (!about.textContent || !bars.matches(":hover")) about.textContent = says(slots.reduce((a, s) => s.gold + s.elixir > a.gold + a.elixir ? s : a));
-    rows.replaceChildren(...[...runs].reverse().filter(r => r.end >= edges[0]).map(r => { const s = sums([r]); return make("tr", {}, ...[`${date(r.start)}, ${hour(r.start + DAY)}`, lasted(s.seconds), fmt(s.attacks), fmt(s.gold), fmt(s.elixir), fmt(s.walls), amount(s.rate), r.reason].map(text => make("td", { textContent: text }))); }));
-  };
-  const history = () => {                              // only when a number has changed
-    const bot = player.bot, key = [past.period, past.now.battles.length, past.now.walls.length, player.running, bot && player.began, Math.floor(player.clock / 60)].join();
-    if (key !== past.key) { past.key = key; remember(); }
-  };
-
-  /* Lifetime: everything since the first run, which is the real night here. */
-  const life = { key: "", since: make("p", { className: "about" }), ever: make("p", { className: "ever" }), share: make("div", { className: "share" }, make("i", { className: "gold" }), make("i", { className: "elixir" })), kinds: make("p", { className: "kinds" }), sums: make("dl", { className: "stats" }), curve: make("div", { className: "bars curve" }), records: make("dl", { className: "records" }), rows: make("tbody") };
-  life.table = make("div", { className: "runs", tabIndex: 0 }, make("table", {}, make("thead", {}, make("tr", {}, ...["Account", "Attacks", "Gold", "Elixir", "Walls", "Farmed for", "Loot an hour", "Last open"].map(text => make("th", { scope: "col", textContent: text })))), life.rows));
-  life.table.setAttribute("role", "region"); life.table.setAttribute("aria-label", "Your accounts");
-  $("page-lifetime").append(make("div", { className: "total" }, make("div", {}, life.since, life.ever, life.share, life.kinds), life.sums),
-    make("div", { className: "middle" }, make("div", { className: "panel" }, make("div", { className: "head" }, make("h3", { textContent: "All loot so far, in millions" }), legend.cloneNode(true)), life.curve), make("div", { className: "panel" }, make("h3", { textContent: "Records" }), life.records)), make("div", { className: "panel" }, life.table));
-  const lifetime = () => {
-    const bot = player.bot, now = player.clock, key = [past.now.battles.length, past.now.walls.length, bot && player.began, Math.floor(now / 60)].join();
-    if (key === life.key) return;
-    life.key = key;
-    const runs = [past.night], amount = Nights.amount;
-    if (bot) runs.push({ ...past.now, start: player.began, end: player.began + bot.seconds });
-    const all = sums(runs), loot = all.gold + all.elixir, battles = runs.flatMap(r => r.battles), from = runs[0].start, to = Math.max(...runs.map(r => r.end));
-    const most = (list, name) => { const by = new Map(); for (const [k, n] of list) by.set(k, (by.get(k) || 0) + n); return [...by].reduce((a, b) => b[1] > a[1] ? b : a, [0, 0]); };
-    const day = t => Math.floor(t / DAY) * DAY, hours = t => Math.floor(t / 3600) * 3600, clocked = t => `${date(t)}, ${hour(t + DAY)}`;
-    life.since.textContent = `Loot since ${date(from)}`; life.ever.textContent = fmt(loot);
-    life.share.firstChild.style.width = `${all.gold / loot * 100}%`;
-    life.kinds.replaceChildren(make("span", { className: "g", textContent: `${fmt(all.gold)} gold` }), make("span", { className: "e", textContent: `${fmt(all.elixir)} elixir` }));
-    life.sums.replaceChildren(...[["Attacks", fmt(all.attacks)], ["Walls upgraded", fmt(all.walls)], ["Farmed for", lasted(all.seconds)], ["Loot an attack", amount(loot / all.attacks)], ["Loot an hour", amount(all.rate)], ["Bases skipped", fmt(NIGHT.skipped + (bot ? bot.skipped : 0))]].map(([name, value]) => make("div", {}, make("dt", { textContent: name }), make("dd", { textContent: value }))));
-    const attack = most(battles.map(([t, g, e]) => [t, g + e])), best = most(battles.map(([t, g, e]) => [hours(t), g + e])), today = most(battles.map(([t, g, e]) => [day(t), g + e])), walls = most(runs.flatMap(r => r.walls).map(([t, n]) => [day(t), n])), longest = runs.reduce((a, r) => r.end - r.start > a.end - a.start ? r : a);
-    life.records.replaceChildren(...[["Best attack", clocked(attack[0]), amount(attack[1])], ["Best hour", `${date(best[0])}, ${hourOf(best[0])} to ${hourOf(best[0] + 3600)}`, amount(best[1])], ["Best day", date(today[0]), amount(today[1])], ["Most walls in a day", date(walls[0]), fmt(walls[1])], ["Longest run", clocked(longest.start), lasted(longest.end - longest.start)]]
-      .map(([name, when, value]) => make("div", {}, make("dt", {}, name, make("small", { textContent: when })), make("dd", { textContent: value }))));
-    /* The curve: two areas on each other, 200 points wide. */
-    const grid = [1e8, 2e8, 5e8].map(n => n).find(n => loot / n <= 5) ?? 1e9, top = Math.ceil(loot / grid) * grid, steps = 200, line = [];
-    for (let k = 0, n = 0, g = 0, e = 0; k <= steps; k++) { const t = from + (to - from) * k / steps; while (n < battles.length && battles[n][0] <= t) { g += battles[n][1]; e += battles[n++][2]; } line.push([k / steps * 600, 150 - g / top * 150, 150 - (g + e) / top * 150]); }
-    const path = k => line.map(p => `${p[0].toFixed(1)},${p[k].toFixed(1)}`).join("L"), back = [...line].reverse().map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("L");
-    const labels = Array.from({ length: Math.round(top / grid) + 1 }, (_, k) => { const el = make("i", { textContent: fmt(k * grid / 1e6) }); el.style.bottom = `${k * grid / top * 100}%`; return el; });
-    const every = to - from > 1.5 * DAY ? 43_200 : 21_600, names = [];
-    for (let t = Math.ceil(from / every) * every; t < to; t += every) { const part = (t - from) / (to - from); if (part > 0.04 && part < 0.96) { const el = make("small", { textContent: t % DAY ? hourOf(t) : date(t) }); el.style.left = `${part * 100}%`; names.push(el); } }
-    life.curve.innerHTML = `<svg viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true"><path class="gold" d="M${path(1)}L600,150L0,150Z"/><path class="elixir" d="M${path(2)}L${back}Z"/><path class="gold edge" d="M${path(1)}"/><path class="elixir edge" d="M${path(2)}"/></svg>`;
-    life.curve.prepend(make("div", { className: "grid" }, ...labels)); life.curve.append(...names);
-    life.curve.setAttribute("role", "img"); life.curve.setAttribute("aria-label", `The loot grew to ${amount(all.gold)} gold and ${amount(all.elixir)} elixir from ${clocked(from)} to ${clocked(to)}.`);
-    life.rows.replaceChildren(make("tr", {}, ...["Raider, level 120", fmt(all.attacks), fmt(all.gold), fmt(all.elixir), fmt(all.walls), lasted(all.seconds), amount(all.rate), date(to)].map(text => make("td", { textContent: text }))));
-  };
-
-  const TABS = ["farm", "upgrades", "history", "lifetime", "setup", "reports"], tabs = TABS.map(n => $(`tab-${n}`)), pages = TABS.map(n => $(`page-${n}`));
-  const open = n => {
-    tabs.forEach((t, k) => { t.setAttribute("aria-selected", k === n); t.tabIndex = k === n ? 0 : -1; pages[k].hidden = k !== n; });
-    if (TABS[n] === "farm") player.game.fit();
-    if (TABS[n] === "history") { past.key = ""; history(); }
-    if (TABS[n] === "lifetime") { life.key = ""; lifetime(); }
-    if (TABS[n] === "reports") write();
-  };
-  tabs.forEach((t, k) => {
-    t.addEventListener("click", () => open(k));
-    t.addEventListener("keydown", e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const to = (k + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length; open(to); tabs[to].focus(); } });
-  });
-
-  const STATS = [["gold", "Gold taken", "g"], ["elixir", "Elixir taken", "e"], ["attacks", "Attacks", ""], ["skipped", "Bases skipped", ""], ["walls", "Walls upgraded", ""], ["time", "Running for", ""]];
-  const cells = {};
-  STATS.forEach(([key, name, colour]) => { cells[key] = make("dd", { className: colour, textContent: key === "time" ? "0:00:00" : "0" }); $("stats").append(make("div", {}, make("dt", { textContent: name }), cells[key])); });
-  const box = $("log");
-  const log = (time, text) => {
-    if (player.bot && !/^(Skipping|Could not read the loot|Checked)/.test(text)) Object.assign(news, { text, at: player.bot.seconds });
-    if (player.bot !== past.bot) Object.assign(past, { bot: player.bot, now: { battles: [], walls: [] } });
-    const over = /^Battle \d+ over: ([\d,]+) gold, ([\d,]+) elixir/.exec(text), built = /^Upgraded (a|\d+) walls? for/.exec(text), num = n => Number(n.replace(/,/g, ""));
-    if (over) past.now.battles.push([player.clock, num(over[1]), num(over[2])]);
-    if (built) past.now.walls.push([player.clock, built[1] === "a" ? 1 : +built[1]]);
-    box.querySelector(".empty")?.remove();
-    const low = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
-    box.append(make("p", {}, make("time", { textContent: time }), make("span", { textContent: text })));
-    while (box.children.length > 120) box.firstChild.remove();
-    if (low) box.scrollTop = box.scrollHeight;
-  };
-  const refresh = () => {
-    const bot = player.bot, on = player.running, secs = bot ? Math.floor(bot.seconds) : 0;
-    for (const key of ["gold", "elixir", "attacks", "skipped", "walls"]) cells[key].textContent = fmt(bot ? bot[key] : 0);
-    cells.time.textContent = `${Math.floor(secs / 3600)}:${String(Math.floor(secs / 60) % 60).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
-    $("status").textContent = on ? "Farming" : "Not running";
-    $("seen").textContent = `The bot sees: ${player.seen}`;
-    go.textContent = on ? "Stop" : "Start farming";
-    go.classList.toggle("on", on);
-    check.hidden = on; finish.hidden = !on;
-    finish.setAttribute("aria-pressed", !!(on && bot.enough));
-    if (!$("page-reports").hidden) write();
-    if (!$("page-history").hidden) history();
-    if (!$("page-lifetime").hidden) lifetime();
-  };
-  const player = new Demo.Player($("game"), cfg, { log, change: () => refresh() });
-  go.addEventListener("click", () => player.running ? player.stop() : player.start());
-  check.addEventListener("click", () => player.check());
-  finish.addEventListener("click", () => { player.bot.enough = !player.bot.enough; refresh(); });
-  addEventListener("keydown", e => { if (e.key === "F8") { e.preventDefault(); player.stop(); } });
+  addEventListener("keydown", e => { if (e.key === "F8") { e.preventDefault(); for (const a of Copy.accounts) a.player.stop(); } });
   $("reads").addEventListener("change", () => {
-    $("reads-text").hidden = !(player.game.reading = $("reads").checked);
-    if (!$("page-farm").hidden) player.game.draw();
+    for (const a of Copy.accounts) a.player.game.reading = $("reads").checked;
+    $("reads-text").hidden = !$("reads").checked;
+    Copy.draw();
   });
   /* What happens when ... */
   const why = text => { $("why").textContent = text; };
   const event = (id, act) => $(id).addEventListener("click", () => {
     touched = true;
-    if (!player.running) player.start();
-    open(0);
-    why(act(player.bot));
-    refresh();
-    $("page-farm").firstElementChild.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
+    const a = Copy.current();
+    a.start();
+    if (Copy.page() !== a) Copy.open("Control"); else if (Copy.tab() !== "Live") Copy.open(a);
+    why(act(a));
+    Copy.refresh();
+    $("app").querySelector("canvas").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
   });
-  event("phone", () => {
-    player.phone();
-    const n = cfg.resume_minutes;
-    return n ? `The app gives way for ${n === 1 ? "one minute" : `${fmt(n)} minutes`}, then it loads the game again and goes on.`
-      : "The app stops and leaves the game to you. Set a time in Settings under “When you open the game on another device, go on after”, and it comes back by itself.";
+  event("phone", a => {
+    a.player.phone();
+    const n = a.cfg.resume_minutes;
+    return n ? `The bot gives way there for ${n === 1 ? "one minute" : `${fmt(n)} minutes`}, then it loads the game of ${a.name} again and goes on. The others go on all the time.`
+      : `The bot of ${a.name} stops and leaves the game to you. Set a time on the page Time under “If you play on another device, go on here after”, and it comes back by itself.`;
   });
-  event("cut", bot => {
-    const n = Demo.LOST_WAITS[bot.lost], wait = n && (n < 60 ? `${n} seconds` : n === 60 ? "one minute" : `${n / 60} minutes`);
-    player.cut();
-    return wait ? `The app waits ${wait} and loads the game again.${bot.lost ? "" : " When that happens once more before the next battle, it waits longer."}`
-      : cfg.keep_trying ? "Three times without a battle in between are too many. The app stops for three minutes, then it tries again." : "Three times without a battle in between are too many, so the app stops.";
+  event("cut", a => {
+    const n = Demo.LOST_WAITS[a.bot.lost], wait = n && (n < 60 ? `${n} seconds` : n === 60 ? "one minute" : `${n / 60} minutes`), again = a.bot.lost;
+    a.player.cut();
+    return wait ? `The bot of ${a.name} waits ${wait} and loads the game again.${again ? "" : " When that happens once more before the next battle, it waits longer."}`
+      : a.cfg.keep_trying ? "Three times without a battle in between are too many. The bot stops for three minutes, then it tries again." : "Three times without a battle in between are too many, so the bot stops.";
   });
-  event("ahead", bot => {
-    const before = { ...bot };
-    player.ahead(30);
-    const [attacks, gold, elixir, walls] = ["attacks", "gold", "elixir", "walls"].map(k => bot[k] - before[k]);
-    if (!attacks && bot.reason) return `The app has stopped. ${bot.reason}`;
-    return `${attacks === 1 ? "One attack" : `${fmt(attacks)} attacks`} later: ${Nights.amount(gold)} gold and ${Nights.amount(elixir)} elixir more${walls ? `, ${fmt(walls)} wall${walls === 1 ? "" : "s"} upgraded` : ""}.${bot.reason ? ` The app has stopped. ${bot.reason}` : ""}`;
+  event("ahead", () => {
+    const sum = key => Copy.accounts.reduce((n, a) => n + a.results[key], 0), before = ["attacks", "gold", "elixir", "walls"].map(sum);
+    Copy.ahead(30);
+    const [attacks, gold, elixir, walls] = ["attacks", "gold", "elixir", "walls"].map((key, k) => sum(key) - before[k]), over = Copy.accounts.filter(a => !a.farming && a.bot);
+    return `${attacks === 1 ? "One attack" : `${fmt(attacks)} attacks`} later: ${Nights.amount(gold)} gold and ${Nights.amount(elixir)} elixir more${walls ? `, ${fmt(walls)} wall${walls === 1 ? "" : "s"} upgraded` : ""}.${over.length ? ` ${over[0].name} has stopped. ${over[0].bot.reason}` : ""}`;
+  });
+  $("another").addEventListener("click", () => {
+    touched = true;
+    const a = Copy.add();
+    Copy.open("Control");
+    a.player.game.reading = $("reads").checked;
+    why(`The game is open in one more window, and ${a.name} gets a card and settings of its own. Press “Start the others”, and the bot farms there too.${Copy.accounts.length === Copy.MOST ? " Four accounts at once are the most." : ""}`);
+    $("another").disabled = Copy.accounts.length === Copy.MOST;
+    $("app").scrollIntoView({ block: "start", behavior: calm.matches ? "auto" : "smooth" });
   });
 
-  /* Other parts of the page can put settings into the app. The fields that changed are marked for a moment. */
+  /* Other parts of the page can put settings into the app, for all accounts. The fields that changed are marked for a moment. */
   const put = (change, text) => {
-    apply(change);
-    open(0);
+    const first = Copy.put(change);
     why(text);
-    const fields = Object.keys(change).map(name => document.querySelector(`#side [name=${name}]`)?.closest(".field, .segments")).filter(Boolean);
-    for (const f of fields) f.classList.add("set");
-    setTimeout(() => { for (const f of fields) f.classList.remove("set"); }, 3500);
-    (small.matches ? fields[0] : $("app")).scrollIntoView({ block: small.matches ? "center" : "start", behavior: calm.matches ? "auto" : "smooth" });
+    (small.matches ? first : $("app")).scrollIntoView({ block: small.matches ? "center" : "start", behavior: calm.matches ? "auto" : "smooth" });
   };
-  $("whole").addEventListener("click", () => put({ max_attacks: 0, max_minutes: 360, resume_minutes: 1 }, "Set for a whole night: no limit for attacks, six hours, and it goes on one minute after you opened the game on your phone."));
+  $("whole").addEventListener("click", () => put({ max_attacks: 0, max_minutes: 360, resume_minutes: 1 }, "Set for a whole night, in all accounts: no limit for attacks, six hours, and it goes on one minute after you opened the game on your phone."));
 
   /* --- the night ---------------------------------------------------------------------------------------------------- */
   const { amount, clock, svg } = Nights, OURS = { ...NIGHT, walls: NIGHT.walls.map(([t, kind]) => [t, kind, NIGHT.price]) };
@@ -708,7 +463,7 @@
   const scene = (canvas, t) => { const c = canvas.getContext("2d"); size(canvas); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height); Scenes.DRAW[canvas.dataset.scene](c, canvas.width, canvas.height, t); };
   const strip = () => { const canvas = $("strip"); size(canvas); const c = canvas.getContext("2d"); c.clearRect(0, 0, canvas.width, canvas.height); Scenes.strip(c, canvas.width, canvas.height); };
   const watch = new IntersectionObserver(entries => entries.forEach(e => e.isIntersecting ? seenNow.add(e.target) : seenNow.delete(e.target)), { rootMargin: "80px" });
-  [$("game"), $("room"), film.canvas, ...scenes].forEach(c => watch.observe(c));
+  [$("app"), $("room"), film.canvas, ...scenes].forEach(c => watch.observe(c));
   new IntersectionObserver(([e], me) => { if (e.isIntersecting) { soonest = true; reel(shown); me.disconnect(); } }, { rootMargin: "100% 0px" }).observe(film.canvas);
 
   let time = 1.3, before = 0, count = 0, effort = 0, rest = 2;
@@ -717,16 +472,17 @@
   const still = () => {
     scenes.filter(c => c.clientWidth).forEach((c, k) => setTimeout(() => { if (calm.matches || !seenNow.has(c)) scene(c, 0.7); }, 30 * k));
     setTimeout(strip);
-    player.game.fit(); player.game.draw(); room.draw(time, player.game.canvas, wall());
-    for (const paint of [trail, nights, chart, () => reel(shown), map, refresh]) setTimeout(paint);
+    Copy.fit(); room.draw(time, player.game.canvas, wall());
+    for (const paint of [trail, nights, chart, () => reel(shown), map, Copy.refresh]) setTimeout(paint);
   };
   const frame = now => {
     const dt = Math.min(0.05, (now - before) / 1000 || 0);
     before = now;
     count++;
-    const game = seenNow.has($("game")) && !$("page-farm").hidden, hero = seenNow.has($("room")), turn = hero && count % rest === 0, began = performance.now();
-    if ((game || hero || $("page-farm").hidden) && player.running && (!calm.matches || touched)) { player.step(dt); if (!player.running) refresh(); }
-    if (game || turn) player.game.draw();
+    const game = seenNow.has($("app")), hero = seenNow.has($("room")), turn = hero && count % rest === 0, began = performance.now();
+    if ((game || hero) && (!calm.matches || touched)) Copy.step(dt);
+    if (game) Copy.draw();
+    if (turn && !(game && player.game.canvas.isConnected)) player.game.draw();
     if (!calm.matches) {
       time += dt;
       if (turn) room.draw(time, player.game.canvas, wall());
@@ -734,7 +490,7 @@
     }
     if (playing) reel(shown + dt * film.speed);
     if (turn) { effort += (performance.now() - began - effort) * 0.2; rest = effort > 16 ? 5 : effort > 9 ? 3 : 2; }       // a slow device draws the room less often
-    if (count % 12 === 0) refresh();
+    if (game && count % 12 === 0) Copy.refresh();
     requestAnimationFrame(frame);
   };
   let touched = false;
@@ -765,23 +521,32 @@
   addEventListener("scrollend", mark);
 
   /* Begin in the middle of the third battle, so that there is something to see at once. */
-  player.start();
+  for (const a of Copy.accounts) a.start();
   const ahead = new Promise(done => {
-    const go = () => { if (!player.skip(p => p.game.screen === "battle" && p.bot.attacks >= 2 && p.game.percent > 16, 400, 8)) return setTimeout(go); box.scrollTop = box.scrollHeight; done(); };
+    const all = Copy.accounts.map(a => a.player), late = p => p.clock >= player.clock && p.game.screen !== "loading";
+    const go = () => {
+      if (!player.skip(p => p.game.screen === "battle" && p.bot.attacks >= 2 && p.game.percent > 16, 400, 8)) return setTimeout(go);
+      for (const p of all.slice(1)) if (!p.skip(late, 400, 8)) return setTimeout(go);
+      done();
+    };
     go();
   });
   let begun = false;
-  const begin = () => { begun = true; ahead.then(() => { player.game.dirty = true; still(); }); };
+  const begin = () => { begun = true; ahead.then(() => { for (const a of Copy.accounts) a.player.game.dirty = true; Copy.build(); still(); }); };
   document.fonts?.ready.then(begin);                   // the pictures have words in them, so they wait for the typefaces, but not for long
   setTimeout(() => { if (!begun) begin(); }, 250);
   let late, broad = document.body.clientWidth;
   new ResizeObserver(() => { if (document.body.clientWidth === broad) return; broad = document.body.clientWidth; clearTimeout(late); late = setTimeout(still, 120); }).observe(document.body);
   /* A new version of the page must not lose what somebody typed or set. */
-  const keep = () => ({ cfg, reads: $("reads").checked, tab: pages.findIndex(page => !page.hidden), find: $("find").value, limits: { ...limits }, reckon: Object.fromEntries(ASKED.map(n => [n, n === "rate" && !asks.rate.dataset.own ? null : asks[n].value])) });
+  const keep = () => ({ accounts: Copy.accounts.map(a => a.cfg), reads: $("reads").checked, open: typeof Copy.page() === "string" ? Copy.page() : [Copy.page().number, Copy.tab()], find: $("find").value, limits: { ...limits }, reckon: Object.fromEntries(ASKED.map(n => [n, n === "rate" && !asks.rate.dataset.own ? null : asks[n].value])) });
   const restore = kept => {
     const same = (from, to) => Object.fromEntries(Object.entries(from || {}).filter(([k, v]) => typeof v === typeof to[k]));
-    apply(same(kept?.cfg, cfg));
-    if (pages[kept?.tab]) open(kept.tab);
+    const cfgs = Array.isArray(kept?.accounts) ? kept.accounts : [];
+    while (Copy.accounts.length < Math.min(Copy.MOST, cfgs.length)) Copy.add();
+    cfgs.slice(0, Copy.accounts.length).forEach((cfg, k) => Object.assign(Copy.accounts[k].cfg, same(cfg, Copy.STANDARD)));
+    $("another").disabled = Copy.accounts.length === Copy.MOST;
+    const [n, tab] = Array.isArray(kept?.open) ? kept.open : [];
+    if (Copy.accounts[n - 1]) Copy.open(Copy.accounts[n - 1], tab); else Copy.open(Copy.PAGES.includes(kept?.open) ? kept.open : "Control");
     if (kept?.reads) $("reads").click();
     for (const [n, v] of Object.entries(kept?.reckon || {})) if (ASKED.includes(n) && typeof v === "string") { asks[n].value = v; if (n === "rate") asks.rate.dataset.own = "yes"; }
     if (kept?.limits && model) Object.assign(limits, same(kept.limits, limits));

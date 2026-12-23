@@ -12,6 +12,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='100' fill='%230b0911'/%3E%3Cpath d='M20 512C26 440 60 400 92 368 52 230 128 78 300 10 296 48 310 78 334 108 402 190 432 284 400 368 436 402 476 446 486 512Z' fill='%238e5bff'/%3E%3Cpath d='M300 10C296 48 310 78 334 108 402 190 432 284 400 368 436 402 476 446 486 512H250V120C268 84 286 46 300 10Z' fill='%236a39d9'/%3E%3Cpath d='M250 132C166 176 122 256 130 338 138 412 186 464 250 478 314 464 362 412 370 338 378 256 334 176 250 132Z' fill='%230b0911'/%3E%3Cpath d='M146 284C186 284 222 306 236 350 196 362 156 338 146 284ZM354 284C314 284 278 306 264 350 304 362 344 338 354 284Z' fill='%23f3edff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="copy.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
@@ -58,7 +59,7 @@
   <div class="wrap">
     <div class="intro">
       <h2 id="try-title">Try the app</h2>
-      <p>This is a working copy of its window. The village and the bases are made up, the rules and the messages are the app’s own. Six seconds of the game pass in one second here, and the white rings show where the bot clicks.</p>
+      <p>This is a working copy of its window, with two made-up accounts to begin with. The villages and the bases are made up too, the rules and the messages are the app’s own. Six seconds of the game pass in one second here, and the white rings show where the bot clicks.</p>
       <div class="reads screen">
         <label><input type="checkbox" role="switch" id="reads" aria-describedby="reads-text"><span>Show what the bot reads</span></label>
         <ul id="reads-text" hidden><li class="white">Words and numbers it reads</li><li class="gold">Where it clicks next, and the side it attacks from</li><li class="pink">Elixir storages</li><li class="green">Health bars, there it casts the spells</li></ul>
@@ -66,35 +67,12 @@
     </div>
 
     <div class="window" id="app">
-      <div class="titlebar" aria-hidden="true"><svg width="16" height="16"><use href="#logo"/></svg><span>Night Raider 1.12.1</span><i></i><i></i><i></i></div>
-      <div class="appbar">
-        <strong>Night Raider 1.12.1</strong>
-        <div role="tablist" aria-label="Pages of the app">
-          <button type="button" role="tab" id="tab-farm" aria-controls="page-farm" aria-selected="true">Farm</button>
-          <button type="button" role="tab" id="tab-upgrades" aria-controls="page-upgrades" aria-selected="false" tabindex="-1">Upgrades</button>
-          <button type="button" role="tab" id="tab-history" aria-controls="page-history" aria-selected="false" tabindex="-1">History</button>
-          <button type="button" role="tab" id="tab-lifetime" aria-controls="page-lifetime" aria-selected="false" tabindex="-1">Lifetime</button>
-          <button type="button" role="tab" id="tab-setup" aria-controls="page-setup" aria-selected="false" tabindex="-1">Settings</button>
-          <button type="button" role="tab" id="tab-reports" aria-controls="page-reports" aria-selected="false" tabindex="-1">Reports</button>
-        </div>
-        <span class="status" id="status" role="status">Not running</span>
+      <div class="titlebar" aria-hidden="true"><svg width="16" height="16"><use href="#logo"/></svg><span>Night Raider 2.0.0</span><i></i><i></i><i></i></div>
+      <span class="unseen" id="status" role="status"></span>
+      <div class="n-in">
+        <div class="n-side" id="n-side"><p class="n-logo"><svg aria-hidden="true"><use href="#logo"/></svg><b>Night<i>Raider</i></b><small>Version 2.0.0</small></p></div>
+        <div class="n-main" id="n-main"></div>
       </div>
-
-      <div class="page farm" id="page-farm" role="tabpanel" aria-labelledby="tab-farm">
-        <div class="left">
-          <div class="view"><canvas id="game" role="img" aria-label="The game as the bot sees it: a drawn village"></canvas></div>
-          <p class="caption" id="seen">The bot sees: Your village</p>
-          <dl class="stats" id="stats"></dl>
-          <div class="log" id="log" tabindex="0" role="log" aria-live="off" aria-label="Activity"><p class="empty">Skipped bases, attacks and loot are listed here.</p></div>
-        </div>
-        <form class="panel side" id="side" autocomplete="off"></form>
-      </div>
-
-      <div class="page setup" id="page-upgrades" role="tabpanel" aria-labelledby="tab-upgrades" hidden></div>
-      <div class="page history" id="page-history" role="tabpanel" aria-labelledby="tab-history" hidden></div>
-      <div class="page history lifetime" id="page-lifetime" role="tabpanel" aria-labelledby="tab-lifetime" hidden></div>
-      <div class="page setup" id="page-setup" role="tabpanel" aria-labelledby="tab-setup" hidden></div>
-      <div class="page setup" id="page-reports" role="tabpanel" aria-labelledby="tab-reports" hidden></div>
     </div>
 
     <div class="events" role="group" aria-labelledby="events-title">
@@ -103,6 +81,7 @@
         <button type="button" class="button line" id="phone">you open the game on your phone</button>
         <button type="button" class="button line" id="cut">the connection breaks</button>
         <button type="button" class="button line" id="ahead">half an hour goes by</button>
+        <button type="button" class="button line" id="another">you open one more account</button>
       </div>
       <p id="why" aria-live="polite">Press one and watch the app above.</p>
     </div>
@@ -189,7 +168,7 @@
     <div class="own" id="own">
       <div>
         <h3>See your own nights here</h3>
-        <p>The app writes a log on your PC. Choose <b>log.txt</b> or drop it on this page, and the replay, the numbers and the chart above show your nights. “Open log folder” in the settings of the app shows where it is. When you choose a file, you can also paste <b>%APPDATA%\NightRaider</b> into the field for its name. The page reads the file in your browser and sends it nowhere.</p>
+        <p>The app writes a log on your PC. Choose <b>log.txt</b> or drop it on this page, and the replay, the numbers and the chart above show your nights. “Open log folder” on the page App shows where it is. When you choose a file, you can also paste <b>%APPDATA%\NightRaider</b> into the field for its name. The page reads the file in your browser and sends it nowhere.</p>
         <p id="own-text" aria-live="polite"></p>
       </div>
       <button type="button" class="button" id="choose">Choose your log</button>
@@ -247,7 +226,7 @@
     <div class="get">
       <h2 id="install-title">Install it</h2>
       <div class="card">
-        <p class="file"><svg width="52" height="52" aria-hidden="true"><use href="#logo"/></svg><span><strong>Night Raider 1.12.1</strong>Setup for Windows, 5 MB. It downloads 116 MB more while it installs.</span></p>
+        <p class="file"><svg width="52" height="52" aria-hidden="true"><use href="#logo"/></svg><span><strong>Night Raider 2.0.0</strong>Setup for Windows, 5 MB. It downloads 116 MB more while it installs.</span></p>
         <div id="download"></div>
         <p class="handheld screen">To install it, open this page on your PC.</p>
         <h3>What you need</h3>
@@ -256,21 +235,21 @@
           <li>Clash of Clans in Google Play Games, with the language set to English. <a href="https://play.google.com/googleplaygames/com.supercell.clashofclans">Get the game for the PC</a></li>
           <li>An army that is ready in the game</li>
         </ul>
-        <p class="tested">Last tested with the game on December 22, 2026.</p>
+        <p class="tested">Last tested with the game on December 23, 2026.</p>
       </div>
     </div>
     <ol class="steps">
       <li><h3>Get the game ready</h3><p>Open Clash of Clans in Google Play Games and choose English in the settings of the game. Put together the army that you want to attack with. The bot uses what is loaded.</p></li>
       <li><h3>Run the setup file</h3><p>It installs only for you and needs no administrator rights. The file is not signed, so your browser and Windows warn you about an unknown app. If you trust where you got it from, keep the file, then choose “More info” and “Run anyway”.</p></li>
-      <li><h3>Check the screen</h3><p>With your village open, press “Check screen”. The app looks at the game once, clicks nothing, and tells you what it sees.</p></li>
-      <li><h3>Say what a base must have</h3><p>Set the least gold and elixir that make a base worth an attack, and when to stop: after a number of attacks, after a time, or both. <span class="screen"><a href="#picky">The bases of one night</a> show which limits bring the most.</span></p></li>
-      <li><h3>Start farming</h3><p>The game window can have any shape and be behind other windows. While it is minimized, the bot waits. F8 stops the bot from anywhere.</p></li>
+      <li><h3>Check the screen</h3><p>With your village open, press “Check screen” on the page Live of your account. The app looks at the game once, clicks nothing, and tells you what it sees.</p></li>
+      <li><h3>Say what a base must have</h3><p>On the pages Attack and Time of your account, set the least gold and elixir that make a base worth an attack, and when to stop: after a number of attacks, after a time, or both. <span class="screen"><a href="#picky">The bases of one night</a> show which limits bring the most.</span></p></li>
+      <li><h3>Start farming</h3><p>Press “Start all” on the control page, or start one account alone. The game window can have any shape and be behind other windows. While it is minimized, the bot waits. F8 stops the bot from anywhere.</p></li>
     </ol>
     <div class="overnight">
       <h3>For a whole night</h3>
       <ul>
-        <li>Set “Attacks” to 0, which means no limit, and “Time” to the hours you want, such as 360 min for six.</li>
-        <li>If you want to look at your village from your phone meanwhile, set “When you open the game on another device, go on after” to 1 min or more.</li>
+        <li>On the page Time, set “Stop after” to the hours you want, such as 6h, and “Or after so many attacks” to 0, which means no limit. Or let it start and stop by itself every day.</li>
+        <li>If you want to look at your village from your phone meanwhile, set “If you play on another device, go on here after” to 1 min or more. It stands on the same page.</li>
         <li>Stay signed in to Windows and leave the game window open. The app keeps the PC awake, but a laptop still goes to sleep when you close it.</li>
       </ul>
       <button type="button" class="button" id="whole">Try these settings above</button>
@@ -341,6 +320,7 @@
 <script src="limits.js"></script>
 <script src="replay.js"></script>
 <script src="messages.js"></script>
+<script src="copy.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

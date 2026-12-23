@@ -132,7 +132,7 @@ const Copy = (() => {
       this.cfg = { ...STANDARD, ...own };
       this.canvas = named(make("canvas"), { role: "img", "aria-label": `The game of ${this.name} as the bot sees it: a drawn village` });
       this.lines = []; this.battles = []; this.walls = []; this.runs = [];
-      this.player = new Demo.Player(this.canvas, this.cfg, { log: (time, text) => this.said(time, text), change: () => refresh() });
+      this.player = new Demo.Player(this.canvas, this.cfg, { log: (time, text) => this.said(time, text), change: () => refresh(), which: this.number - 1 });
       this.player.game.fit();
     }
     get title() { return `${this.name}, level ${this.level}`; }
@@ -193,7 +193,7 @@ const Copy = (() => {
   /* --- parts of the pages ---------------------------------------------------------------------------------------------- */
   const heading = text => make("h4", { textContent: text }), tag = text => make("p", { className: "n-tag", textContent: text }), says = text => make("p", { textContent: text });
   const plate = (accent, ...children) => make("div", { className: `n-plate ${accent}` }, ...children);
-  const button = (text, act, kind = "", props = {}) => { const el = make("button", { type: "button", className: `n-button ${kind}`, textContent: text, ...props }); el.addEventListener("click", act); return el; };
+  const button = (text, act, kind = "", props = {}) => { const el = make("button", { type: "button", className: ["n-way", "n-view"].includes(kind) ? kind : `n-button ${kind}`, textContent: text, ...props }); el.addEventListener("click", act); return el; };
   const figures = (names, className = "") => {
     const cells = {}, box = make("dl", { className: `n-figures ${className}` }, ...names.map(([key, name, colour]) => make("div", {}, make("dt", { textContent: name }), cells[key] = make("dd", { className: colour || "", textContent: "0" }))));
     return { box, tell: values => { for (const [key, value] of Object.entries(values)) if (cells[key] && cells[key].textContent !== value) cells[key].textContent = value; } };
@@ -227,8 +227,7 @@ const Copy = (() => {
   };
   const open = (to, which) => {
     page = to;
-    if (which) tab = which;
-    else if (to instanceof Account && !which) tab = "Live";
+    tab = TABS.includes(which) ? which : "Live";
     build();
   };
   const build = () => {
@@ -249,9 +248,9 @@ const Copy = (() => {
       if (does.textContent !== a.does) does.textContent = a.does;
       if (loot.textContent !== text) loot.textContent = text;
       el.dataset.light = !a.farming ? "" : a.does === "Farming" ? "live" : "waits";
-      el.setAttribute("aria-label", `${a.title}. ${a.does}${text ? `, ${text} loot` : ""}`);
     }
-    $("status").textContent = `${some(accounts.filter(a => a.farming).length, "account is", "accounts are")} farming`;
+    const all = `${some(accounts.filter(a => a.farming).length, "account is", "accounts are")} farming`;
+    if ($("status").textContent !== all) $("status").textContent = all;
     told();
   };
 
@@ -262,9 +261,9 @@ const Copy = (() => {
     const start = button("Start all", () => { for (const a of accounts) a.start(); }, "n-large n-go");
     const cards = accounts.map(a => {
       const text = says(""), now = figures([["gold", "Gold", "g"], ["elixir", "Elixir", "e"], ["an_hour", "An hour", CYAN], ["attacks", "Attacks"], ["walls", "Walls"]], "n-small"), done = meter(), left = make("span", { className: "n-left" });
-      const after = named(button("After battle", () => { a.bot.enough = !a.bot.enough; refresh(); }), { "aria-label": `Stop ${a.title} after this battle` }), go = button("Start", () => a.farming ? a.player.stop() : a.start(), "n-go");
-      const seen = make("span", { className: "n-seen" }), view = button("", () => open(a), "n-view", { ariaLabel: `Open the page of ${a.name}` });
-      view.replaceChildren(a.canvas, seen);
+      const after = named(button("After battle", () => { a.bot.enough = !a.bot.enough; refresh(); }), { "aria-label": `After battle, stop ${a.title}` }), go = button("Start", () => a.farming ? a.player.stop() : a.start(), "n-go");
+      const seen = make("span", { className: "n-seen" }), view = button("", () => open(a), "n-view");
+      view.replaceChildren(make("span", { className: "unseen", textContent: `Open the page of ${a.name}. ` }), a.canvas, seen);
       const box = plate(CYAN, make("div", { className: "n-top" }, make("i", { className: "n-light" }), make("div", {}, heading(a.name), text), named(button("Settings", () => open(a, "Attack")), { "aria-label": `Settings of ${a.name}` })), view, now.box, done.box,
         make("div", { className: "n-end" }, left, after, go));
       return { box, tell: () => {
@@ -299,7 +298,7 @@ const Copy = (() => {
       for (const [name, setting] of Object.entries(settings)) {
         const title = setting.short || setting.title, cell = (whose, who) => make("div", {}, field(page, name, whose, `${title}, ${who}`, true));
         rows.push(make("div", { className: "n-row" }, make("span", { textContent: title }), ...(setting.kind === "order"
-          ? [make("div", { className: "n-all" }), ...accounts.map(a => { const first = named(button("", () => open(a, "Upgrades")), { "aria-label": `${title}, ${a.title}` }); const show = () => { first.textContent = KINDS[a.cfg.order.split(" ")[0]][0]; }; show(); shows.get(page).push(show); return make("div", {}, first); })]
+          ? [make("div", { className: "n-all" }), ...accounts.map(a => { const first = button("", () => open(a, "Upgrades")); const show = () => { first.textContent = KINDS[a.cfg.order.split(" ")[0]][0]; first.setAttribute("aria-label", `${title}: ${first.textContent}, ${a.title}`); }; show(); shows.get(page).push(show); return make("div", {}, first); })]
           : [named(cell(() => accounts, "all accounts"), { class: "n-all" }), ...accounts.map(a => cell(() => [a], a.title))])));
       }
     }
@@ -516,5 +515,5 @@ const Copy = (() => {
     setTimeout(() => { for (const cell of cells) cell.parentElement.classList.remove("n-set"); }, 3500);
     return cells[0];
   };
-  return { make, accounts, SETTINGS, STANDARD, MOST, put, open, add, step, ahead, draw, fit, refresh, build, page: () => page, tab: () => tab, current: () => page instanceof Account ? page : accounts[0], onFolder: act => { folder = act; } };
+  return { make, accounts, PAGES, STANDARD, MOST, put, open, add, step, ahead, draw, fit, refresh, build, page: () => page, tab: () => tab, current: () => page instanceof Account ? page : accounts[0], onFolder: act => { folder = act; } };
 })();

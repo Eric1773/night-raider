@@ -1,7 +1,7 @@
 /* The app, to try out: a made-up village, a small game, and a bot that plays it with the rules and the words of the real
    app. Six seconds of the game pass in one second here. */
 const Demo = (() => {
-  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "1.12.1";
+  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.0.0";
   const HP = { hall: 6, gold: 4.5, elixir: 4.5, mine: 2, drop: 2, cannon: 3.2, tower: 2.8, crystal: 3.2, mortar: 3, hut: 1.2, camp: 2 };
   const HITS = { cannon: 0.75, tower: 0.7, crystal: 0.95, mortar: 0.45 };
   const TROOPS = {
@@ -22,7 +22,7 @@ const Demo = (() => {
 
   /* --- the game --------------------------------------------------------------------------------------------------- */
   class Game {
-    constructor(canvas) {
+    constructor(canvas, which = 0) {                   // `which`: each account has another village
       this.canvas = canvas;
       this.ctx = canvas.getContext("2d");
       this.stage = document.createElement("canvas");
@@ -32,7 +32,7 @@ const Demo = (() => {
       this.reading = false;                            // show what the bot reads in the picture
       this.places = {};                                // of the buttons
       this.stored = [1_260_000, 1_480_000];
-      this.home = this.village(World.LAYOUTS[0], [0, 0]);
+      this.home = this.village(World.LAYOUTS[which % World.LAYOUTS.length], [0, 0]);
       this.home.levels = this.home.walls.map(() => 0);
       this.clear();
       this.show("home", this.home);
@@ -162,7 +162,9 @@ const Demo = (() => {
 
     /* --- drawing --- */
     fit() {
-      const ratio = Math.min(devicePixelRatio || 1, 2), w = Math.round(this.canvas.clientWidth * ratio), h = Math.round(this.canvas.clientHeight * ratio);
+      const ratio = Math.min(devicePixelRatio || 1, 2);
+      let w = Math.round(this.canvas.clientWidth * ratio), h = Math.round(this.canvas.clientHeight * ratio);
+      if ((!w || !h) && !this.w) [w, h] = [640, 360];    // it is not on the page yet
       if (!w || !h || (w === this.w && h === this.h)) return;
       this.w = w; this.h = h;
       for (const c of [this.canvas, this.stage, this.back, this.front]) { c.width = w; c.height = h; }
@@ -506,13 +508,13 @@ const Demo = (() => {
       }
       while (c.walls) {
         const kinds = { gold: [0], elixir: [1], either: g.stored[0] >= g.stored[1] ? [0, 1] : [1, 0] }[c.walls_with];
-        const k = kinds.find(k => g.stored[k] >= WALL_PRICE + c.walls_keep);
+        const leave = k => Math.max(c.walls_keep, k ? 0 : 100_000), k = kinds.find(k => g.stored[k] >= WALL_PRICE + leave(k));      // gold for the searches always stays
         if (k === undefined) {
           if (!this.told) { this.told = true; this.log(`Walls: not enough loot for the next one yet. It costs ${fmt(WALL_PRICE)}.`); }
           break;
         }
         const { walls, levels } = g.home, low = Math.min(...levels);
-        const some = levels.flatMap((level, n) => level === low ? [n] : []).slice(0, Math.floor((g.stored[k] - c.walls_keep) / WALL_PRICE)), cost = some.length * WALL_PRICE;
+        const some = levels.flatMap((level, n) => level === low ? [n] : []).slice(0, Math.floor((g.stored[k] - leave(k)) / WALL_PRICE)), cost = some.length * WALL_PRICE;
         for (const n of some) { g.tapAt(walls[n][0] + 0.5, walls[n][1] + 0.5); yield n === some[0] ? 0.35 : 0.12; }
         for (const n of some) { levels[n]++; g.puff(walls[n][0] + 0.5, walls[n][1] + 0.5, 1, "#fff0a8", 12); }
         g.stored[k] -= cost; g.dirty = true; this.walls += some.length; this.told = false;
@@ -638,8 +640,8 @@ const Demo = (() => {
 
   /* --- both together ---------------------------------------------------------------------------------------------- */
   class Player {
-    constructor(canvas, cfg, { log = () => {}, change = () => {} } = {}) {
-      Object.assign(this, { game: new Game(canvas), cfg, log, change, bot: null, running: false, clock: 22 * 3600 + 45 * 60 + 2 });
+    constructor(canvas, cfg, { log = () => {}, change = () => {}, which = 0 } = {}) {
+      Object.assign(this, { game: new Game(canvas, which), cfg, log, change, bot: null, running: false, clock: 22 * 3600 + 45 * 60 + 2 });
       this.game.draw();
     }
     get time() { const t = Math.floor(this.clock) % 86400; return [t / 3600, t / 60 % 60, t % 60].map(n => String(Math.floor(n)).padStart(2, "0")).join(":"); }
