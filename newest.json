@@ -1,7 +1,7 @@
 {
-  "version": "2.4.0",
-  "commit": "815a1731570c45ed9788fbc3b5d170198de86870",
-  "checksum": "4e122f7ce898583f860918de13eb8e67cd2df8a97c3398cab49441101ba3b033",
+  "version": "2.7.0",
+  "commit": "012ae9b927ecffbe71b60f0d18ad1d6b5909532b",
+  "checksum": "e5c234e670487b9089f380ecbb271612c1f040818f486a12eb76c1a4489c12af",
   "libraries": 1,
-  "says": "The control page shows the loot of each battle of the last hour, and dark elixir counts too."
+  "says": "New in 2.7: buys walls four at a time and remembers where they are in the Build list, which saves up to half a minute after each battle. Between a daily start and a daily stop, no time limit ends the farming. New in 2.6: an account can take a break while its storages are full, and the control page keeps the numbers of the whole night."
 }
