@@ -1,7 +1,7 @@
 {
-  "version": "2.10.3",
-  "commit": "29ef57b1bded982f7a361090e95d9d1ec80ad6a4",
-  "checksum": "479c644ca81d99f2009d2ff50e9ebffaba85a0b4902e5b03f5c3984ba0aebcaa",
+  "version": "2.12.1",
+  "commit": "153af63eb4457876b1ac746a8040d9085eb97f3a",
+  "checksum": "2dd9e949296496a259739a7407ee214c26bbf0c3e41e39c4cc8715f232f3085d",
   "libraries": 1,
-  "says": "New in 2.10.3: the Builder Base bot (off until you switch it on) finds its way when the game loads again, and stays in the village when two attacks there destroy nothing."
+  "says": "New in 2.12.1: a dashboard with its own colors for the Builder Base, and attacks all around both bases there."
 }
