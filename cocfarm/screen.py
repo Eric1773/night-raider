@@ -57,6 +57,7 @@ DIGITS = r"\dodqcilsb"      # what a digit can be in a key
 MOST_LOOT = 5_000_000       # no base offers that much gold or elixir: such a number was read with a digit too many
 MOST_BONUS = 1_000_000      # the same for the bonus after a battle, gold and elixir together
 MOST_DARK = 100_000         # and for the dark elixir of a battle
+MOST_STARS = 20             # more than the bonus of the day in the Builder Base takes
 EVENT = 3                   # an event can bring this many times as much
 LARGE = 996                 # pixels: the height of the game in a large window
 THREADS = 4, 8              # of the processor for reading: a quarter of them, but at least and at most so many
@@ -288,9 +289,11 @@ def classify(words: list[Word]) -> Seen:
 
 
 def stars_of_the_day(words) -> tuple[int, int] | None:
-    """In the Builder Base: how many stars count for the bonus of the day so far, and how many it takes."""
-    found = [re.search(r"(\d+)/(\d+)$", w.text) for w in words if w.x < 0.12 and 0.75 < w.y < 0.87]
-    return next(((int(at[1]), int(at[2])) for at in found if at), None)
+    """In the Builder Base: how many stars count for the bonus of the day so far, and how many it takes: up to 12."""
+    found = [re.search(rf"([{DIGITS}]+)/([{DIGITS}]+)$", w.text, re.IGNORECASE)
+             for w in words if w.x < 0.12 and 0.75 < w.y < 0.87]
+    counts = [tuple(int(n.translate(LOOKS_LIKE)) for n in at.groups()) for at in found if at and re.search(r"\d", at[0])]
+    return next(((have, need) for have, need in counts if have <= need <= MOST_STARS and need), None)
 
 
 def read_stars(reader, image) -> tuple[int, int] | None:

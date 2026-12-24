@@ -47,6 +47,33 @@ def test_with_another_army_it_does_not_start_a_second_battle(army, capsys):
     assert len(game.battles) > 1
 
 
+def test_with_empty_camps_it_does_not_attack_again_and_again():
+    game = BuilderGame([RICH], strength=0)
+    called = []
+    play(game, builder="between", max_attacks=1, call=called.append)
+    assert len(game.battles) == 2 and len(game.attacked) == 1 and "camps are full" in called[0]
+
+
+def test_without_troops_for_the_second_half(capsys):
+    game = BuilderGame([RICH], survive=0, more=0)
+    play(game, builder="between", builder_attacks=1, max_attacks=1)
+    assert [f["total"] for f in game.battles] == [100] and len(game.attacked) == 1
+    assert capsys.readouterr().out.count("no troops for the second half") == 1
+
+
+@pytest.mark.parametrize("cut, others", [(1, {}), (2, {"reloads_there": True})])
+def test_goes_on_after_the_connection_was_lost_in_a_battle(cut, others):
+    game = BuilderGame([RICH], cut=lambda g: g.night and g.night["landed"] and g.night["half"] == cut, offline=1, **others)
+    play(game, builder="between", builder_attacks=2, max_attacks=1)
+    assert len(game.battles) >= 2 and len(game.attacked) == 1
+
+
+def test_closes_a_message_on_arrival():
+    game = BuilderGame([RICH], greets="Your base was attacked!")
+    play(game, builder="between", builder_attacks=1, max_attacks=1)
+    assert len(game.battles) == 1 and len(game.attacked) == 1
+
+
 def test_only_there_until_its_time_is_over():
     game = BuilderGame([RICH], day=(0, 8), hides=True)
     _, reason = play(game, builder="only", builder_attacks=0, max_minutes=8)
@@ -161,6 +188,8 @@ def test_reads_the_counter_of_the_stars():
     words = [screen.Word("Attack!", 0.07, 0.88), screen.Word("3/8", 0.06, 0.81)]
     assert screen.stars_of_the_day(words) == (3, 8) and screen.classify(words).state == screen.BUILDER_BASE
     assert screen.stars_of_the_day([screen.Word("3/8", 0.5, 0.81)]) is None
+    for said, means in (("O/8", (0, 8)), ("l/8", (1, 8)), ("9/8", None), ("3/0", None), ("7/250", None)):
+        assert screen.stars_of_the_day([screen.Word(said, 0.06, 0.81)]) == means
 
 
 def test_the_builder_hall_is_never_upgraded():

@@ -4,7 +4,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from cocfarm.screen import Word
-from tests.fake_game import H, W, FakeGame, font_of, near
+from tests.fake_game import BUTTONS, H, W, FakeGame, font_of, near
 
 BOAT_AT = (0.267, 1.0)                  # the sign in the village, before the map is moved
 PEKKA, OTHER = (70, 60, 130), (190, 120, 40)
@@ -30,11 +30,12 @@ class BuilderGame(FakeGame):
     `counters`: the troop bar can be read. `plain`: its battles have no button at the bottom left that the bot knows.
     `drift`: how far the village is moved to the right at the start. `nowhere`: there is no boat.
     `button`: what the button on the page before the search says. `wants`: "gems" for the attack. `returns`: "Return Home" leads to the village once, not to the Builder Base.
+    `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
     `starts_there`: the player left the game in the Builder Base."""
 
     def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine="left", strength=0.6, closed=(), day=(0, 8),
                  hides=False, counters=True, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
-                 button="Find Now!",
+                 button="Find Now!", greets="", reloads_there=False,
                  **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
@@ -42,6 +43,7 @@ class BuilderGame(FakeGame):
         self.machine, self.strength = machine, strength
         self.closed, self.day, self.hides, self.counters, self.plain = closed, list(day), hides, counters, plain
         self.at, self.nowhere, self.wants, self.returns, self.gap = [drift, 0.0], nowhere, wants, returns, gap
+        self.greets, self.reloads_there, self.greeting = greets, reloads_there, False
         self.night_gold, self.night = 200_000, None         # the battle that is on
         self.battles, self.trips, self.asked_gems, self.button, self.menus = [], 0, False, button, 0
 
@@ -88,7 +90,12 @@ class BuilderGame(FakeGame):
                 assert y < 0.9, "pressed a button in front of the boat"
                 self.taps.append((s, x, y))
                 self.state, self.clouds, self.trips = "builder base", self.now + 5, self.trips + 1
+                self.greeting = bool(self.greets)
                 return
+        if s == "builder base" and self.now >= self.clouds and self.greeting:
+            self.my_turn()
+            self.greeting = not near(x, y, "confirm")
+            return
         if s == "builder base" and self.now >= self.clouds and near(x, y, "home"):
             self.my_turn()
             self.taps.append((s, x, y))
@@ -97,6 +104,8 @@ class BuilderGame(FakeGame):
         if not s.startswith("night"):
             before = self.state
             super().tap(x, y)
+            if before == "offline" and self.state == "home" and self.reloads_there:
+                self.state, self.clouds = "builder base", self.now + 4
             if before == "builder base" and self.state == "home":
                 self.at = [self.at[0], 0.0]
             return
@@ -185,9 +194,10 @@ class BuilderGame(FakeGame):
                     draw_sign(im, round(x), round(y))
                 self.picture = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
             return self.picture
+        if self.state.startswith("night") or self.state == "builder base":
+            self.seen()                                     # the connection can be lost now
         if not self.state.startswith("night") and self.state != "builder base":
             return super().grab()
-        self.seen()
         clouds = self.now < self.clouds
         base = {"builder base": (40, 60, 120), "night menu": (60, 60, 60)}.get(self.state, (50, 80, 90))
         im = Image.new("RGB", (W, H), (200, 200, 205) if clouds else base)
@@ -210,6 +220,9 @@ class BuilderGame(FakeGame):
                 text(f"{self.day[0]}/{self.day[1]}", 80, 583, 20)
             text(f"{self.night_gold:,}".replace(",", " "), 0.91 * W, 0.0443 * H, 22)
             text("150 000", 0.91 * W, 0.1006 * H, 22)
+            if self.greeting:
+                text(self.greets, 640, 300)
+                text(*BUTTONS["confirm"])
         elif self.state == "night menu":
             text(self.button, 0.7 * W, 0.7 * H)
             d.rectangle((0.872 * W, 0.05 * H, 0.896 * W, 0.105 * H), (220, 25, 30))
