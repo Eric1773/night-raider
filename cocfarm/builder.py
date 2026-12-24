@@ -255,6 +255,8 @@ class Builder:
         """Asked when the game shows the Builder Base: the bot has something to do there. If not, it takes the boat back."""
         if self.bot.cfg.builder == "never" or self.held or self.bot.stranger:
             return False
+        if self.only:
+            self.bot.believe()
         return self.visiting or self.only and self.bot.account is not None
 
     def base(self, seen) -> bool:

@@ -84,6 +84,11 @@ class Accounts:
             self._save()
         return account
 
+    def believe(self) -> Account | None:
+        """The account that is probably open, for a page that does not say whose it is."""
+        self.open = self.open or self.expected()
+        return self.open
+
     def settings(self, account: Account) -> Config | None:
         """The settings of this account, or None if it has none yet. A setting that is new since its last run is as in a new
         installation, not as it is for another account. One that this version does not know is left out."""

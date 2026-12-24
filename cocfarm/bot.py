@@ -475,6 +475,15 @@ class Bot:
         self.wait(0.3 * (VILLAGE_LOOKS - self.looks))
         return True
 
+    def believe(self) -> None:
+        """Whose Builder Base this is: the level and the name stand there as in the village. If they cannot be read, it is the
+        account that was open in this window the last time. The way to the village takes long."""
+        if self.account is None:
+            self._meet()
+        if self.account is None and (account := self.accounts.believe()):
+            self.account, self.stranger = account, False
+            self.trace(f"Account {account.number}, level {account.level}")
+
     def _meet(self) -> None:
         """Look whose village this is. Each account has settings of its own. One that has none yet gets those of this run,
         if it was open at the start. If not, it gets the standard ones, and the player may not know that the bot is there, so

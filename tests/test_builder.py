@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from cocfarm import screen
+from cocfarm.accounts import Accounts
+from cocfarm.config import Config
 from tests.fake_builder import BuilderGame
 from tests.playing import RICH, play
 
@@ -334,3 +336,19 @@ def test_finds_the_middle_of_the_base():
         cv2.circle(image, (round(0.2 * 1239), round(0.45 * 697)), 3, (40, 170, 235), -1)        # a lamp at the edge of the map
         assert screen.night_base(image) == pytest.approx((x, y), abs=0.02)
         assert screen.night_base(cv2.resize(image, (1771, 996))) == pytest.approx((x, y), abs=0.02)
+
+
+@pytest.mark.parametrize("player", [(118, "Ember"), None])
+def test_started_there_it_attacks_at_once_for_the_account_of_this_window(player, monkeypatch):
+    """The way to the village and back would take minutes. The level and the name can be unreadable."""
+    monkeypatch.setattr(screen, "player", lambda reader, image: player)
+    accounts = Accounts()
+    accounts.window = "Clash of Clans - Ember"
+    known = accounts.meet((118, "Ember"))
+    accounts.keep(known, Config(builder="only", builder_attacks=2, max_minutes=600))
+    accounts.beside().meet((61, "Moon"))                    # in another window
+    accounts.open = None                                    # the app was started again
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True)
+    bot, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, accounts=accounts)
+    assert reason == "2 attacks in the Builder Base done." and len(game.battles) == 2
+    assert not game.trips and game.state == "builder base" and bot.account is known is accounts.open
