@@ -651,6 +651,25 @@ def test_stops_when_no_wall_is_left_if_it_shall():
     assert play(game, max_attacks=2, stop_walls=True, walls=False)[1] == "Reached the attack limit."
 
 
+def test_the_next_run_remembers_that_no_wall_was_left(tmp_path):
+    """Seen on 2026-12-23: the daily start switched the farming on again, and it took 15 battles to see that once more."""
+    def run(walls, stored=(9_000_000, 9_000_000), **more):
+        game = FakeGame([RICH], storages=stored, walls=walls, players=[(90, "Night")], **more)
+        bot, reason = play(game, max_attacks=6, stop_walls=True, accounts=Accounts(tmp_path / "accounts.json"))
+        return len(game.attacked), bot.walls_built, reason, bot.account.last_wall
+
+    done = "No wall is left to upgrade."
+    assert run([(500_000, 3)]) == (1, 3, done, 500_000)
+    assert run([]) == (0, 0, done, 500_000)                     # one look, no battle
+    battles, built, _, last = run([(1_000_000, 2)])             # the Town Hall is higher now
+    assert built == 2 and last in (0, 1_000_000)
+    assert run([], (1_000_000, 1_000_000))[0] > 0               # too little loot to be sure
+    (tmp_path / "accounts.json").unlink()                       # it never knew the price, only that the storages were full
+    battles, built, reason, last = run([], (1_400_000, 1_300_000), most=1_500_000)
+    assert battles > 0 and built == 0 and reason == done and 100_000 < last < 500_000
+    assert run([], (1_500_000, 1_500_000), most=1_500_000) == (0, 0, done, last)
+
+
 def test_with_full_storages_no_wall_in_the_list_means_that_none_is_left(capsys):
     """Storages that hold less than four times the price of the last wall, or a price that it does not know."""
     game = FakeGame([RICH], storages=(1_400_000, 1_300_000), most=1_500_000)

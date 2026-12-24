@@ -52,6 +52,16 @@ class Walls:
         self.stored = 0, 0              # gold and elixir, as last read
         self.saved = {}                 # of these, what is kept for upgrades that come first
 
+    def recall(self, last_wall: int) -> None:
+        """In an earlier run, this village had no wall left after those for this price. One look in the list is enough now to be
+        sure that this is still so: after an upgrade of the Town Hall there are walls again."""
+        if last_wall:
+            self.price, self.none = last_wall, SURE - 1
+
+    def _remember(self, price: int) -> None:
+        if self.bot.account:
+            self.bot.accounts.no_wall_left(self.bot.account, price)
+
     @property
     def cfg(self):
         return self.bot.cfg
@@ -74,7 +84,7 @@ class Walls:
         return False
 
     def too_poor(self) -> bool:
-        price = f" It costs {self.price:,}." * (self.price > LEAST)
+        price = f" It costs {self.price:,}." * (self.price > LEAST and not self.none)
         if max(self._payable(self.stored).values()) < self.price:
             return self.skip("not enough loot for the next one yet." + price)
         if any(self.saved.get(kind, 0) > self.cfg.walls_keep for kind in self._payable(self.stored)):
@@ -172,6 +182,8 @@ class Walls:
             return
         self.none = min(self.none + 1, SURE)
         self.pause = LATER if self.none == SURE else 0
+        if self.pause:
+            self._remember(self.price if self.price > LEAST else best // PLENTY)    # or so much that this is plenty again
         self.skip(f"none is left to upgrade. I look again after {LATER} battles." if self.pause else
                   "I found none in the Build list, so I look once more after the next battle.")
 
@@ -184,6 +196,7 @@ class Walls:
         for kind in budget:                                 # a number can be read with a digit too many: the lower one counts
             budget[kind] = min(budget[kind], self.stored[KINDS.index(kind)] - self._keep(kind))
         self.none = self.enough = 0
+        self._remember(0)
         if place is None or max(budget.values()) < self.price:
             return self.too_poor()
         self.told = ""

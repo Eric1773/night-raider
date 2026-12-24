@@ -19,6 +19,7 @@ class Account:
     settings: dict | None = None        # none yet
     also: list = field(default_factory=list)        # other numbers that it had by mistake: they are in the log
     window: str = ""            # who plays in the window of the game in which it was last open
+    last_wall: int = 0          # what its last walls cost, once none was left to upgrade. 0: there are some, or nobody knows
 
     def is_another(self, player) -> bool:
         return another_player((self.level, self.name), player)
@@ -96,6 +97,13 @@ class Accounts:
         with self.lock:
             account.settings = asdict(cfg)
             self._save()
+
+    def no_wall_left(self, account: Account, price: int) -> None:
+        """For the next runs of this account: its last walls had this price. 0: there are walls again."""
+        with self.lock:
+            if account.last_wall != price:
+                account.last_wall = price
+                self._save()
 
     def bring_along(self, before: dict) -> Config:
         """Up to version 1.12, all accounts had the same times of the day, which are in `before`, with all settings of the

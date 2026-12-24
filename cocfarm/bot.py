@@ -457,6 +457,7 @@ class Bot:
         self.account = account                  # from here on, the app takes the settings of this run for those of this account
         self.trace(f"Account {account.number}, level {account.level}")
         self.walls.forget()
+        self.walls.recall(account.last_wall)
         self.upgrades.forget()
         if self.stranger:
             self.log("An account that is new to me is open. I farm there with the standard settings, but I do not spend its "
