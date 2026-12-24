@@ -103,6 +103,8 @@ class Builder:
         self.bot = bot
         self.attacks = self.stars = self.gold = self.elixir = 0         # of this run
         self.shown = set()                              # pictures that were kept
+        self.stored, self.filled = (None, None), (None, None)       # gold and elixir there now, and how full (0 to 1) the storages are
+        self.best = [(0, None), (0, None)]              # for each: how full it was at the best look, and what it can hold
         self.pier = None                                # a piece of the map, once the elixir cart was found
         self.here = False                               # the game shows the Builder Base, or a page or a battle that belongs to it
         self.forget()
@@ -329,7 +331,7 @@ class Builder:
         pressed, left = 0, []
         for _ in range(TRIES):
             bar = [w for w in words if w.y > 0.75]      # above it there are names of other players, which can say anything
-            left = [w.text.replace(" ", "") for w in bar if w.y < 0.88 and "/" in w.text]
+            left = [w.text.replace(" ", "") for w in bar if w.x < 0.65 and w.y < 0.88 and "/" in w.text]     # not those of the builders
             if left and left[0].startswith("0/"):
                 break
             button = screen.find(bar, "collect", x=(0.65, 0.82), y=(0.78, 0.9))
@@ -342,6 +344,8 @@ class Builder:
         bot.wait(1.5)
         bot.frame = bot.game.grab()
         after = screen.read_storages(bot.reader, bot.frame)
+        if after:
+            self._store(after)
         if before and after:
             came = max(0, after[1] - before[1])
             if came:
@@ -399,7 +403,18 @@ class Builder:
 
     def _gold(self) -> int | None:
         stored = screen.read_storages(self.bot.reader, self.bot.frame)
+        if stored:
+            self._store(stored)
         return stored and stored[0]
+
+    def _store(self, stored) -> None:
+        """What is there now. How much a storage can hold is the more exact the fuller it is, so the best look counts."""
+        self.stored = *stored[:2],
+        for n, (much, part) in enumerate(zip(self.stored, screen.night_bars(self.bot.frame))):
+            if part and much and part > self.best[n][0]:
+                self.best[n] = part, much / part
+        self.filled = tuple(1.0 if times >= FULL else min(1.0, much / room) if room else None
+                            for much, (_, room), times in zip(self.stored, self.best, self.full))
 
     def _gains(self, stars) -> None:
         """What has changed since before the attack."""
@@ -458,8 +473,10 @@ class Builder:
         self.attacks, self.fought, self.slips, self.fresh = self.attacks + 1, self.fought + 1, 0, True
         self.bot.troubles = 0
         percent = percent if percent is not None else battle.percent
+        stars = 6 if percent == 200 else battle.stars       # the last one is there only when the battle is over
         self.bot.log(f"Builder Base: attack {self.attacks} over"
-                     + (f", {percent}% destroyed" if percent is not None else "") + ", both halves" * (battle.half > 1) + ".")
+                     + (f", {percent}% destroyed" if percent is not None else "")
+                     + (f", {stars} star{"s" * (stars != 1)}" if stars is not None else "") + ", both halves" * (battle.half > 1) + ".")
         self.percent = percent                          # of the last battle
         self.useless = self.useless + 1 if percent == 0 else 0
         if battle.wrong and self.bot.cfg.builder_pekka:
@@ -477,6 +494,7 @@ class Fight:
         self.begun = self.on_screen = self.clock()
         self.half, self.wrong, self.camps = 1, "", CAMPS
         self.percent, self.changed_at = None, self.clock()
+        self.stars = None                               # so far
         self.landed = 0                                 # cards that were used, in both halves
         self._new_half()
 
@@ -502,6 +520,8 @@ class Fight:
                 raise Problem("The battle in the Builder Base did not finish, so I stopped.")
             self.on_screen = now
             percent = self._damage(seen.words)
+            if percent is not None:
+                self.stars = max(self.stars or 0, screen.night_stars(bot.frame), 3 if self.half > 1 else 0)
             again = percent is not None and self.percent is not None and percent < self.percent - 20
             if self.half == 1 and self.first_at and now - self.first_at > SECOND and (
                     again or any("battle starts" in w.key for w in seen.words)):

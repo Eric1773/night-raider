@@ -13,6 +13,7 @@ from .session import Session, player_in
 from .upgrades import nice
 
 HOUR = 3600
+RAID = 600                      # seconds from one attack in the Builder Base to the next, at most, that count as busy there
 
 
 def next_time(minutes: int) -> float:
@@ -29,6 +30,17 @@ def lasting(seconds: float) -> str:
     hours = minutes // 60
     return f"{hours // 24:,} days" if hours >= 48 else f"{hours} h" if hours > 9 else f"{hours} h {minutes % 60} min" if hours \
         else f"{minutes} min"
+
+
+def to_go(stored: int | None, filled: float | None, each: float) -> str:
+    """How many more attacks fill a storage, if each brings as much as those before."""
+    if stored is None or not filled:
+        return "The bot has not read it yet" if stored is None else ""
+    if filled >= 0.995:
+        return "Full"
+    whole = stored / filled
+    return f"of about {amount(whole)}" + (f", full after about {reports.count(math.ceil((whole - stored) / each), "attack", "attacks")}"
+                                          if each else "")
 
 
 def standard(cfg: Config) -> bool:
@@ -58,6 +70,7 @@ class Farm:
         self.account: Account | None = None             # whose settings they are
         self.edition, self.looked, self.due = 0, 0.0, None      # `due`: when it starts by itself the next time
         self.past: list[tuple[str, str]] = []           # what happened there: (time, message)
+        self.raids, self.carts = [], 0                  # its attacks in the Builder Base, and the elixir from the cart there
         self.earlier, self.times = Sum(), (0, 0)        # what the runs before this one have brought, and when: look_back()
         self.recognise()
 
@@ -179,12 +192,35 @@ class Farm:
         if self.mode != "running":
             return {"starting": "Starting", "checking": "Checking the screen", "stopping": "Stopping"}[self.mode]
         full = bot and [kind for kind in ("gold", "elixir") if bot.upgrades.full(kind)]
-        return (bot and bot.resting or "Farming") + ", until this battle is over" * s.last_one \
+        return (bot and bot.resting or ("In the Builder Base" if self.there else "Farming")) + ", until this battle is over" * s.last_one \
             + (f", {"storages" if len(full) > 1 else full[0]} full" if full and not bot.resting else "")
+
+    @property
+    def there(self) -> bool:
+        """It attacks in the Builder Base, and not in the village."""
+        bot = self.session.bot
+        return self.cfg.builder == "only" or bool(self.farming and bot and bot.builder.here)
+
+    def forge(self) -> dict:
+        """The numbers of the Builder Base, of all runs that belong together."""
+        there, raids = getattr(self.session.bot, "builder", None), self.raids
+        percents, stars = ([one[n] for one in raids if one[n] is not None] for n in (1, 2))
+        gold, busy = sum(one[3] for one in raids), sum(min(after[0] - one[0], RAID) for one, after in zip(raids, raids[1:]))
+        stored, filled = (there.stored, there.filled) if there else ((None, None), (None, None))
+        each = gold / len(raids) if raids else 0, self.carts / len(raids) if raids else 0
+        return {"attacks": len(raids), "percent": sum(percents) / max(1, len(percents)), "raids": raids,
+                "stars": sum(stars) / len(stars) if stars else None, "perfect": percents.count(200), "gold": gold,
+                "elixir": self.carts, "an_hour": (gold - raids[0][3]) / busy * HOUR if busy > 60 else 0,
+                "seconds": self.earlier.seconds + self.seconds, "stored": stored, "filled": filled,
+                "to_go": tuple(to_go(*those) for those in zip(stored, filled, each))}
 
     def tells(self) -> str:
         """The same with what it has brought so far, or the last time."""
         now = self.results()
+        if self.there and self.raids:
+            made = self.forge()
+            return (f"{self.says()}, {reports.count(made["attacks"], "attack", "attacks")}, {made["percent"]:.0f}% destroyed on average, "
+                    f"{amount(made["gold"])} builder gold")
         if not now["attacks"]:
             return self.says()
         brought = f"{reports.count(now["attacks"], "attack", "attacks")}, {amount(now["gold"] + now["elixir"])} loot" \
@@ -218,6 +254,9 @@ class Farm:
         began = self.session.started
         before = night(runs, self.account.number, began) if self.account else []
         self.earlier = total(before)
+        both = night(runs, self.account.number) if self.account else []
+        self.raids = [one for run in both for one in run.raids]
+        self.carts = sum(row[4] for run in both for row in run.nights)
         self.times = (before[0].start, before[-1].end) if before else (began, began)
 
     def results(self) -> dict:
@@ -256,8 +295,8 @@ class Farm:
         there = getattr(self.session.bot, "builder", None)
         if not there or not there.attacks:
             return there.held.capitalize() if there and there.held else "No attack in the Builder Base yet."
-        return (f"{reports.count(there.attacks, "attack", "attacks")}, {reports.count(there.stars, "star", "stars")} for the bonus, "
-                f"{there.gold:,} builder gold" + f", {there.elixir:,} builder elixir" * bool(there.elixir) + "." + f" Now it does not attack there any more: {there.held}" * bool(there.held))
+        return (f"{reports.count(there.attacks, "attack", "attacks")}, " + f"{reports.count(there.stars, "star", "stars")} for the bonus, "
+                * bool(there.stars) + f"{there.gold:,} builder gold" + f", {there.elixir:,} builder elixir" * bool(there.elixir) + "." + f" Now it does not attack there any more: {there.held}" * bool(there.held))
 
     def jobs(self) -> list[tuple[str, float]]:
         """(what a builder is working on, seconds left), the first to be done first, as far as the bot has seen it."""

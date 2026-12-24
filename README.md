@@ -20,7 +20,9 @@ It changes nothing in the files of the game and never asks for a password.
   empties the mines, collectors and drills.
 - If you want that, it also attacks in the Builder Base, with an army of Super P.E.K.K.As: all around both bases, four
   times as fast once the game offers that, and it empties the elixir cart between the attacks. It stops when both storages there are full,
-  after the attacks you set, or when the star bonus is reached.
+  after the attacks you set, or when the star bonus is reached. The Builder Base has a dashboard of its own: how full both
+  storages are and after how many attacks they will be, the stars, and what each attack has destroyed. The window turns from
+  black and purple to orange there, so one look tells you which base you see.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows
   every village live and the loot of each battle of the last hour, starts and stops all of them or just one, and counts what
   they bring, over a whole night. While you play in one of the windows, the bot waits in the others, and then goes on with
@@ -61,7 +63,7 @@ Python 3.13 with PySide6, OpenCV and RapidOCR.
 
 - `cocfarm/ui.py`: the window, with the accounts on its left. Its pages: `control.py` for all accounts, with the table of
   their settings, `village.py` for one account, `past.py` for the history, `remote.py` for the phone, and `about.py` for the
-  app itself. `fields.py`: every setting with its title and its field. `look.py`: colors, buttons and panels. `plots.py`:
+  app itself. `fields.py`: every setting with its title and its field. `forge.py`: the dashboard of the Builder Base. `look.py`: colors, buttons and panels. `plots.py`:
   charts and tables.
 - `cocfarm/session.py`: runs the bot behind it, one for each window of the game. `farm.py`: what the pages know about one of
   them. `bot.py`: the farming loop. `pages.py`: goes from one page of the game to the next as fast as the game does.

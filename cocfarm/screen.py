@@ -57,6 +57,9 @@ DIGITS = r"\dodqcilsb"      # what a digit can be in a key
 MOST_LOOT = 5_000_000       # no base offers that much gold or elixir: such a number was read with a digit too many
 MOST_BONUS = 1_000_000      # the same for the bonus after a battle, gold and elixir together
 MOST_DARK = 100_000         # and for the dark elixir of a battle
+NIGHT_BAR = 0.819, 0.965, 0.978         # of the storages in the Builder Base: its left end, what can be seen on the right, and the
+NIGHT_BARS = ((0.060, 0.0645), (18, 32)), ((0.1175, 0.122), (125, 150))     # right end. The rows below the digits, and the hues
+NIGHT_STARS = (0.873, 0.896, 0.9185), 0.79
 MOST_STARS = 20             # more than the bonus of the day in the Builder Base takes
 EVENT = 3                   # an event can bring this many times as much
 LARGE = 996                 # pixels: the height of the game in a large window
@@ -845,6 +848,28 @@ def which_base(image) -> str | None:
         if np.corrcoef(points, np.array(icon.split(), float))[0, 1] > 0.7:
             return state
     return None
+
+
+def night_bars(image) -> tuple[float | None, float | None]:
+    """How full the storages of gold and elixir are in the Builder Base, 0 to 1. Their bars fill from the right. None for what
+    cannot be seen: the first part of it is behind the coin and the drop."""
+    made, (left, right, zero) = [], NIGHT_BAR
+    for (top, bottom), (low, high) in NIGHT_BARS:
+        hsv = cv2.cvtColor(part(image, (left, top, right, bottom)), cv2.COLOR_BGR2HSV)
+        filled = (cv2.inRange(hsv, (low, 150, 70), (high, 255, 255)) > 0).mean(axis=0) > 0.5
+        lit = np.cumsum(filled[::-1]) / np.arange(1, filled.size + 1) > 0.95        # from the right up to each column
+        many = int(np.flatnonzero(lit & filled[::-1]).max(initial=-1)) + 1
+        made.append(min(1.0, (zero - right + many / filled.size * (right - left)) / (zero - left)) if many > 2 else None)
+    return tuple(made)
+
+
+def night_stars(image) -> int | None:
+    """The stars of the battle that is on in the Builder Base, beside "Overall Damage": gold ones on the first base, and silver
+    ones in their place on the second one."""
+    marks = [share(image, (x - 0.004, NIGHT_STARS[1] - 0.007, x + 0.004, NIGHT_STARS[1] + 0.007), hue, saturation=low, value=170) > 0.6
+             for hue, low in (((90, 115), 30), ((12, 30), 130)) for x in NIGHT_STARS[0]]
+    silver, gold = sum(marks[:3]), sum(marks[3:])
+    return 3 + silver if silver else gold
 
 
 def night_x(image) -> tuple[float, float] | None:

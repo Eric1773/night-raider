@@ -2,6 +2,7 @@
 import math
 
 import cv2
+import numpy as np
 import pytest
 
 from cocfarm import screen
@@ -17,7 +18,7 @@ def test_goes_there_between_two_battles_until_the_bonus_is_reached(capsys):
     assert game.trips == 1 and [fight["total"] for fight in game.battles] == [200, 200]
     assert bot.builder.attacks == 2 and bot.builder.stars == 8 and bot.builder.gold == 360_000
     assert "The star bonus of the Builder Base is reached. I go back to your village." in out
-    assert "Builder Base: attack 1 over, 200% destroyed, both halves." in out
+    assert "Builder Base: attack 1 over, 200% destroyed, 6 stars, both halves." in out
     assert "Attacks in the Builder Base: 2." in out
 
 
@@ -290,3 +291,23 @@ def test_a_whole_visit_in_a_small_window(reader):
     game = SmallGame([RICH], strength=1.5)
     bot, _ = play(game, reader=reader, builder="between", max_attacks=1)
     assert [fight["total"] for fight in game.battles] == [200, 200] and bot.builder.stars == 8 and len(game.attacked) == 1
+
+
+def test_how_full_the_storages_are():
+    """The bars fill from the right, and a full one is 0.159 of the picture long."""
+    for kind, colour, y in ((0, (14, 190, 236), 0.0623), (1, (220, 40, 200), 0.1198)):
+        for left, full in ((0.95, 0.176), (0.9, 0.491), (0.85, 0.805), (0.819, 1)):
+            for wide, high in ((1239, 697), (1771, 996)):
+                image = np.full((high, wide, 3), 40, np.uint8)
+                cv2.rectangle(image, (round(left * wide), round(y * high) - 4), (round(0.967 * wide), round(y * high) + 4), colour, -1)
+                bars = screen.night_bars(image)
+                assert bars[kind] == pytest.approx(full, abs=0.01) and bars[1 - kind] is None
+
+
+def test_the_numbers_for_the_dashboard(capsys):
+    game = BuilderGame([RICH], strength=0.35)
+    bot, _ = play(game, builder="only", builder_attacks=4)
+    there, out = bot.builder, capsys.readouterr().out
+    assert [f"attack {n} over, {fight["total"]}% destroyed, {fight["stars"]} star" in out for n, fight in enumerate(game.battles, 1)] == [True] * 4
+    assert there.stored[0] == pytest.approx(game.night_gold, abs=game.most_gold / 30)
+    assert there.filled[1] == pytest.approx(there.stored[1] / game.most, abs=0.03)

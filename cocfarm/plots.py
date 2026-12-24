@@ -3,14 +3,14 @@ import time
 from bisect import bisect_right
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QTableWidget, QTableWidgetItem, QToolTip, QWidget
 
 from . import history, reports
 from .dates import DAY, day_of, hour_of, minute_of, time_of
 from .farm import HOUR
 from .history import amount
-from .look import CYAN, DIM, INK, MUTED, VIOLET, Panel, colour, cut, label, titles
+from .look import CYAN, DIM, INK, MUTED, VIOLET, Panel, colour, cut, dress, label, titles
 
 GOLD_BAR, ELIXIR_BAR = "#E0A21F", "#D44FD0"
 QUARTER = HOUR // 4
@@ -56,14 +56,14 @@ class Plot(QWidget):
         for n in range(round(most / step) + 1):
             y = self.TOP + height - height * n * step / most
             p.fillRect(QRectF(self.LEFT, round(y), width, 1), colour(VIOLET, 0.55 if n == 0 else 0.16))
-            p.setPen(QColor(DIM))
+            p.setPen(colour(DIM))
             p.drawText(QRectF(0, y - 10, self.LEFT - 8, 20), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                        f"{n * step / 1e6:g}")
         return width, height, most
 
     def _name(self, p: QPainter, x: float, text: str) -> None:
         """Below the grid."""
-        p.setPen(QColor(MUTED))
+        p.setPen(colour(MUTED))
         p.drawText(QRectF(x - 40, self.height() - self.BOTTOM + 4, 80, 18), Qt.AlignmentFlag.AlignCenter, text)
 
     def mouseMoveEvent(self, event) -> None:
@@ -85,7 +85,7 @@ class Plot(QWidget):
 def shine(name: str, top: float, floor: float) -> QLinearGradient:
     """A colour that is bright at the top and fades towards the floor."""
     made = QLinearGradient(0, top, 0, max(floor, top + 1))
-    made.setColorAt(0, QColor(name).lighter(118))
+    made.setColorAt(0, colour(name).lighter(118))
     made.setColorAt(1, colour(name, 0.62))
     return made
 
@@ -108,6 +108,7 @@ class Chart(Plot):
         return int(part * len(self.bars)) if self.bars else None
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p = QPainter(self)
         width, height, most = self._grid(p)
         if not self.bars:
@@ -179,6 +180,7 @@ class Curve(Plot):
         return [(at, text) for at, text in marks if start <= at <= end]
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p = QPainter(self)
         width, height, most = self._grid(p)
         if not self.points or self.times[-1] <= self.times[0]:
@@ -200,14 +202,14 @@ class Curve(Plot):
             shade.setColorAt(1, colour(name, 0.12))
             p.fillPath(area, shade)
             p.strokePath(line, QPen(colour(name, 0.3), 5))
-            p.strokePath(line, QPen(QColor(name).lighter(115), 1.6))
+            p.strokePath(line, QPen(colour(name).lighter(115), 1.6))
             below = edge
         for at, text in self.names():
             x = self.LEFT + (at - start) / whole * width
             if 24 < x < self.LEFT + width - 20:
                 self._name(p, x, text)
         if self.over is not None:
-            p.fillRect(QRectF(self.LEFT + (self.over - start) / whole * width, self.TOP, 1, height), QColor(CYAN))
+            p.fillRect(QRectF(self.LEFT + (self.over - start) / whole * width, self.TOP, 1, height), colour(CYAN))
 
     def says(self, moment: float) -> str:
         gold, elixir = self.until(moment)
@@ -240,6 +242,7 @@ class Pulse(Plot):
         return near if near and abs(self._part(near[0]) - part) * (self.width() - self.LEFT - 4) < self.NEAR else None
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p = QPainter(self)
         width, height, most = self._grid(p)
         for at in range(int((self.now - HOUR) // QUARTER + 1) * QUARTER, int(self.now) + 1, QUARTER):
@@ -248,7 +251,7 @@ class Pulse(Plot):
             if 20 < x < self.LEFT + width - 14:
                 self._name(p, x, time_of(at))
         if not self.battles:
-            p.setPen(QColor(MUTED))
+            p.setPen(colour(MUTED))
             p.drawText(QRectF(self.LEFT, self.TOP, width, height), Qt.AlignmentFlag.AlignCenter, "No battle in the last hour")
             return
         floor, newest = self.TOP + height, {name: at for at, name, *_ in self.battles}
@@ -265,7 +268,7 @@ class Pulse(Plot):
                 glow.setColorAt(1, colour(shown, 0))
                 p.fillRect(QRectF(x - 4.5, floor - tall - 2, 9, tall + 2), glow)
             p.fillRect(QRectF(x - 1.5, floor - tall, 3, tall), beam)
-            p.fillRect(QRectF(x - 1.5, floor - tall, 3, 2), QColor(shown).lighter(135) if strong == 1 else colour(shown, 0.95))
+            p.fillRect(QRectF(x - 1.5, floor - tall, 3, 2), colour(shown).lighter(135) if strong == 1 else colour(shown, 0.95))
 
     def says(self, battle: tuple) -> str:
         at, name, _, gold, elixir = battle
@@ -285,12 +288,13 @@ class Shares(QWidget):
         self.update()
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setClipPath(cut(QRectF(self.rect()), 4))
         end = self.width() * self.gold
-        p.fillRect(QRectF(0, 0, end - 1, self.height()), QColor(GOLD_BAR))
-        p.fillRect(QRectF(end + 1, 0, self.width() - end, self.height()), QColor(ELIXIR_BAR))
+        p.fillRect(QRectF(0, 0, end - 1, self.height()), colour(GOLD_BAR))
+        p.fillRect(QRectF(end + 1, 0, self.width() - end, self.height()), colour(ELIXIR_BAR))
 
 
 def table(name: str, titled, numbers) -> QTableWidget:
@@ -337,9 +341,10 @@ class Key(QWidget):
         self.setFixedSize(11, 11)
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillPath(cut(QRectF(self.rect()), 3.5), QColor(self.name))
+        p.fillPath(cut(QRectF(self.rect()), 3.5), colour(self.name))
 
 
 def legend() -> QHBoxLayout:

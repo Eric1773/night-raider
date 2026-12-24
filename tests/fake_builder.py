@@ -277,6 +277,9 @@ class BuilderGame(FakeGame):
                 text(f"{self.day[0]}/{self.day[1]}", 80, 583, 20)
             text(f"{self.night_gold:,}".replace(",", " "), 0.91 * W, 0.0443 * H, 22)
             text(f"{self.night_elixir:,}".replace(",", " "), 0.91 * W, 0.1006 * H, 22)
+            for y, much, colour in ((0.0623, self.night_gold / self.most_gold, (236, 190, 14)),
+                                    (0.1198, self.night_elixir / self.most, (200, 40, 220))):       # how full the storages are
+                d.rectangle((min(0.967, 0.978 - 0.159 * much) * W, y * H - 3, 0.967 * W, y * H + 3), colour)
             if self.moved:                                  # the pier behind the cart
                 x, y = 0.734 * W, self.cart_y * H
                 for n in range(8):
@@ -285,6 +288,7 @@ class BuilderGame(FakeGame):
                 text("Elixir Cart", 0.502 * W, 0.105 * H)
                 text(f"{self.cart}/1600000", 0.457 * W, 0.843 * H, 20)
                 text("Collect", 0.736 * W, 0.843 * H)
+                text("0/3", 0.927 * W, 0.807 * H, 20)       # the builders that are free
             if self.quits:
                 text("Do you want to quit the game?", 640, 300)
                 text("Cancel", 0.41 * W, 0.62 * H)
@@ -310,6 +314,10 @@ class BuilderGame(FakeGame):
             if fight["landed"] or fight["hero"] == "down":
                 text("Overall Damage", 0.926 * W, 545, 18)
                 text(f"{int(fight["percent"])}%", 0.966 * W, 569, 20)
+                won = sum(fight["percent"] >= n for n in STARS_FOR)
+                for n, x in enumerate((0.873, 0.896, 0.9185)):
+                    ink = (195, 240, 248) if n < won and fight["half"] == 2 else (239, 164, 50) if n < won or fight["half"] == 2 else (30, 28, 30)
+                    d.ellipse((x * W - 11, 0.79 * H - 9, x * W + 11, 0.79 * H + 9), ink)
             for card, middle in () if self.dark else self.card_places():
                 full = card == "hero" and fight["hero"] == "ready" or card != "hero" and fight["cards"][card]
                 used = not full and card not in fight["dead"]

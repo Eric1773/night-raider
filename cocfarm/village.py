@@ -2,19 +2,22 @@
 import time
 
 from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QHeaderView, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget,
+from PySide6.QtGui import QImage, QPainter, QPen
+from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QHeaderView, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from .dates import DAY, lately, minute_of
 from .farm import HOUR, Farm, lasting
 from .fields import UPGRADES, OnOff, Order, Segments, beside, field, named
+from .forge import Bases, Dashboard
 from .history import amount
 from .look import (AMBER, CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET, Button, Light, Line, Meter, Panel, clear, colour,
-                   cut, figures, label, rule, titles)
+                   cut, dress, figures, label, rule, titles)
 from .plots import clock, fill, short, table
 
-TABS = "Live", "Attack", "Upgrades", "Builder Base", "Time"
+TABS = "Live", "Attack", "Upgrades", "Time"      # of the home village
+NIGHT_TABS = "Dashboard", "Army and visits", "Time"         # of the Builder Base. The times count for both
+WATCHED = TABS[0], NIGHT_TABS[0]                # where the game is shown as it looks now
 SHOWN = 100                                     # upgrades in their list, the last ones
 WORTH = 1.03                                    # other limits have to bring so much more to be worth a word
 
@@ -47,6 +50,7 @@ class View(QWidget):
         self.update()
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         area = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -56,9 +60,9 @@ class View(QWidget):
             area = QRectF(area.center().x() - w * scale / 2, area.center().y() - h * scale / 2, w * scale, h * scale)
         p.save()
         p.setClipPath(cut(area, 12))
-        p.fillRect(area, QColor("#07040F"))
+        p.fillRect(area, colour("#07040F"))
         if self.image is None:
-            p.setPen(QColor(MUTED))
+            p.setPen(colour(MUTED))
             p.drawText(area.adjusted(24, 12, -24, -12), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                        "Open Clash of Clans in Google Play Games.\nOther windows may cover it, but do not minimize it.")
         else:
@@ -68,14 +72,14 @@ class View(QWidget):
             wide = p.fontMetrics().horizontalAdvance(self.message.upper()) + 22
             box = QRectF(area.left(), area.bottom() - 22, wide, 22)
             p.fillRect(box, colour("#07040F", 0.8))
-            p.fillRect(QRectF(box.left(), box.top(), 3, box.height()), QColor(CYAN))
-            p.setPen(QColor(INK))
+            p.fillRect(QRectF(box.left(), box.top(), 3, box.height()), colour(CYAN))
+            p.setPen(colour(INK))
             p.drawText(box.adjusted(11, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.message.upper())
         p.restore()
         p.setPen(QPen(colour(VIOLET, 0.55), 1))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(cut(area, 12))
-        p.setPen(QPen(QColor(CYAN), 2))
+        p.setPen(QPen(colour(CYAN), 2))
         left, top, right, bottom, long = area.left() + 1, area.top() + 1, area.right() - 1, area.bottom() - 1, 16
         for x, y, dx, dy in ((left, top, 1, 1), (right, bottom, -1, -1)):       # a light on the two whole corners
             p.drawLine(QPointF(x, y), QPointF(x + dx * long, y))
@@ -108,6 +112,17 @@ class Feed(QPlainTextEdit):
         self._moved()
 
 
+def rolled(page: QWidget) -> QScrollArea:
+    """A page that is higher than a small window has room for."""
+    made = QScrollArea(widgetResizable=True)
+    for one in (made.viewport(), page):
+        one.setObjectName("clear")
+    made.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    made.setWidget(page)
+    made.setMinimumSize(page.minimumSizeHint().width(), 200)
+    return made
+
+
 class Village(QWidget):
     """`changed` is emitted after the player has changed a setting here."""
     changed = Signal()
@@ -115,15 +130,21 @@ class Village(QWidget):
     def __init__(self, farm: Farm):
         super().__init__()
         self.farm, self.edition, self.fields, self.kept = farm, -1, {}, {}
-        self.weighed = self.told = None
+        self.weighed = self.told = self.was_there = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(12)
         outer.addLayout(self._header())
-        self.tabs = Segments([(name, name) for name in TABS], "Pages of this account")
-        self.tabs.put(TABS[0])
-        self.tabs.edited.connect(self._turn)
-        outer.addWidget(self.tabs)
+        self.bases = Bases()
+        self.bases.edited.connect(self._turn)
+        outer.addWidget(self.bases)
+        self.rows = {builder: Segments([(name, name) for name in names], "Pages of this account")
+                     for builder, names in ((False, TABS), (True, NIGHT_TABS))}
+        for builder, row in self.rows.items():
+            row.put((NIGHT_TABS if builder else TABS)[0])
+            row.edited.connect(self._turn)
+            row.setVisible(not builder)
+            outer.addWidget(row)
         self.offer, self.offered, self.models = Panel(8, margins=(16, 11, 16, 12), accent=AMBER), None, QHBoxLayout()
         self.models.setSpacing(8)
         self.offer.box.addWidget(label("This account is new here, and has the standard settings. Take those of another one:", "", True))
@@ -131,7 +152,10 @@ class Village(QWidget):
         self.offer.hide()
         outer.addWidget(self.offer)
         self.pages = QStackedWidget()
-        for page in (self._live(), self._attack(), self._upgrades(), self._builder(), self._time()):
+        self.dashboard = Dashboard(View((300, 150)), self._feed("Attacks and loot are listed here."))
+        self.leaves = {"Live": self._live(), "Attack": self._attack(), "Upgrades": rolled(self._upgrades()), "Dashboard": self.dashboard,
+                       "Army and visits": self._builder(), "Time": self._time()}
+        for page in self.leaves.values():
             self.pages.addWidget(page)
         outer.addWidget(self.pages, 1)
         for name, one in self.fields.items():
@@ -183,12 +207,17 @@ class Village(QWidget):
         frame = Panel(4, margins=(14, 11, 8, 11))
         frame.setMinimumHeight(110)
         frame.box.addWidget(label("ACTIVITY", "tag"))
-        self.activity = Feed(1000)
-        self.activity.setAccessibleName("Activity")
-        self.activity.setPlaceholderText("Skipped bases, attacks and loot are listed here.")
+        self.activity = self._feed("Skipped bases, attacks and loot are listed here.")
         frame.box.addWidget(self.activity)
         box.addWidget(frame, 1)
         return page
+
+    @staticmethod
+    def _feed(empty: str) -> Feed:
+        made = Feed(1000)
+        made.setAccessibleName("Activity")
+        made.setPlaceholderText(empty)
+        return made
 
     def _field(self, name: str, title: str = ""):
         """The field for this setting, with its name above it, or beside it if it is a switch."""
@@ -390,11 +419,31 @@ class Village(QWidget):
         return box
 
     # --- what the player does ----------------------------------------------------------------------------------
+    @property
+    def builder(self) -> bool:
+        """The page shows the Builder Base, and so has its colours."""
+        return self.bases.builder()
+
+    @property
+    def tabs(self) -> Segments:
+        """Those of the base that is shown."""
+        return self.rows[self.builder]
+
+    def _arrange(self) -> None:
+        for builder, row in self.rows.items():
+            row.setVisible(builder == self.builder)
+        self.pages.setCurrentWidget(self.leaves[self.tabs.get()])
+
     def _turn(self) -> None:
-        self.pages.setCurrentIndex(TABS.index(self.tabs.get()))
+        self._arrange()
         self.changed.emit()
 
     def open_tab(self, name: str) -> None:
+        """A page by its name. The first one of a base opens where the bot is."""
+        if name in WATCHED:
+            name = WATCHED[self.farm.there]
+        if name not in (NIGHT_TABS if self.builder else TABS):
+            self.bases.put(not self.builder)
         self.tabs.put(name)
         self._turn()
 
@@ -426,6 +475,11 @@ class Village(QWidget):
     def refresh(self) -> None:
         farm, mode = self.farm, self.farm.mode
         self.load()
+        if farm.there != self.was_there:                # the page goes along with the bot, but not while the player sets something
+            self.was_there = farm.there
+            if self.tabs.get() in WATCHED:
+                self.bases.put(farm.there)
+                self._arrange()
         self.light.show_state(farm.light())
         self.title.setText(farm.name.upper())
         self.status.setText(" \u00b7 ".join(part for part in (farm.level.capitalize(), farm.says()) if part))
@@ -445,6 +499,12 @@ class Village(QWidget):
         self.stats["an_hour"].setText(short(now["an_hour"]))
         self.stats["time"].setText(clock(now["seconds"]))
         self.nights.setText(farm.nights())
+        forge = farm.forge()
+        self.dashboard.refresh(forge)
+        self.bases.home.show_words(f"{now["attacks"]:,} attacks, {short(now["gold"] + now["elixir"])} loot" if now["attacks"] else
+                                   "The bot does not farm here" if farm.cfg.builder == "only" else "No attack yet")
+        self.bases.forge.show_words(f"{forge["attacks"]:,} attacks, {forge["percent"]:.0f}% destroyed" if forge["attacks"] else
+                                    "The bot does not go there" if farm.cfg.builder == "never" else "No attack yet")
         self.walls.setText(farm.walls())
         self.walls.setVisible(bool(self.walls.text()))
         self.jobs.setText("The builders work on: " * bool(farm.jobs()) + ", ".join(f"{name} {lasting(left)}" for name, left in farm.jobs()))
@@ -478,7 +538,8 @@ class Village(QWidget):
             self.changed.emit()
 
     def show_picture(self) -> None:
-        self.view.show_frame(*self.farm.picture(), keep=self.farm.session.busy)
+        for view in (self.view, self.dashboard.view):
+            view.show_frame(*self.farm.picture(), keep=self.farm.session.busy)
 
     def _plans(self) -> str:
         """What comes next, the stop of this run or the start of the next one."""
@@ -528,4 +589,5 @@ class Village(QWidget):
 
     def add_news(self, news) -> None:
         for at, message in news:
-            self.activity.appendPlainText(f"{at}   {message}")
+            for feed in (self.activity, self.dashboard.feed):
+                feed.appendPlainText(f"{at}   {message}")

@@ -1,11 +1,12 @@
 """The small window: what the accounts bring, in numbers that can be read from far away, or on a phone that shows a stream of
 this screen."""
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QFont, QFontMetricsF, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from .control import colour_of, last_hour, together
-from .look import CYAN, DARK, DIM, ELIXIR, GOLD, INK, LILAC, LIVE, MUTED, VIOLET, Button, colour, cut, glow, titles
+from .look import (CYAN, DARK, DIM, ELIXIR, FORGE, GOLD, HOME, INK, LILAC, LIVE, MUTED, VIOLET, Button, colour, cut, dress, dress_in,
+                   glow, titles)
 from .plots import Pulse, clock, short
 
 WIDE, HIGH = 960, 516           # it is drawn for this size, and as much larger or smaller as the window is
@@ -82,6 +83,7 @@ class Board(QWidget):
 
     # --- painting -----------------------------------------------------------------------------------------------
     def paintEvent(self, _) -> None:
+        dress(self)
         if not self.sums:
             return
         p = QPainter(self)
@@ -90,6 +92,7 @@ class Board(QWidget):
         self._sums(p, QRectF(EDGE, 12, self.back.x() / self.scale - EDGE - 6, TOP - 18))
         for n, row in enumerate(self.rows):
             self._account(p, QRectF(EDGE, TOP + n * (self.each + GAP), self.wide - 2 * EDGE, self.each), *row)
+        dress(self)
         self._news(p, QRectF(EDGE + 4, self.high - NEWS + 2, self.wide - 2 * EDGE - 8, NEWS - 6))
 
     def _text(self, p, area: QRectF, text: str, size: float, ink: str, bold: bool = True) -> float:
@@ -102,7 +105,7 @@ class Board(QWidget):
         seen = QFontMetricsF(font)
         text = seen.elidedText(text, Qt.TextElideMode.ElideRight, area.width())
         p.setFont(font)
-        p.setPen(QColor(ink))
+        p.setPen(colour(ink))
         p.drawText(area, LEFT | MIDDLE, text)
         return seen.horizontalAdvance(text)
 
@@ -124,6 +127,8 @@ class Board(QWidget):
                       ("WALLS", f"{s["walls_built"]:,}", 42, INK, 0.85, 0.15))
 
     def _account(self, p, area: QRectF, farm, made, says, walls, done) -> None:
+        there = farm.there
+        dress_in(FORGE if there else HOME)
         on, own, light = farm.farming, colour_of(farm), farm.light()
         glass = QLinearGradient(area.topLeft(), area.bottomRight())
         glass.setColorAt(0, colour("#1B1038", 0.95))
@@ -148,10 +153,17 @@ class Board(QWidget):
         if light == LIVE:
             glow(p, lamp, 20, light, 0.8)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(light))
+        p.setBrush(colour(light))
         p.drawEllipse(lamp, 6, 6)
 
         big, ink, hour = min(46, tall * 0.42), INK if on else MUTED, CYAN if on else LILAC
+        if there:
+            made = farm.forge()
+            self._figures(p, inside, ("BUILDER GOLD", short(made["gold"]), big * 0.8, GOLD, 0.38, 0.19),
+                          ("ELIXIR", short(made["elixir"]), big * 0.8, ELIXIR, 0.585, 0.16),
+                          ("DESTROYED", f"{made["percent"]:.0f}%", big * 0.8, hour, 0.76, 0.13),
+                          ("ATTACKS", f"{made["attacks"]:,}", big * 0.8, ink, 0.9, 0.1))
+            return
         if len(self.farms) == 1:                                # its loot and its walls stand above already
             self._figures(p, inside, ("GOLD", short(made["gold"]), big * 0.8, GOLD, 0.38, 0.17),
                           ("ELIXIR", short(made["elixir"]), big * 0.8, ELIXIR, 0.565, 0.17),

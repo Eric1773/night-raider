@@ -292,3 +292,16 @@ def test_counts_the_builder_base_for_itself(tmp_path):
     says = story.tell(made.runs)
     assert there in says and says[-1].endswith("Stopped by you.")
     assert story.tell(made.runs, 0, made.runs[0].start + 540) == [there]
+
+
+def test_the_attacks_in_the_builder_base(tmp_path):
+    log = tmp_path / "log.txt"
+    log.write_text("""2026-12-20 05:00:00  Started, version 2.12.0.
+2026-12-20 05:04:00  Builder Base: attack 1 over, 164% destroyed, 5 stars, both halves.
+2026-12-20 05:04:05  The Builder Base paid 120,000 builder gold.
+2026-12-20 05:08:00  Builder Base: attack 2 over, 80% destroyed, 1 star.
+2026-12-20 05:12:00  Builder Base: attack 3 over.
+""")
+    made = history.History(log)
+    made.read()
+    assert [one[1:] for one in made.runs[0].raids] == [(164, 5, 120_000), (80, 1, 0), (None, None, 0)]

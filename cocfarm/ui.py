@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from PySide6.QtCore import QEvent, QLocale, QRect, QRectF, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QDesktopServices, QFont, QIcon, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMainWindow,
                                QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -20,13 +20,14 @@ from .control import Control, Table
 from .dates import DAY
 from .farm import HOUR, Farm, coming, next_time
 from .fields import SETTINGS, OnOff
-from .look import (CYAN, DIM, INK, LILAC, MAGENTA, MUTED, STYLE, VIOLET, Backdrop, Button, ByKey, Light, Panel, clear, colour,
-                   cut, label, load_fonts, rule, titles)
+from .forge import dye
+from .look import (CYAN, DIM, FORGE, HOME, INK, LILAC, MAGENTA, MUTED, STYLE, VIOLET, Backdrop, Button, ByKey, Light, Panel, clear, colour,
+                   cut, dress, label, load_fonts, rule, titles)
 from .past import Life, Past, head
 from .plots import short
 from .remote import Remote
 from .session import SENDING, Session, areas, hand_out, open_windows, stay_awake
-from .village import TABS, Village
+from .village import NIGHT_TABS, TABS, WATCHED, Village
 
 ICON = Path(__file__).with_name("icon.ico")
 CONTROL, EVERY, HISTORY, LIFETIME = "Control", "All settings", "History", "Lifetime"
@@ -61,6 +62,7 @@ class Way(ByKey, QPushButton):
             self.light.move(4, (self.height() - self.light.height()) // 2)
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p, on, over = QPainter(self), self.isChecked(), self.underMouse()
         area = QRectF(self.rect())
         if on or over:
@@ -69,13 +71,13 @@ class Way(ByKey, QPushButton):
             fill.setColorAt(1, colour(VIOLET, 0))
             p.fillRect(area, fill)
         if on:
-            p.fillRect(QRectF(0, 0, 2, area.height()), QColor(CYAN))
+            p.fillRect(QRectF(0, 0, 2, area.height()), colour(CYAN))
         if self.ringed():
             p.setPen(QPen(colour(CYAN, 0.7), 1, Qt.PenStyle.DotLine))
             p.drawRect(area.adjusted(3, 2, -3, -3))
         first = self.text().partition("\n")[0]
         room = area.adjusted(34 if self.light else 16, 0, -10, 0)
-        p.setPen(QColor("#FFFFFF" if on else INK if self.light or over else MUTED))
+        p.setPen(colour("#FFFFFF" if on else INK if self.light or over else MUTED))
         p.setFont(titles(13, 600, 0.4 if self.light else 1.1))
         words = p.fontMetrics().elidedText(first.rpartition(", level")[0] or first, Qt.TextElideMode.ElideRight, int(room.width()))
         if not self.light:
@@ -85,11 +87,11 @@ class Way(ByKey, QPushButton):
         small, below = QFont(self.font()), room.adjusted(0, 0, 0, -9)
         small.setPixelSize(12)
         p.setFont(titles(12, 600))
-        p.setPen(QColor(CYAN if on or over else LILAC))
+        p.setPen(colour(CYAN if on or over else LILAC))
         p.drawText(below, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight, self.loot)
         free = room.width() - (p.fontMetrics().horizontalAdvance(self.loot) + 8 if self.loot else 0)
         p.setFont(small)
-        p.setPen(QColor(MUTED))
+        p.setPen(colour(MUTED))
         p.drawText(below, Qt.AlignmentFlag.AlignBottom,
                    p.fontMetrics().elidedText(self.says, Qt.TextElideMode.ElideRight, int(free)))
 
@@ -104,6 +106,7 @@ class Logo(QWidget):
         self.icon = QIcon(str(ICON)).pixmap(64, 64)
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p, frame = QPainter(self), cut(QRectF(14.5, 13.5, 37, 37), 8)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         p.save()
@@ -115,10 +118,10 @@ class Logo(QWidget):
         first, _, last = NAME.upper().partition(" ")
         p.setFont(titles(16, 700, 2.2))
         for text, y, ink in ((first, 12, INK), (last, 29, LILAC)):
-            p.setPen(QColor(ink))
+            p.setPen(colour(ink))
             p.drawText(QRectF(60, y, self.width() - 60, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
         p.setFont(titles(10, 500, 1))
-        p.setPen(QColor(DIM))
+        p.setPen(colour(DIM))
         p.drawText(QRectF(60, 47, self.width() - 60, 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, f"VERSION {VERSION}")
 
 
@@ -126,6 +129,7 @@ class Side(QFrame):
     """The left side of the window."""
 
     def paintEvent(self, _) -> None:
+        dress(self)
         p = QPainter(self)
         p.fillRect(self.rect(), colour("#0A0618", 0.72))
         edge = QLinearGradient(0, 0, 0, self.height())
@@ -151,7 +155,8 @@ class Window(QMainWindow):
         self.farms: list[Farm] = []
         self.villages, self.ways = {}, {}               # the pages of each account, and the way to them
 
-        root = Backdrop()
+        root, self.dyed = Backdrop(), False
+        self.root = root
         self.setCentralWidget(root)
         self.board = Board(self.farms)
         self.board.closed.connect(lambda: self.change_size(False))
@@ -318,7 +323,7 @@ class Window(QMainWindow):
     def go(self, where, tab: str = "") -> None:
         """Open a page by its name, or the pages of an account."""
         self.ways[where].setChecked(True)
-        if isinstance(where, Farm) and tab in TABS:
+        if isinstance(where, Farm) and tab in TABS + NIGHT_TABS:
             self.villages[where].open_tab(tab)
 
     def _show(self, page: QWidget) -> None:
@@ -352,9 +357,10 @@ class Window(QMainWindow):
                 farm.due = min(farm.due, due)                       # it was to start, but its game was not open
             farm.on_time()
             farm.look_back(self.history.runs)
-            way, now = self.ways[farm], farm.results()
+            way, now = self.ways[farm], farm.forge() if farm.there else farm.results()
+            dye(way, farm.there, painted=True)
             way.loot = short(now["gold"] + now["elixir"]) if now["attacks"] else ""
-            says = farm.says().removeprefix("Farming, ")        # there is little room, and its light shows that it farms
+            says = farm.says().removeprefix("Farming, ").removeprefix("In the ")        # there is little room, and its light shows that it farms
             way.says = says[:1].upper() + says[1:]
             way.setText(f"{farm.title}\n{farm.tells()}")
             way.setToolTip(way.text())
@@ -382,8 +388,17 @@ class Window(QMainWindow):
             self.about.show_accounts(self._known(), lambda account: bool(self._farm_of(account)))
         self.tested.setText(self.farm.session.tested)
         self.test.setEnabled(self.farm.session.tested != SENDING and bool(reports.clean(self.discord.text())))
+        self._dye(page)
         self._show_pictures()
         self._show_history(page)
+
+    def _dye(self, page: QWidget) -> None:
+        """The whole window has the colours of the base that it shows."""
+        builder = isinstance(page, Village) and page.builder
+        if builder != self.dyed:
+            self.dyed = builder
+            dye(self.root, builder)
+            paint_title(self, builder)
 
     def _show_pictures(self) -> None:
         """The windows of the game as they look now, while somebody can see them here."""
@@ -391,7 +406,7 @@ class Window(QMainWindow):
             return
         page, looking = self.pages.currentWidget(), self.isVisible() and not self.isMinimized()
         shown = [farm for farm in self.farms if looking and (page is self.control or page is self.villages[farm]
-                                                             and page.tabs.get() == TABS[0])]
+                                                             and page.tabs.get() in WATCHED)]
         for farm in self.farms:
             farm.session.watch(farm in shown, len(shown) / PICTURES)
         if page is self.control:
@@ -709,11 +724,12 @@ def create_app() -> QApplication:
     return app
 
 
-def paint_title(window: QWidget) -> None:
+def paint_title(window: QWidget, builder: bool = False) -> None:
     """The title bar in the colours of the app, where Windows can do that."""
     if sys.platform == "win32":
         from .window import paint_frame
-        paint_frame(int(window.winId()), "#0D0620", INK, "#4A2F9E")
+        look = FORGE if builder else HOME
+        paint_frame(int(window.winId()), *(look.get(name, name) for name in ("#0D0620", INK, "#4A2F9E")))
 
 
 def already_open() -> bool:

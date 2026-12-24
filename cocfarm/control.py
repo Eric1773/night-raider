@@ -9,6 +9,7 @@ from .config import Config
 from .dates import lately
 from .farm import HOUR, Farm
 from .fields import GROUPS, UPGRADES, field
+from .forge import dye, in_all
 from .look import (AMBER, CYAN, DARK, DIM, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label,
                    rule)
 from .plots import Pulse, clock, plain, short
@@ -18,6 +19,30 @@ from .village import Feed, View
 COLOURS = CYAN, MAGENTA, GOLD, "#7CF29A"       # of the accounts, in the list of what happens
 LIST, PULSE = 100, 148                          # the least height of the list of what happens, and that of the chart above it
 NAMES, CELL, SCROLL = 152, 92, 8                # widths in the table: the names of the settings, a column, the scroll bar
+
+
+def both(panel: Panel, *rows) -> list[QWidget]:
+    """The numbers of the village and those of the Builder Base in one place, see turn()."""
+    made = []
+    for row in rows:
+        made.append(QWidget(objectName="clear"))
+        row.setContentsMargins(0, 0, 0, 0)
+        made[-1].setLayout(row)
+        panel.box.addWidget(made[-1])
+    return made
+
+
+def turn(panel: Panel, rows, builder: bool) -> None:
+    """Show those of this base, in its colours."""
+    dye(panel, builder)
+    for row, shown in zip(rows, (not builder, builder)):
+        row.setVisible(shown)
+
+
+def write(values, numbers: dict) -> None:
+    """Numbers of the Builder Base."""
+    for name, value in values.items():
+        value.setText(f"{numbers[name]:.0f}%" if name == "percent" else short(numbers[name]))
 
 
 class Card(Panel):
@@ -45,7 +70,10 @@ class Card(Panel):
         self.box.addWidget(self.view, 1)
         row, self.stats = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("an_hour", "AN HOUR", CYAN),
                                    ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK)), small=True)
-        self.box.addLayout(row)
+        there, more = figures((("gold", "BUILDER GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("percent", "DESTROYED", CYAN),
+                               ("attacks", "ATTACKS", INK), ("perfect", "BOTH BASES", INK)), small=True)
+        self.rows = both(self, row, there)
+        self.nights = more
         self.walls = Line("", "caption")
         self.box.addWidget(self.walls)
         self.meter = Meter(height=4)
@@ -63,7 +91,8 @@ class Card(Panel):
         self.box.addLayout(line)
 
     def refresh(self) -> None:
-        farm, mode = self.farm, self.farm.mode
+        farm, mode, there = self.farm, self.farm.mode, self.farm.there
+        turn(self, self.rows, there)
         self.set_accent(farm.light())
         self.light.show_state(farm.light())
         self.title.setText(farm.name.upper())
@@ -71,7 +100,11 @@ class Card(Panel):
         now = farm.results()
         for name, value in self.stats.items():
             value.setText(short(now[name]))
-        self.walls.setText(farm.walls() or "New here. Settings: take those of another account, or your own" * bool(farm.models()))
+        if there:
+            made = farm.forge()
+            write(self.nights, made)
+        self.walls.setText(" and ".join(f"{kind} {part:.0%} full" for kind, part in zip(("Gold", "elixir"), made["filled"]) if part)
+                           if there else farm.walls() or "New here. Settings: take those of another account, or your own" * bool(farm.models()))
         # an empty line stays there: all cards are of the same height
         ends = farm.ends()
         self.meter.show_done(ends[0] if ends else 0)
@@ -131,7 +164,9 @@ class Control(QWidget):
         row, self.sums = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("dark", "DARK ELIXIR", DARK),
                                   ("an_hour", "AN HOUR", CYAN), ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK),
                                   ("since", "SINCE", INK)))
-        frame.box.addLayout(row)
+        there, self.nights = figures((("gold", "BUILDER GOLD", GOLD), ("elixir", "BUILDER ELIXIR", ELIXIR), ("percent", "DESTROYED", CYAN),
+                                      ("attacks", "ATTACKS", INK), ("perfect", "BOTH BASES", INK), ("an_hour", "GOLD AN HOUR", GOLD)))
+        self.top, self.rows = frame, both(frame, row, there)
         outer.addWidget(frame)
         self.above = top, frame                     # what is always there
 
@@ -203,6 +238,10 @@ class Control(QWidget):
         busy = [farm for farm in self.farms if farm.farming]
         for name, value in together(self.farms).items():
             self.sums[name].setText(value or "\u2013" if name == "since" else short(value))
+        there = all(farm.there for farm in self.farms)
+        turn(self.top, self.rows, there)
+        if there:
+            write(self.nights, in_all(self.farms))
         waits = sum(bool(farm.session.bot and farm.session.bot.resting) for farm in busy)
         self.status.setText(f"{count(len(self.farms), 'account is', 'accounts are')} open"
                             + (f", {len(busy) - waits} farming" if busy else ", none is farming") + f", {waits} waiting" * bool(waits))

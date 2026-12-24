@@ -12,7 +12,7 @@ from PySide6.QtCore import QRect, Qt, QTime
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from cocfarm import config, farm, fields, history, phone, plots, remote, session, ui, update, web
+from cocfarm import config, farm, fields, history, look, phone, plots, remote, session, ui, update, web
 from cocfarm.accounts import Accounts
 from cocfarm.board import free_quarter
 from cocfarm.config import App, Config
@@ -1271,3 +1271,48 @@ def test_no_new_version_just_before_an_account_starts_by_itself(several, updates
     first.due = time.time() + 3600
     several.refresh()
     assert updates.changes == [{}] and not several.isVisible()
+
+
+def test_the_builder_base_has_its_own_colours_and_dashboard(several, folder):
+    first, second = several.farms
+    several.go(first)
+    several.show()
+    page = several.villages[first]
+    assert several.root.look is look.HOME and page.pages.currentWidget() is page.leaves["Live"]
+    put_there = [(300, "Started, version 2.12.0."), (299, "Account 1, level 42")]
+    put_there += [(290 - 60 * n, text) for n in range(3) for text in (
+        f"Builder Base: attack {n + 1} over, {(200, 150, 100)[n]}% destroyed, {(6, 4, 3)[n]} stars, both halves.",
+        "The Builder Base paid 100,000 builder gold.", "The elixir cart had 50,000 builder elixir.")]
+    now = time.time()
+    (folder / "log.txt").write_text("".join(time.strftime("%Y-%m-%d %H:%M:%S  ", time.localtime(now - ago)) + text + "\n"
+                                            for ago, text in put_there))
+    first.use(builder="only")
+    several.refresh()
+    several.refresh()
+    # the page went along, and the whole window with it
+    assert page.pages.currentWidget() is page.dashboard and several.root.look is look.FORGE
+    said = {name: value.text() for name, value in page.dashboard.stats.items()}
+    assert (said["attacks"], said["percent"], said["stars"], said["perfect"]) == ("3", "150%", "4.3", "1")
+    assert (said["gold"], said["elixir"]) == ("300,000", "150,000")
+    assert several.ways[first].look is look.FORGE and several.ways[second].look is look.HOME
+    # on the other pages only what belongs to this account is orange
+    several.go(ui.CONTROL)
+    several.refresh()
+    assert several.root.look is look.HOME and several.control.top.look is look.HOME
+    assert several.control.cards[first].look is look.FORGE and several.control.cards[second].look is look.HOME
+    # the player looks at the other base, and the page stays there
+    several.go(first)
+    page.bases.home.click()
+    several.refresh()
+    assert several.root.look is look.HOME and page.pages.currentWidget() is page.leaves["Live"]
+    page.open_tab("Army and visits")
+    several.refresh()
+    assert several.root.look is look.FORGE and page.pages.currentWidget() is page.leaves["Army and visits"]
+    first.use(builder="never")                              # while the player sets something, the page does not jump away
+    several.refresh()
+    assert page.pages.currentWidget() is page.leaves["Army and visits"] and not first.there
+    second.use(builder="only")
+    first.use(builder="only")
+    several.go(ui.CONTROL)
+    several.refresh()
+    assert several.control.top.look is look.FORGE and several.control.nights["attacks"].text() == "3"
