@@ -1,7 +1,7 @@
 {
-  "version": "2.9.1",
-  "commit": "aa68c939b29ab1cb68282c0baada59c1412c2e7e",
-  "checksum": "7e8b6a20d1e35eda809c995b56bc24c16caf05efdeb7ebb63b12748de72a8c70",
+  "version": "2.9.2",
+  "commit": "49241942a844ecdd99cbf546e80ca360504c1d3a",
+  "checksum": "cf6a61aff21afa002fcd490df0807194ec2da2bdfe1131ead12d7e62c60ea02f",
   "libraries": 1,
-  "says": "New in 2.9.1: with all around, the troops land on other places in every battle, still on every side of the base."
+  "says": "New in 2.9.2: remembers for each account that its walls are done, so with \u201cStop when no wall is left\u201d the daily start ends again after one look."
 }
