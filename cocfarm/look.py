@@ -143,7 +143,7 @@ def wear(widget: QWidget, look: dict, painted: bool = False) -> None:
     if not painted:
         widget.setStyleSheet(FORGED if look is FORGE else "")
     for one in (widget, *widget.findChildren(QWidget)):
-        one.update()
+        QWidget.update(one)                     # lists and tables have an update() of their own that wants to know which line
 
 
 def cut(area: QRectF, corner: float, all_four: bool = False) -> QPainterPath:

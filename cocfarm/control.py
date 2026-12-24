@@ -70,8 +70,8 @@ class Card(Panel):
         self.box.addWidget(self.view, 1)
         row, self.stats = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("an_hour", "AN HOUR", CYAN),
                                    ("attacks", "ATTACKS", INK), ("walls_built", "WALLS", INK)), small=True)
-        there, more = figures((("gold", "BUILDER GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("percent", "DESTROYED", CYAN),
-                               ("attacks", "ATTACKS", INK), ("perfect", "BOTH BASES", INK)), small=True)
+        there, more = figures((("gold", "GOLD", GOLD), ("elixir", "ELIXIR", ELIXIR), ("percent", "DESTROYED", CYAN),
+                               ("attacks", "ATTACKS", INK), ("perfect", "200%", INK)), small=True)
         self.rows = both(self, row, there)
         self.nights = more
         self.walls = Line("", "caption")

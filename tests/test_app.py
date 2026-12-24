@@ -1279,7 +1279,7 @@ def test_the_builder_base_has_its_own_colours_and_dashboard(several, folder):
     several.show()
     page = several.villages[first]
     assert several.root.look is look.HOME and page.pages.currentWidget() is page.leaves["Live"]
-    put_there = [(300, "Started, version 2.12.0."), (299, "Account 1, level 42")]
+    put_there = [(300, "Started, version 2.12.0."), (299, f"Account {first.account.number}, level 42")]
     put_there += [(290 - 60 * n, text) for n in range(3) for text in (
         f"Builder Base: attack {n + 1} over, {(200, 150, 100)[n]}% destroyed, {(6, 4, 3)[n]} stars, both halves.",
         "The Builder Base paid 100,000 builder gold.", "The elixir cart had 50,000 builder elixir.")]
