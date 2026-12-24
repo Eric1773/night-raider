@@ -61,11 +61,11 @@ def test_without_troops_for_the_second_half(capsys):
     assert capsys.readouterr().out.count("no troops for the second half") == 1
 
 
-@pytest.mark.parametrize("cut, others", [(1, {}), (2, {"reloads_there": True})])
+@pytest.mark.parametrize("cut, others", [(1, {}), (2, {"reloads_there": True}), (1, {"reloads_there": True, "day": (8, 8), "hides": True})])
 def test_goes_on_after_the_connection_was_lost_in_a_battle(cut, others):
     game = BuilderGame([RICH], cut=lambda g: g.night and g.night["landed"] and g.night["half"] == cut, offline=1, **others)
-    play(game, builder="between", builder_attacks=2, max_attacks=1)
-    assert len(game.battles) >= 2 and len(game.attacked) == 1
+    play(game, builder="between", builder_attacks=2, builder_bonus=False, max_attacks=1)
+    assert len(game.battles) >= 1 and len(game.attacked) == 1 and game.trips == (1 if "reloads_there" in others else 2)
 
 
 def test_closes_a_message_on_arrival():

@@ -251,7 +251,11 @@ class BuildList:
         at_top = self.open()
         word, x = PAGES[page]
         for _ in range(3):
-            title = screen.plain(self.bot.reader.line(screen.part(self.bot.frame, TITLE), 0))
+            title = self._title()
+            if not any(known in title for known, _ in PAGES.values()):      # misread, or it was still moving
+                self.bot.wait(0.3)
+                self.bot.frame = self.bot.game.grab()
+                title = self._title()
             if word in title:
                 self.page = page
                 return at_top
@@ -260,6 +264,9 @@ class BuildList:
             self.settle()
             at_top = False                                  # it may be where it was left
         return None
+
+    def _title(self) -> str:
+        return screen.plain(self.bot.reader.line(screen.part(self.bot.frame, TITLE), 0))
 
     def scroll(self, by: float) -> bool:
         """Move on in the list, up if `by` is below 0. False if it did not move: that was its end."""

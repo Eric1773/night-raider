@@ -110,7 +110,8 @@ class Builder:
         """From the village to the Builder Base. The boat lies at the shore on the left."""
         bot = self.bot
         bot.log("I take the boat to the Builder Base.")
-        done = self.fought if self.visiting else 0      # the game can lead back to the village in the middle of a visit
+        again = self.visiting                           # the game can lead back to the village in the middle of a visit
+        done = self.fought if again else 0
         self._arrive()
         self.fought = done
         for _ in range(TRIES):
@@ -129,6 +130,10 @@ class Builder:
                 self.visiting = True
                 self.here = seen.state in (HOME, BUILDER_BASE)
                 return
+        self.here = again or bot.look().state == BUILDER_BASE
+        if self.here:                                   # the game was loaded again, there and not in the village
+            self.visiting = True
+            return
         self._show("builder_boat.png")
         self.hold("I do not find the boat that goes there.")
 
