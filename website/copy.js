@@ -14,7 +14,7 @@ const Copy = (() => {
 
   /* --- the settings, each with its title and its field, as in the app ----------------------------------------------- */
   const STANDARD = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
-    end_when_idle_seconds: 25, end_early: true, collect: true, order: "heroes lab buildings walls pets", first: "", heroes: false, lab: false, buildings: false, walls: true,
+    end_when_idle_seconds: 25, end_early: true, collect: true, request_minutes: 0, builder: "never", builder_attacks: 6, builder_hours: 6, builder_bonus: true, builder_pekka: true, order: "heroes lab buildings walls pets", first: "", heroes: false, lab: false, buildings: false, walls: true,
     pets: false, equipment: false, builders_free: 1, last_builder: false, stop_walls: false, rest_full: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
     max_minutes: 60, resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, daily: false, daily_at: 1320, daily_stop: false, daily_until: 420, reports: true };
   const number = (title, step, high, more = {}) => ({ kind: "number", title, step, high, low: 0, zero: "", suffix: "", ...more });
@@ -31,6 +31,14 @@ const Copy = (() => {
       end_early: flag("End a battle when a new one brings more loot", "End when a new one brings more"),
       end_when_idle_seconds: number("End when nothing is destroyed for", 5, 180, { zero: "Never", suffix: " s", short: "End when nothing falls for" }),
       collect: flag("Empty the mines, collectors and drills", "Empty mines and collectors"),
+      request_minutes: number("Ask the clan for troops, at most every", 10, 600, { zero: "Never", suffix: " min", short: "Ask the clan for troops every" }),
+    },
+    "Builder Base": {
+      builder: choice("Attack in the Builder Base", [["never", "Never"], ["between", "Now and then"], ["only", "Only there"]]),
+      builder_attacks: number("Attacks in one visit, at most", 1, 1000, { zero: "No limit", short: "Attacks there in one visit" }),
+      builder_hours: number("Hours from one visit to the next", 1, 48, { zero: "Always", short: "Hours between two visits" }),
+      builder_bonus: flag("Come back when the star bonus is reached", "Back when the star bonus is reached"),
+      builder_pekka: flag("Only with an army of Super P.E.K.K.As", "Only with Super P.E.K.K.As"),
     },
     Upgrades: {
       heroes: flag("Heroes"), lab: flag("Laboratory"), buildings: flag("Buildings", "Buildings, never the Town Hall"), walls: flag("Walls"), pets: flag("Pets"),
@@ -223,7 +231,7 @@ const Copy = (() => {
   const under = (title, control) => make("label", { className: "n-field" }, make("span", { textContent: title }), control);
 
   /* --- the window --------------------------------------------------------------------------------------------------------- */
-  const PAGES = ["Control", "All settings", "History", "Lifetime", "Reports", "Phone", "App"], TABS = ["Live", "Attack", "Upgrades", "Time"];
+  const PAGES = ["Control", "All settings", "History", "Lifetime", "Reports", "Phone", "App"], TABS = ["Live", "Attack", "Upgrades", "Builder Base", "Time"];
   const $ = id => document.getElementById(id);
   let page = "Control", tab = "Live", told = () => {}, folder = () => {};      // `page`: one of PAGES, or an account
   const ways = make("nav", { ariaLabel: "Pages of the app" }), main = $("n-main");
@@ -411,7 +419,7 @@ const Copy = (() => {
       make("div", {}, plate("g", heading("Attack a base when it has"), pair(of("min_gold", "Gold, at least"), of("min_elixir", "Elixir, at least")), picked("loot_rule", "Enough is")),
         plate("", heading("End of a battle"), turn("end_early"), of("end_when_idle_seconds", "End it when nothing is destroyed for"))),
       make("div", {}, plate(CYAN, heading("In the battle"), says("The bot uses the army that is loaded in the game."), picked("deploy", "Drop troops on"), turn("spells"), of("hero_ability_seconds", "Use hero abilities after")),
-        plate("", heading("Between attacks"), turn("collect"), of("max_skips", "Stop after skipping this many bases in a row"))))];
+        plate("", heading("Between attacks"), turn("collect"), of("request_minutes", "Ask the clan for troops, at most every"), of("max_skips", "Stop after skipping this many bases in a row"))))];
     if (tab === "Upgrades") {
       const order = make("ol", { className: "n-order" }), sort = () => {
         const names = a.cfg.order.split(" ");
@@ -431,6 +439,12 @@ const Copy = (() => {
         pair(of("upgrades_keep", "Gold and elixir"), of("dark_keep", "Dark elixir"))),
       plate("g", heading("Walls"), picked("walls_with", "Pay for them with"), of("walls_keep", "Leave at least this much gold and elixir"), says("It waits until it can buy four at once, which saves time. 100,000 gold always stay, whatever is set here: the game takes some for each search."))))];
     }
+    if (tab === "Builder Base") parts = [make("div", { className: "n-both" },
+      make("div", {}, plate(CYAN, heading("Attack in the Builder Base"), picked("builder", "When"), says("Now and then: the bot takes the boat between two attacks in the village, and comes back."),
+        pair(of("builder_attacks", "Attacks in one visit"), of("builder_hours", "Hours to the next visit")), turn("builder_bonus"))),
+      make("div", {}, plate("m", heading("Army"), says("The bot uses the army that is loaded there, and drops all of it on one side with the hero behind it."), turn("builder_pekka"),
+          says("With any other army it finishes the battle that has begun, starts no new one and tells you.")),
+        plate("", heading("This run"), says("In this copy the pretend village has no boat, so the accounts stay where they are."))))];
     if (tab === "Time") parts = [make("div", { className: "n-both" },
       make("div", {}, plate(CYAN, heading("One run"), pair(of("max_minutes", "Stop after"), of("max_attacks", "Or after so many attacks")), says("You can type 6h, or 6h 30m."), turn("stop_walls")),
         plate("", heading("Every day"), make("div", { className: "n-daily" }, turn("daily", "Start at"), of("daily_at"), turn("daily_stop", "Stop at"), of("daily_until")), says("The app and the game must be open then. The app keeps the PC awake."))),

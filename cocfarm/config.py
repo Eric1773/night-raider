@@ -37,6 +37,12 @@ class Config:
     end_when_idle_seconds: float = 25  # end the battle when nothing is destroyed any more; 0 = wait for the timer
     end_early: bool = True             # end it as soon as a new attack would bring more in the same time
     collect: bool = True               # empty the mines, collectors and drills between attacks
+    request_minutes: float = 0         # ask the clan for troops, but not more often than this; 0 = never
+    builder: str = "never"             # attack in the Builder Base: "never", "between" the attacks in the village, or "only" there
+    builder_attacks: int = 6           # so often in one visit, or in one run with "only"; 0 = no limit
+    builder_hours: float = 6           # so long from one visit to the next
+    builder_bonus: bool = True         # come back as soon as the star bonus there is reached
+    builder_pekka: bool = True         # attack there only with an army that is all Super P.E.K.K.As
     order: str = " ".join(UPGRADES)    # what comes first when there is loot for several of these
     first: str = ""                    # names of upgrades that come before all others of their kind, with commas between them
     heroes: bool = False               # start these upgrades between attacks
@@ -73,6 +79,8 @@ class Config:
             raise ValueError('loot_rule must be "either" or "both"')
         if self.deploy not in ("loot_side", "one_side", "all_sides"):
             raise ValueError('deploy must be "loot_side", "one_side" or "all_sides"')
+        if self.builder not in ("never", "between", "only"):
+            raise ValueError('builder must be "never", "between" or "only"')
         if self.walls_with not in ("gold", "elixir", "either"):
             raise ValueError('walls_with must be "gold", "elixir" or "either"')
         if not isinstance(self.first, str):

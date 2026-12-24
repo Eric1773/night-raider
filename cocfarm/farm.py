@@ -251,6 +251,14 @@ class Farm:
             return text                                     # too early to tell
         return f"{text}, about {lasting(left * price / now["an_hour"] * HOUR)}"
 
+    def nights(self) -> str:
+        """What this run has done in the Builder Base."""
+        there = getattr(self.session.bot, "builder", None)
+        if not there or not there.attacks:
+            return there.held.capitalize() if there and there.held else "No attack in the Builder Base yet."
+        return (f"{reports.count(there.attacks, "attack", "attacks")}, {reports.count(there.stars, "star", "stars")} for the bonus, "
+                f"{there.gold:,} builder gold." + f" Now it does not attack there any more: {there.held}" * bool(there.held))
+
     def jobs(self) -> list[tuple[str, float]]:
         """(what a builder is working on, seconds left), the first to be done first, as far as the bot has seen it."""
         bot, now = self.session.bot, time.time()

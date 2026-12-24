@@ -5,11 +5,14 @@ from dataclasses import replace
 from . import screen
 from .accounts import Accounts
 from .battle import Armies, Battle
+from .builder import Builder
 from .buildlist import BuildList
+from .clan import Clan
 from .config import Config
 from .dates import time_of
 from .pages import Pages
-from .screen import ARMY, AWAY, BATTLE, BLOCKED, BUILDER_BASE, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, UNKNOWN
+from .screen import ARMY, AWAY, BATTLE, BLOCKED, BUILDER_BASE, BUILDER_MENU, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, \
+    UNKNOWN
 from .stop import NotItsTurn, Problem, Stop, Unseen
 from .upgrades import Upgrades
 from .walls import Walls
@@ -80,6 +83,7 @@ class Bot:
         self.frame = self.shape = None
         self.list = BuildList(self)
         self.walls, self.upgrades, self.looks = Walls(self), Upgrades(self), VILLAGE_LOOKS
+        self.clan, self.builder = Clan(self), Builder(self)
         self.uncollected, self.collected = True, [0, 0]     # gold and elixir from the mines and collectors
         self.collected_at = float("-inf")
         self.armies, self.battle = Armies(), None       # the battle that it has begun, until it is over
@@ -190,11 +194,13 @@ class Bot:
                  + f", {self.dark:,} dark elixir" * bool(self.dark) + "."
                  + " From your mines and collectors: {:,} gold, {:,} elixir.".format(*self.collected) * any(self.collected)
                  + f" Walls upgraded: {self.walls_built}." * bool(self.walls_built)
-                 + f" Other upgrades: {self.upgrades_started}." * bool(self.upgrades_started))
+                 + f" Other upgrades: {self.upgrades_started}." * bool(self.upgrades_started)
+                 + f" Attacks in the Builder Base: {self.builder.attacks}." * bool(self.builder.attacks))
         return reason
 
     def _try_again(self, problem: Problem) -> None:
         """Nobody may be there to press Start again: wait a little, then go on with what is on the screen."""
+        self.builder.trouble(problem)
         self.troubles += 1
         if problem.lasting or not self.cfg.keep_trying or self.troubles > SOON + LATER:
             raise problem
@@ -233,8 +239,14 @@ class Bot:
         reacts = False                          # a press has changed the screen, so this way of sending input works
         self.pages.next = None
         while True:
-            seen = self.pages.arrived() or self.look()
+            seen = self.builder.sees(self.pages.arrived() or self.look())
             now = self.clock()
+            if self.builder.here and screen.offers_gems(seen.words):
+                self.press("back")
+                self.wait(1)
+                self.builder.hold("the game wants gems for something there.")
+                last_state, known_at = None, self.clock()
+                continue
             if self.normal and screen.offers_gems(seen.words) and (seen.state not in (BLOCKED, LOST) or
                                                                    seen.reason == screen.MONEY):
                 self._no_gold(seen)
@@ -246,7 +258,7 @@ class Bot:
                     continue
                 if now - known_at > UNKNOWN_LIMIT:
                     raise Problem("I do not recognise this screen, so I stopped.")
-                if now - known_at > PUZZLED and not screen.about_money(seen.words):
+                if now - known_at > PUZZLED and not screen.about_money(seen.words) and self.builder.searching is None:
                     if at := screen.close_button(self.frame, seen.words):
                         self.tap(at)            # a window or list the player left open
                     elif last_state not in (ARMY, SCOUT) and (at := screen.way_home(seen.words)):
@@ -286,12 +298,18 @@ class Bot:
                 last_state, self.normal, known_at = None, False, self.clock()
                 continue
             self.passing = 0
+            if seen.state == BUILDER_BASE and self.builder.stays():
+                self.normal, known_at = False, self.clock()
+                if self.builder.base(seen):
+                    last_state = None
+                continue
             if seen.state == BUILDER_BASE:
                 self._take_the_boat()
                 last_state, self.normal, known_at = None, False, self.clock()
                 continue
             self.boats = 0
             if seen.state == LOST:
+                self.builder.lost()
                 if self.lost == len(LOST_WAITS):
                     raise Problem("The game keeps losing its connection, so I stopped.")
                 self._check_time()
@@ -317,6 +335,10 @@ class Bot:
                     last_state, known_at = None, self.clock()
                     self.wait(0.3)
                     continue
+                if self.builder.due() and not self.ends_now():
+                    self.builder.travel()
+                    last_state, known_at, reacts = None, self.clock(), reacts or self.builder.here
+                    continue
                 if reason := self.over():
                     raise Stop(reason)
                 if self.cfg.rest_full and self.upgrades.nothing_to_gain:
@@ -327,9 +349,18 @@ class Bot:
                 self._scout(seen)
             elif self.battle and seen.state != DIALOG:
                 self._fight()                   # the player has interrupted it
+            elif seen.state == BATTLE and self.builder.fights():
+                self.builder.fight()
+                last_state = None
+            elif seen.state == BUILDER_MENU:
+                self.builder.menu(seen)
             elif seen.state == BATTLE:          # the player's own battle, or one from before a stop
                 Battle(self, None).fight()
+            elif seen.state == ARMY and self.clan.ask():
+                last_state = None
             else:                               # home, menu, army, results, dialog, lost: one button moves it on
+                if seen.state == RESULTS:
+                    self.builder.result(seen)
                 self.pages.turn(seen)
                 self.normal = self.normal or seen.state == MENU
             known_at = self.clock()
@@ -397,15 +428,19 @@ class Bot:
         """The player left the game in the Builder Base. Zoomed out, the boat to the village is just above the picture."""
         if self.boats == BOAT_LIMIT:
             raise Problem("I do not get out of the Builder Base. Take the boat to your village, and I go on there.")
-        if not self.boats:
+        if not self.boats and not self.builder.here:
             self.log("This is the Builder Base. I take the boat to your village.")
         self.boats += 1
         self.game.zoom_out()
         self.wait(1)
         self.drag((0.3, 0.25), (0.3, 0.75))
         self.wait(1)
+        before = self._grab()
         self.tap(BOAT)
         self.wait(8)
+        if self.builder.here and not screen.same(self._grab(), before):
+            self.builder.left()
+            self.looks, self.uncollected = VILLAGE_LOOKS, True
 
     # --- the village -------------------------------------------------------------------------------------------
     def _look_after(self, seen) -> bool:
@@ -459,6 +494,8 @@ class Bot:
         self.walls.forget()
         self.walls.recall(account.last_wall)
         self.upgrades.forget()
+        self.clan.forget()
+        self.builder.forget()
         if self.stranger:
             self.log("An account that is new to me is open. I farm there with the standard settings, but I do not spend its "
                      "gold and elixir. Press Stop and Start farming if I may.")
@@ -523,6 +560,10 @@ class Bot:
             return "It is time to stop, as you have set."
         limit = 0 if self.cfg.planned(time.time()) else self.cfg.max_minutes * 60
         return "Reached the time limit." * bool(limit and self.clock() - self.started + self.spent[1] >= limit)
+
+    def ends_now(self) -> str:
+        """Why the run has to end after the battle that is over, whatever is left to do."""
+        return ENOUGH if self.enough else self._late()
 
     def over(self) -> str:
         """Why no battle comes after this look at the village, if that is so."""

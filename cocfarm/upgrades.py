@@ -43,8 +43,10 @@ def same_name(one: str, other: str, alike: float = 0.75) -> bool:
 
 
 def is_town_hall(name: str) -> bool:
-    """The Town Hall, also if two of its letters are misread, or something that belongs to it, such as its weapon."""
-    return same_name(name, "town hall", 0.7) or letters("town hall") in letters(name)
+    """The Town Hall, also if two of its letters are misread, or something that belongs to it, such as its weapon. And the Builder
+    Hall, which has the same place in the Builder Base. The Builder's Hut is not much different, so there only one may be."""
+    return same_name(name, "town hall", 0.7) or same_name(name, "builder hall", 0.88) \
+        or any(letters(hall) in letters(name) for hall in ("town hall", "builder hall"))
 
 
 def nice(name: str) -> str:

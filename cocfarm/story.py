@@ -38,10 +38,13 @@ def goods(runs, start: float, end: float) -> str:
 def tell(runs, start: float = 0, end: float = float("inf"), farming: bool = False) -> list[str]:
     """`runs`: those of one account, the first one first. The most important sentences come first."""
     made, runs = total(runs, start, end), [run for run in runs if run.end >= start and run.start < end]
+    nights = [sum(those) for those in zip(*(row[1:] for run in runs for row in run.nights if start <= row[0] < end))]
+    there = [f"In the Builder Base, {count(nights[0], 'attack', 'attacks')} brought {count(nights[1], 'star', 'stars')} and "
+             f"{amount(nights[2])} builder gold."] if nights and nights[0] else []
     if not made.attacks:
-        return ["It has just begun." if farming else "It did not farm in this time."]
+        return there or ["It has just begun." if farming else "It did not farm in this time."]
     loot = [f"{amount(made.gold)} gold", f"{amount(made.elixir)} elixir", *[f"{amount(made.dark)} dark elixir"] * bool(made.dark)]
-    says = [f"{count(made.attacks, 'attack', 'attacks')} in {length(made.seconds)} brought {listed(loot)}.", goods(runs, start, end)]
+    says = [f"{count(made.attacks, 'attack', 'attacks')} in {length(made.seconds)} brought {listed(loot)}.", goods(runs, start, end), *there]
     if made.lost:
         says.append(f"{amount(made.lost)} of the loot did not fit into the full storages.")
     if away := sum(start <= at < end for run in runs for at, in run.away):

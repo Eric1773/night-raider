@@ -83,7 +83,10 @@ const Messages = (() => {
       ["You use another window of the game, and a press always goes to the one that was used last. I go on here when you use another program, or after a minute without mouse and keyboard.", "Google Play Games gives every click to the window of the game that was used last, whichever one it was meant for. So the bot would press in the village where you are playing. It waits instead. Your time limit keeps running."],
       ["Play Games does not pass my presses on to this window of the game. I go on here when you use another program, or after a minute without mouse and keyboard.", "The app asked Google Play Games for this window, and it did not answer. The app asks again every second."],
       ["It is the turn of this window again.", "You do not use the other window any more, so the bot goes on here, also in the middle of a battle."],
-      ["This is the Builder Base. I take the boat to your village.", "The game was left in the Builder Base when the bot started. It only farms in the main village, so it zooms out and takes the boat there."],
+      ["This is the Builder Base. I take the boat to your village.", "The game was left in the Builder Base when the bot started, and it has nothing to do there now, so it zooms out and takes the boat to the village."],
+      ["I take the boat to the Builder Base.", "You have switched on attacks there, and the last visit is long enough ago. It comes back when the star bonus is reached, or after as many attacks as you have set."],
+      ["I do not attack in the Builder Base any more: your army there is not all Super P.E.K.K.As.", "Open the army there, fill every camp with one Super P.E.K.K.A, then press Stop and Start farming. To attack with any other army, switch off “Only with an army of Super P.E.K.K.As”."],
+      ["I do not attack in the Builder Base any more: I do not find the boat that goes there.", "The boat lies in the water at the lower left of the village. The bot moved the map three times and did not see its sign. It goes on in the village and tries again after the next start."],
       ["I do not get out of the Builder Base. Take the boat to your village, and I go on there.", "The bot did not find the boat in three tries. Tap on it yourself: it lies in the water at the upper right. The bot looks again after a few minutes."],
       ["The game window shows only black. Open it again and I go on by myself. It can stay behind other windows.", "Windows gave the app an empty picture, perhaps because the PC is locked. It goes on as soon as there is something to see."],
       ["I can see the game again.", "The window is back. The app looks at the screen and goes on from there."],
@@ -99,8 +102,8 @@ const Messages = (() => {
       ["Your phone says: stop now.", "It stops as if you had pressed Stop. If you did not write that, press “New link” on the page Phone: then the old link does nothing any more."],
     ]],
     ["New versions", [
-      ["2.9.2 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
-      ["2.9.3 did not work here, so 2.9.2 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
+      ["2.10.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
+      ["2.10.1 did not work here, so 2.10.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
     ]],
     ["When it stops", [
       ["Stopped by you.", "You pressed Stop or F8."],

@@ -14,7 +14,7 @@ from .look import (AMBER, CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET,
                    cut, figures, label, rule, titles)
 from .plots import clock, fill, short, table
 
-TABS = "Live", "Attack", "Upgrades", "Time"
+TABS = "Live", "Attack", "Upgrades", "Builder Base", "Time"
 SHOWN = 100                                     # upgrades in their list, the last ones
 WORTH = 1.03                                    # other limits have to bring so much more to be worth a word
 
@@ -131,7 +131,7 @@ class Village(QWidget):
         self.offer.hide()
         outer.addWidget(self.offer)
         self.pages = QStackedWidget()
-        for page in (self._live(), self._attack(), self._upgrades(), self._time()):
+        for page in (self._live(), self._attack(), self._upgrades(), self._builder(), self._time()):
             self.pages.addWidget(page)
         outer.addWidget(self.pages, 1)
         for name, one in self.fields.items():
@@ -229,6 +229,7 @@ class Village(QWidget):
         between = Panel()
         between.box.addWidget(label("BETWEEN ATTACKS", "heading"))
         between.box.addWidget(self._field("collect"))
+        between.box.addLayout(self._field("request_minutes", "Ask the clan for troops, at most every"))
         between.box.addLayout(self._field("max_skips", "Stop after skipping this many bases in a row"))
         between.box.addStretch()
 
@@ -295,6 +296,45 @@ class Village(QWidget):
                 box.addWidget(one, 1 if one in (first, did) else 0)
         row.addLayout(left, 1)
         row.addLayout(right, 1)
+        return page
+
+    def _builder(self) -> QWidget:
+        page = QWidget()
+        grid = QGridLayout(page)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(12)
+
+        when = Panel(accent=CYAN)
+        when.box.addWidget(label("ATTACK IN THE BUILDER BASE", "heading"))
+        when.box.addLayout(self._field("builder", "When"))
+        when.box.addWidget(label("Now and then: the bot takes the boat between two attacks in the village, and comes back.", "caption", True))
+        when.box.addLayout(beside(self._field("builder_attacks", "Attacks in one visit"),
+                                  self._field("builder_hours", "Hours to the next visit")))
+        when.box.addWidget(self._field("builder_bonus"))
+        when.box.addStretch()
+
+        army = Panel(accent=MAGENTA)
+        army.box.addWidget(label("ARMY", "heading"))
+        army.box.addWidget(label("The bot uses the army that is loaded there, and drops all of it on one side with the hero behind it.",
+                                 "muted", True))
+        army.box.addWidget(self._field("builder_pekka"))
+        army.box.addWidget(label("With any other army it finishes the battle that has begun, starts no new one and tells you.", "caption",
+                                 True))
+        army.box.addStretch()
+
+        so_far = Panel()
+        so_far.box.addWidget(label("THIS RUN", "heading"))
+        self.nights = label("", "muted", True)
+        so_far.box.addWidget(self.nights)
+        so_far.box.addWidget(label("It starts no upgrades there and spends no gems. The builder gold stays in your storages.", "caption", True))
+        so_far.box.addStretch()
+
+        grid.addWidget(when, 0, 0, 2, 1)
+        grid.addWidget(army, 0, 1)
+        grid.addWidget(so_far, 1, 1)
+        grid.setRowStretch(2, 1)
+        for n in (0, 1):
+            grid.setColumnStretch(n, 1)
         return page
 
     def _time(self) -> QWidget:
@@ -402,6 +442,7 @@ class Village(QWidget):
             self.stats[name].setText(f"{now[name]:,}")
         self.stats["an_hour"].setText(short(now["an_hour"]))
         self.stats["time"].setText(clock(now["seconds"]))
+        self.nights.setText(farm.nights())
         self.walls.setText(farm.walls())
         self.walls.setVisible(bool(self.walls.text()))
         self.jobs.setText("The builders work on: " * bool(farm.jobs()) + ", ".join(f"{name} {lasting(left)}" for name, left in farm.jobs()))

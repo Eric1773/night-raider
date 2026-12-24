@@ -1145,3 +1145,22 @@ def test_reward_choice():
 def test_bad_settings_are_refused():
     with pytest.raises(ValueError):
         Config(loot_rule="any")
+
+
+def test_asks_the_clan_for_troops_before_a_battle(capsys):
+    game = FakeGame([RICH], castle="send")
+    bot, _ = play(game, max_attacks=12, request_minutes=5)
+    waits = [b - a for a, b in zip(game.requests, game.requests[1:])]
+    assert len(game.attacked) == 12 and 2 <= len(game.requests) == game.presses == bot.clan.asked and min(waits) >= 5 * 60
+    assert capsys.readouterr().out.count("Asked your clan for troops.") == len(game.requests)
+
+
+@pytest.mark.parametrize("castle, minutes, presses, said", [
+    ("send", 0, 0, ""), ("full", 10, 0, ""), ("waits", 10, 0, ""), ("at once", 600, 1, "Asked your clan for troops."),
+    ("gems", 1, 1, "the game wants gems for it"), ("odd", 1, 3, "I did not find Send.")])
+def test_asks_only_with_the_right_button_and_never_for_gems(capsys, castle, minutes, presses, said):
+    """The button beside it costs gems: the game of the tests fails when that one is pressed."""
+    game, pictures = FakeGame([RICH], castle=castle), []
+    play(game, max_attacks=6, request_minutes=minutes, keep_picture=lambda name, image: pictures.append(name))
+    assert len(game.attacked) == 6 and game.presses == presses and said in capsys.readouterr().out
+    assert pictures.count("clan_problem.png") == (presses if castle in ("gems", "odd") else 0)

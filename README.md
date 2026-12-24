@@ -37,7 +37,8 @@ It changes nothing in the files of the game and never asks for a password.
   all of it was spent on and how much did not fit into full storages, in numbers and in words. It sends reports to your own
   Discord server if you want them.
 
-It plays normal battles from the main village: no ranked battles, no clan wars, no Builder Base.
+It plays normal battles from the main village: no ranked battles and no clan wars. Since 2.10 it can also attack in the Builder
+Base, with an army of Super P.E.K.K.As. That is off until you switch it on.
 
 ## Install it
 

@@ -42,7 +42,16 @@ GROUPS = {
         Setting("end_early", "End a battle when a new one brings more loot", "switch", short="End when a new one brings more"),
         Setting("end_when_idle_seconds", "End when nothing is destroyed for", step=5, high=180, zero="Never", suffix=" s",
                 short="End when nothing falls for"),
-        Setting("collect", "Empty the mines, collectors and drills", "switch", short="Empty mines and collectors")),
+        Setting("collect", "Empty the mines, collectors and drills", "switch", short="Empty mines and collectors"),
+        Setting("request_minutes", "Ask the clan for troops, at most every", step=10, high=600, zero="Never", suffix=MINUTES,
+                short="Ask the clan for troops every")),
+    "Builder Base": (
+        Setting("builder", "Attack in the Builder Base", "choice",
+                options=(("never", "Never"), ("between", "Now and then"), ("only", "Only there"))),
+        Setting("builder_attacks", "Attacks in one visit, at most", high=1000, zero="No limit", short="Attacks there in one visit"),
+        Setting("builder_hours", "Hours from one visit to the next", high=48, zero="Always", short="Hours between two visits"),
+        Setting("builder_bonus", "Come back when the star bonus is reached", "switch", short="Back when the star bonus is reached"),
+        Setting("builder_pekka", "Only with an army of Super P.E.K.K.As", "switch", short="Only with Super P.E.K.K.As")),
     "Upgrades": (
         Setting("heroes", "Heroes", "switch"),
         Setting("lab", "Laboratory", "switch"),

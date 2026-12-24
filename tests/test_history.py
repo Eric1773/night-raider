@@ -270,3 +270,24 @@ def test_names_only_some_of_many_upgrades():
         "It bought Cannon (2 times), Mortar, Air Bomb, Archer Tower, Air Sweeper and 3 other upgrades."
     assert [story.length(seconds) for seconds in (0, 59, 3_600, 7_260, 40_000)] == [
         "0 minutes", "1 minute", "1 hour", "2 hours and 1 minute", "11 hours and 7 minutes"]
+
+
+def test_counts_the_builder_base_for_itself(tmp_path):
+    (tmp_path / "log.txt").write_text("""2026-12-20 05:00:00  Started, version 2.10.0
+2026-12-20 05:00:01  Account 1, level 90
+2026-12-20 05:00:05  I take the boat to the Builder Base.
+2026-12-20 05:04:00  Builder Base: attack 1 over, 164% destroyed, both halves.
+2026-12-20 05:04:05  The Builder Base paid 4 stars for the bonus and 120,000 builder gold. Bonus: 4/8.
+2026-12-20 05:08:00  Builder Base: attack 2 over, 80% destroyed.
+2026-12-20 05:08:05  The Builder Base paid 60,000 builder gold.
+2026-12-20 05:10:00  Attacking: 900,000 gold, 650,000 elixir.
+2026-12-20 05:11:00  Battle 1 over: 800,000 gold, 600,000 elixir, bonus included.
+2026-12-20 05:12:00  Stopped by you. Attacks: 1. Loot taken: about 800,000 gold, 600,000 elixir. Attacks in the Builder Base: 2.
+""", encoding="utf-8")
+    made = History(tmp_path / "log.txt")
+    made.read()
+    assert total(made.runs).attacks == 1 and total(made.runs).gold == 800_000
+    there = "In the Builder Base, 2 attacks brought 4 stars and 180,000 builder gold."
+    says = story.tell(made.runs)
+    assert there in says and says[-1].endswith("Stopped by you.")
+    assert story.tell(made.runs, 0, made.runs[0].start + 540) == [there]

@@ -12,13 +12,13 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-HOME, MENU, ARMY, SCOUT, BATTLE, RESULTS, DIALOG, LOST, BLOCKED, BUILDER_BASE, UNKNOWN = (
-    "home", "menu", "army", "scout", "battle", "results", "dialog", "lost", "blocked", "builder base", "unknown")
+HOME, MENU, ARMY, SCOUT, BATTLE, RESULTS, DIALOG, LOST, BLOCKED, BUILDER_BASE, BUILDER_MENU, UNKNOWN = (
+    "home", "menu", "army", "scout", "battle", "results", "dialog", "lost", "blocked", "builder base", "builder menu", "unknown")
 AWAY = "away"           # not a screen: the window of the game is minimized or closed
 
 LABELS = {HOME: "Your village", MENU: "Battle menu", ARMY: "Army screen", SCOUT: "Looking at a base",
           BATTLE: "In battle", RESULTS: "Battle results", DIALOG: "A message", LOST: "Connection lost",
-          BLOCKED: "A message for you", BUILDER_BASE: "The Builder Base",
+          BLOCKED: "A message for you", BUILDER_BASE: "The Builder Base", BUILDER_MENU: "Battle menu of the Builder Base",
           UNKNOWN: "Loading, or a screen I do not know", AWAY: "Nothing, the game window is not open"}
 
 # Screens where the right thing to do is stop and leave the decision to the player.
@@ -269,6 +269,8 @@ def classify(words: list[Word]) -> Seen:
         return seen(ARMY, at)
     if "attack available in" in text:           # the battle menu, while a battle that was cut off is still going on
         return seen(UNKNOWN, reason=COUNTDOWN)
+    if at := find(words, "find now"):
+        return seen(BUILDER_MENU, at)
     if find(words, "find a match", "find match"):
         at = _normal_match(words)
         return seen(MENU, at) if at else seen(UNKNOWN)
@@ -280,9 +282,22 @@ def classify(words: list[Word]) -> Seen:
     if prompt and not money:
         return seen(DIALOG, (0.5, 0.5) if prompt.key.startswith("tap") else (prompt.x, prompt.y))
     # The Builder Base has the same buttons, and above "Battle" it counts the stars of the day, like 0/7.
-    if home and any(re.search(r"\d/\d+$", w.text) and w.x < 0.12 and 0.75 < w.y < 0.87 for w in words):
-        return seen(BUILDER_BASE)
+    if home and stars_of_the_day(words):
+        return seen(BUILDER_BASE, home)
     return seen(HOME, home) if home else seen(UNKNOWN)
+
+
+def stars_of_the_day(words) -> tuple[int, int] | None:
+    """In the Builder Base: how many stars count for the bonus of the day so far, and how many it takes."""
+    found = [re.search(r"(\d+)/(\d+)$", w.text) for w in words if w.x < 0.12 and 0.75 < w.y < 0.87]
+    return next(((int(at[1]), int(at[2])) for at in found if at), None)
+
+
+def read_stars(reader, image) -> tuple[int, int] | None:
+    """The same from close up: in a small window, that counter gets lost."""
+    x0, y0, x1, y1 = box = (0, 0.75, 0.13, 0.87)
+    large = cv2.resize(part(image, box), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    return stars_of_the_day([replace(w, x=x0 + w.x * (x1 - x0), y=y0 + w.y * (y1 - y0)) for w in reader.words(large)])
 
 
 def _number(text: str) -> int | None:
@@ -633,6 +648,32 @@ def bubbles(image) -> dict[str, list[tuple[float, float]]]:
                 if _in_village(*at) and cv2.countNonZero(cv2.inRange(inside, *colours)) > 0.4 * (2 * r) ** 2:
                     found.setdefault(kind, []).append(at)
     return found
+
+
+# --- the way to the Builder Base --------------------------------------------------------------------------------
+TIP = (86, 55, 165), (108, 200, 255)                    # the lower edge of a sign: light blue, with a point in its middle
+PALE = (0, 0, 165), (180, 80, 255)
+
+
+def boat(image) -> tuple[float, float] | None:
+    """The sign above the boat in the village: a small ship with a red sail on a light ground, always on the left. With the
+    camera zoomed all the way out, it is 26 pixels wide on a picture 700 high."""
+    high, wide = image.shape[:2]
+    scale, found, hsv = high / 700, [], cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    close = np.ones((round(5 * scale) | 1,) * 2, np.uint8)
+    tips = cv2.morphologyEx(cv2.inRange(hsv, *TIP), cv2.MORPH_CLOSE, close)
+    for x, y, w, h, area in cv2.connectedComponentsWithStats(tips, connectivity=8)[2][1:].tolist():
+        if not (20 < w / scale < 31 and 7 < h / scale < 13 and area > 0.35 * w * h and x < 0.45 * wide):
+            continue
+        above = hsv[max(0, y - round(0.7 * w)):y, x:x + w].copy()
+        if above.shape[0] < 0.6 * w:
+            continue
+        pale = cv2.countNonZero(cv2.inRange(above, *PALE)) / (above.shape[0] * w)
+        above[..., 0] = (above[..., 0].astype(int) + 8) % 180       # red is at both ends of the hues
+        red = cv2.countNonZero(cv2.inRange(above, (0, 100, 110), (17, 255, 255))) / (above.shape[0] * w)
+        if red > 0.02 and pale > 0.12:
+            found.append((red, ((x + w / 2) / wide, (y - 0.3 * w) / high)))
+    return max(found)[1] if found else None
 
 
 # --- walls ------------------------------------------------------------------------------------------------------

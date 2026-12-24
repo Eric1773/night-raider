@@ -49,6 +49,8 @@ class FakeGame(Menu):
     `full`: kinds whose storage is full: their bubbles are orange, and a tap does nothing.
     `war`: after the first battle the player opens the page of the clan war. Its button in the village looks as if there
     was something to collect. Or "nameless": a page without a way home that can be read.
+    `castle`: the button to ask the clan for troops. It opens a window with "Send", or it asks "at once", wants "gems", or shows
+    something "odd". It can be "full", or it "waits" for some minutes.
     `players`: (level, name) of whose village it is, before the first battle, after it, and so on.
     `offline`: how many times "Try again" has to be pressed after the connection is lost in the first battle, because of
     `why`. That message is on top of the screen `behind`. `cut(game)`: it comes as soon as this is true, not in the battle.
@@ -79,7 +81,8 @@ class FakeGame(Menu):
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
                  alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1),
                  elsewhere=None, between=2, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
-                 reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0):
+                 reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0, castle=""):
+        self.castle, self.letter, self.requests, self.presses = castle, False, [], 0
         self.most, self.lost, self.bored, self.last, self.between = most, lost, bored, 0.0, between
         self.lag, self.slides, self.late, self.hasty = lag, slides, -slides, 0
         self.set_up(menu, lab, pets, dark_elixir, ores, reduced)
@@ -182,7 +185,18 @@ class FakeGame(Menu):
         s = self.state
         if (s == "home" or self.missing) and self.tap_village(x, y):
             return
-        if self.offer:
+        assert not (s == "army" and abs(x - 0.8) < 0.04 and abs(y - 0.775) < 0.04), "pressed the button that costs gems"
+        if self.letter:
+            if self.castle == "send" and abs(x - 0.6) < 0.05 and abs(y - 0.6) < 0.05:
+                self.letter = False
+                self.requests.append(self.now)
+        elif s == "army" and self.castle and abs(x - 0.889) < 0.04 and abs(y - 0.775) < 0.035:
+            self.presses += 1
+            if self.castle == "at once":
+                self.requests.append(self.now)
+            else:
+                self.letter = True
+        elif self.offer:
             for card, at in CARDS.items():
                 if abs(x - at) < 0.08 and 0.3 < y < 0.75:
                     self.offer = False
@@ -386,7 +400,9 @@ class FakeGame(Menu):
 
     def key(self, k):
         self.my_turn()
-        if k == "back" and self.missing:
+        if k == "back" and self.letter:
+            self.letter = False
+        elif k == "back" and self.missing:
             self.missing = None
         elif k == "back" and self.placing:
             self.placing = False
@@ -583,6 +599,16 @@ class FakeGame(Menu):
             text("Do you want to quit the game?", 640, 300)
         if self.state == "confirm":
             text("Do you really want to end the battle?", 640, 300)
+        if self.state == "army" and self.castle:                    # green while something is missing in the castle
+            full = self.castle == "full" or bool(self.requests and self.now < self.requests[-1] + 240)
+            for at in (0.8, 0.889):
+                d.rectangle(((at - 0.04) * W, 0.742 * H, (at + 0.04) * W, 0.808 * H), (177, 177, 177) if full else (147, 200, 105))
+            if self.castle == "waits":
+                text("9m 30s", 0.889 * W, 0.72 * H, 18)
+        if self.letter:
+            d.rectangle((0.3 * W, 0.3 * H, 0.7 * W, 0.68 * H), (225, 220, 210))
+            text("Request Reinforcements", 0.5 * W, 0.34 * H)
+            text({"send": "Send", "gems": "Ask again now for 10 gems?"}.get(self.castle, "Something new"), 0.6 * W, 0.6 * H, 20)
         if self.state == "war":
             text("Clan Wars", 643, 283, 40)
             text("Battle clan versus clan for glory, bonus\nloot and Clan XP!", 643, 365, 18)
