@@ -1,7 +1,7 @@
 {
-  "version": "2.10.1",
-  "commit": "19146d39c7cb57ae5a4adf6e680ba2a02ded825a",
-  "checksum": "d72fd0ae736c7d4d361e72fe064ba35f476f40e9b95af5fdce477b05ad01a521",
+  "version": "2.10.2",
+  "commit": "0a4944c76ae023c77d35a02111408fa177ef11bb",
+  "checksum": "591f97f9dad3d205aed28473c9704e682af5154c3446b43efd90bd56af55d3b4",
   "libraries": 1,
-  "says": "New in 2.10: can attack in the Builder Base with an army of Super P.E.K.K.As, and can ask your clan for troops. Both are off until you switch them on."
+  "says": "New in 2.10.2: the Builder Base bot (off until you switch it on) reads the star counter better, and stays in the village when two attacks there destroy nothing."
 }
