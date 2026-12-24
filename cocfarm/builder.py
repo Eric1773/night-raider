@@ -52,8 +52,10 @@ CHOSEN, CHANGED = 25, 42                # a card that has been selected differs 
 STRIP, HERO_STRIP = 0.15, 0.03          # part of the space above a card that is purple when its troop is on the map. A troop that
                                         # is only selected has a little of it, and in front of that of the hero is its health
 
-MIDST = 0.5, 0.42
+MIDST = 0.5, 0.42                       # of most bases
+LOW = 0.05                              # the circle lies so much higher than the middle of the base: below it there is less room
 ROUND = 0.40, 0.36                      # the circle around the base on which the troops land
+ASIDE = 0.07, 0.14, 0.21                # so far to the side of the lowest places, where the red area reaches down to them
 INWARDS = 1.15, 1.0, 0.88, 0.76, 0.66, 0.56                     # each place is tried from outside in: the red area is different
 SIDES = ((0.91, 0.50), (0.73, 0.73)), ((0.62, 0.06), (0.91, 0.42)), ((0.10, 0.50), (0.26, 0.73)), ((0.13, 0.42), (0.40, 0.06))
 DEPTHS = 1.25, 1.1, 0.97, 0.85, 0.74, 0.64
@@ -494,7 +496,7 @@ class Fight:
         self.begun = self.on_screen = self.clock()
         self.half, self.wrong, self.camps = 1, "", CAMPS
         self.percent, self.changed_at = None, self.clock()
-        self.stars = None                               # so far
+        self.stars, self.midst = None, MIDST            # so far, and the middle of the circle in this half
         self.landed = 0                                 # cards that were used, in both halves
         self._new_half()
 
@@ -502,6 +504,7 @@ class Fight:
         self.half_since, self.ready = self.clock(), False
         self.cards, self.hero, self.before = [], False, None    # what there is to drop, and the picture before that
         self.missing, self.rounds, self.machine = [], 0, False
+        self.down = set()                               # cards whose troop was seen on the map
         self.first_at, self.next_ability = None, 0.0
         self.fast, self.faster = False, 0               # whether it runs at 4x, and presses for that
 
@@ -593,6 +596,8 @@ class Fight:
                               "Start farming.")
                 self.bot.trace("Builder Base: the cards of the army do not look alike")
         self.before = self._faces()
+        at = screen.night_base(image)
+        self.midst = (at[0], at[1] - LOW) if at else MIDST
         return True
 
     def _faces(self) -> dict:
@@ -633,7 +638,9 @@ class Fight:
     def _what_landed(self) -> None:
         changed, image = self._changed(), self.bot.frame
         enough = CHOSEN if self.first_at or self.half == 2 else CHANGED
-        self.missing = [x for x in self.cards if changed[x] < enough and not on_map(image, x)]
+        self.down |= {x for x in self.cards if on_map(image, x)}
+        # with the strips, one that is only selected and still waits is not taken for one that has landed
+        self.missing = [x for x in self.cards if x not in self.down and (card_at(image, x) != "dead" if self.down else changed[x] < enough)]
         # the change alone does not tell for the hero: its card can also be selected and still wait
         self.machine = self.machine or on_map(image, HERO)
         self.rounds += 1
@@ -662,12 +669,20 @@ class Fight:
                 self._use(card, ())
             # right above and below the middle, the map ends too early
             angle = 2 * math.pi * (n + (0.5 if len(self.cards) % 4 == 0 else 0)) / len(self.cards)
-            for depth in INWARDS:
-                self.tap(inside(MIDST[0] + ROUND[0] * math.cos(angle) * depth, MIDST[1] + ROUND[1] * math.sin(angle) * depth))
+            for at in self._way_in(math.cos(angle), math.sin(angle)):
+                self.tap(at)
                 self._look_again()
                 if on_map(self.bot.frame, card) or self._chosen([x for x in waiting if x != card]) is not None:
                     waiting.remove(card)
                     break
+
+    def _way_in(self, right: float, down: float) -> list[tuple[float, float]]:
+        """Where a troop is tried that comes from this side. A base far down leaves no room below it, only beside it."""
+        (x, y), (wide, high) = self.midst, ROUND
+        way = [inside(x + wide * right * depth, y + high * down * depth) for depth in INWARDS]
+        if y + high * down * INWARDS[-1] > 0.7:
+            way = [way[0], *(inside(way[0][0] + math.copysign(step, right), 0.7) for step in ASIDE), *way[1:]]
+        return way
 
     def _look_again(self) -> None:
         self.wait(0.12)

@@ -256,15 +256,16 @@ class Segments(QFrame):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             self.group.addButton(button)
             row.addWidget(button, 1)
-        self.group.buttonClicked.connect(lambda _: self.edited.emit())
+        self.group.idToggled.connect(lambda _, on: on and self.edited.emit())      # by a click or by a screen reader
 
     def buttons(self) -> list[QPushButton]:
         return self.group.buttons()
 
     def put(self, value) -> None:
-        for button in self.buttons():
-            if button.property("value") == value:
-                button.setChecked(True)
+        with QSignalBlocker(self.group):
+            for button in self.buttons():
+                if button.property("value") == value:
+                    button.setChecked(True)
 
     def get(self):
         button = self.group.checkedButton()

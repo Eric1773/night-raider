@@ -1,6 +1,6 @@
 """The Builder Base in the window of the app. It has a dashboard of its own, in charcoal, orange and copper, so that one look is
 enough to tell it from the home village."""
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
@@ -94,13 +94,14 @@ class Bases(QWidget):
             self.group.addButton(one)
             row.addWidget(one, 1)
         self.home.setChecked(True)
-        self.group.buttonClicked.connect(lambda _: self.edited.emit())
+        self.group.idToggled.connect(lambda _, on: on and self.edited.emit())      # by a click or by a screen reader
 
     def builder(self) -> bool:
         return self.forge.isChecked()
 
     def put(self, builder: bool) -> None:
-        (self.forge if builder else self.home).setChecked(True)
+        with QSignalBlocker(self.group):
+            (self.forge if builder else self.home).setChecked(True)
 
 
 class Vault(QWidget):

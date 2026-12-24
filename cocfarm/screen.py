@@ -872,6 +872,29 @@ def night_stars(image) -> int | None:
     return 3 + silver if silver else gold
 
 
+def night_base(image) -> tuple[float, float] | None:
+    """The middle of the base that is attacked in the Builder Base, by the warm colours of its buildings: the ground, trees and
+    walls have none. Asked before the first troop, since it finds something on any other page, too. None: it cannot tell."""
+    high, wide = image.shape[:2]
+    warm = cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), (8, 130, 150), (32, 255, 255))
+    y, x = np.ogrid[:high, :wide]
+    warm[abs(x / wide - 0.51) / 0.38 + abs(y / high - 0.43) / 0.43 > 1] = 0             # beside the map
+    warm[int(0.8 * high):] = 0
+    warm[:int(0.1 * high), int(0.42 * wide):int(0.58 * wide)] = 0                       # the clock
+    _, _, stats, centres = cv2.connectedComponentsWithStats(cv2.morphologyEx(warm, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)))
+    spots = np.array([(cx / wide, cy / high, area ** 0.5) for (*_, area), (cx, cy) in zip(stats[1:], centres[1:])
+                      if area >= 12 * (wide / 1239) ** 2])
+    if len(spots) < 15:
+        return None
+    middle = []
+    for line in (0, 1):
+        order = np.argsort(spots[:, line])
+        part_of = np.cumsum(spots[order, 2]) / spots[:, 2].sum()
+        ends = [spots[order[min(len(order) - 1, np.searchsorted(part_of, end))], line] for end in (0.03, 0.97)]     # without lamps far away
+        middle.append(float(sum(ends) / 2))
+    return tuple(middle) if 0.3 < middle[0] < 0.75 and 0.35 < middle[1] < 0.65 else None
+
+
 def night_x(image) -> tuple[float, float] | None:
     """The red X of the page with "Find Now!", or of the one with the army behind it."""
     high, wide = image.shape[:2]

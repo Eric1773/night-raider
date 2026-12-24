@@ -358,7 +358,7 @@ class Window(QMainWindow):
             farm.on_time()
             farm.look_back(self.history.runs)
             way, now = self.ways[farm], farm.forge() if farm.there else farm.results()
-            dye(way, farm.there, painted=True)
+            dye(way, self.villages[farm].builder if way.isChecked() else farm.there, painted=True)
             way.loot = short(now["gold"] + now["elixir"]) if now["attacks"] else ""
             says = farm.says().removeprefix("Farming, ").removeprefix("In the ")        # there is little room, and its light shows that it farms
             way.says = says[:1].upper() + says[1:]

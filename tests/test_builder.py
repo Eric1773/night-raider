@@ -311,3 +311,26 @@ def test_the_numbers_for_the_dashboard(capsys):
     assert [f"attack {n} over, {fight["total"]}% destroyed, {fight["stars"]} star" in out for n, fight in enumerate(game.battles, 1)] == [True] * 4
     assert there.stored[0] == pytest.approx(game.night_gold, abs=game.most_gold / 30)
     assert there.filled[1] == pytest.approx(there.stored[1] / game.most, abs=0.03)
+
+
+@pytest.mark.parametrize("middle", [(0.62, 0.45), (0.4, 0.47), (0.5, 0.54)])
+def test_the_circle_goes_around_the_base_wherever_it_is(middle):
+    game = BuilderGame([RICH], middle=middle)
+    play(game, builder="only", builder_attacks=2)
+    spots = [(x, y) for fight in game.battles for half, x, y in fight["spots"] if half == 1]
+    assert len(spots) == 12
+    for one in (spots[:6], spots[6:]):                      # some from each side
+        assert {(x > middle[0], y > middle[1]) for x, y in one} == {(a, b) for a in (True, False) for b in (True, False)}
+
+
+def test_finds_the_middle_of_the_base():
+    ground = np.full((697, 1239, 3), (60, 110, 80), np.uint8)
+    assert screen.night_base(ground) is None
+    for x, y in ((0.5, 0.47), (0.62, 0.56), (0.4, 0.54)):
+        image = ground.copy()
+        for n in range(36):
+            at = round((x + 0.04 * (n % 6 - 2.5)) * 1239), round((y + 0.05 * (n // 6 - 2.5)) * 697)
+            cv2.circle(image, at, 5, (40, 170, 235), -1)
+        cv2.circle(image, (round(0.2 * 1239), round(0.45 * 697)), 3, (40, 170, 235), -1)        # a lamp at the edge of the map
+        assert screen.night_base(image) == pytest.approx((x, y), abs=0.02)
+        assert screen.night_base(cv2.resize(image, (1771, 996))) == pytest.approx((x, y), abs=0.02)

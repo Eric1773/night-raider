@@ -39,11 +39,11 @@ class BuilderGame(FakeGame):
     `drift`: how far the village is moved to the right at the start. `nowhere`: there is no boat.
     `button`: what the button on the page before the search says. `wants`: "gems" for the attack. `returns`: "Return Home" leads to the village once, not to the Builder Base.
     `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
-    `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base."""
+    `middle`: of the red area around the bases. `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base."""
 
     def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, strength=0.6, closed=(), day=(0, 8),
                  hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
-                 button="Find Now!", greets="", reloads_there=False, icons=False,
+                 button="Find Now!", greets="", reloads_there=False, icons=False, middle=(0.5, 0.42),
                  **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
@@ -52,6 +52,7 @@ class BuilderGame(FakeGame):
         self.closed, self.day, self.hides, self.dark, self.plain = closed, list(day), hides, dark, plain
         self.at, self.nowhere, self.wants, self.returns, self.gap = [drift, 0.0], nowhere, wants, returns, gap
         self.greets, self.reloads_there, self.greeting, self.icons = greets, reloads_there, False, icons
+        self.middle = middle                                # of the bases
         self.cart, self.cart_open, self.moved, self.cart_y = 975_000, False, False, 0   # elixir beside the ship: some for each attack
         self.night_elixir, self.most, self.most_gold = 150_000, 6_000_000, 6_000_000
         self.cart_tries, self.wrong = [], 0                 # presses beside the cart before each time it was found
@@ -194,7 +195,7 @@ class BuilderGame(FakeGame):
             self.state = "night confirm"
             return
         side = ("top" if y < 0.42 else "low") + (" left" if x < 0.5 else " right")
-        inside = abs(x - 0.5) / 0.33 + abs(y - 0.42) / 0.4 < 1
+        inside = abs(x - self.middle[0]) / 0.33 + abs(y - self.middle[1]) / 0.4 < 1
         if self.selected is None or inside or any(part in side for part in self.closed):
             return
         if self.selected == "hero":
@@ -307,6 +308,9 @@ class BuilderGame(FakeGame):
             text("Return\nHome", 640, 617)
         else:
             fight = self.night
+            for n in range(25):                             # the roofs of the base
+                x, y = (self.middle[0] + 0.05 * (n % 5 - 2)) * W, (self.middle[1] + 0.05 + 0.07 * (n // 5 - 2)) * H
+                d.rectangle((x - 5, y - 4, x + 5, y + 4), (235, 170, 40))
             if not (fight["landed"] or fight["hero"] == "down"):
                 text("Battle starts in:\n30s", 640, 24, 18)     # and nothing else before the first troop
             elif not self.plain:
