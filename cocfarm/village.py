@@ -315,7 +315,8 @@ class Village(QWidget):
 
         army = Panel(accent=MAGENTA)
         army.box.addWidget(label("ARMY", "heading"))
-        army.box.addWidget(label("The bot uses the army that is loaded there, and drops all of it on one side with the hero behind it.",
+        army.box.addWidget(label("The bot uses the army that is loaded there. It drops the troops in a circle all the way around each "
+                                 "base. On the first one the hero comes last, on the second one first.",
                                  "muted", True))
         army.box.addWidget(self._field("builder_pekka"))
         army.box.addWidget(label("With any other army it finishes the battle that has begun, starts no new one and tells you.", "caption",
@@ -326,7 +327,8 @@ class Village(QWidget):
         so_far.box.addWidget(label("THIS RUN", "heading"))
         self.nights = label("", "muted", True)
         so_far.box.addWidget(self.nights)
-        so_far.box.addWidget(label("It starts no upgrades there and spends no gems. The builder gold stays in your storages.", "caption", True))
+        so_far.box.addWidget(label("It starts no upgrades there and spends no gems. Between two attacks it empties the elixir "
+                                   "cart beside the ship, if it may empty your mines. The loot stays in your storages.", "caption", True))
         so_far.box.addStretch()
 
         grid.addWidget(when, 0, 0, 2, 1)

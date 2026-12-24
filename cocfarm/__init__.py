@@ -1,2 +1,2 @@
 NAME = "Night Raider"     # the build scripts in packaging/ read both from here
-VERSION = "2.10.3"
+VERSION = "2.11.0"

@@ -34,7 +34,7 @@ GOLD_WAITS = (3, 5, 10)     # minutes it waits for the mines when even that is n
 RETRY_MINUTES, SOON = 3, 5  # after a problem it waits this long, then starts again with what is on the screen. After so many
 RETRY_LATER, LATER = 15, 40     # without a battle in between it calls the player and waits longer, and after so many it stops
 PASSING_LIMIT = 40          # looks at a message that should go away by itself before it stops
-BOAT, BOAT_LIMIT = (0.787, 0.365), 3        # in the Builder Base, when it shows its upper end. Tries to take it before it stops
+BOAT_LIMIT = 3                              # tries to leave the Builder Base before it stops
 PUZZLED = 6                 # seconds on a screen that it does not know until it tries to leave it, and looks less often
 BETWEEN = 15                # seconds from one battle to the next, about
 LONGEST = 220               # seconds from the choice of a base to the end of the battle: 30 to look at it and 180 to fight
@@ -374,6 +374,7 @@ class Bot:
             raise Problem(f"The game shows a message I leave to you ({seen.reason}).",
                           lasting=seen.reason not in (screen.MONEY, screen.NO_CONNECTION))
         if seen.reason == screen.OTHER_DEVICE:
+            self.builder.lost()                         # its battle is over, and it may begin in the village again
             self.log(f"The game is open on another device. I load it here again in {minutes:g} minute{"s" * (minutes != 1)}.")
         else:
             if not self.passing:
@@ -433,14 +434,18 @@ class Bot:
         self.boats += 1
         self.game.zoom_out()
         self.wait(1)
-        self.drag((0.3, 0.25), (0.3, 0.75))
-        self.wait(1)
-        before = self._grab()
-        self.tap(BOAT)
-        self.wait(8)
-        if self.builder.here and not screen.same(self._grab(), before):
-            self.builder.left()
-            self.looks, self.uncollected = VILLAGE_LOOKS, True
+        was_there = self.builder.here
+        for at in self.builder.ships():
+            before = self._grab()
+            self.tap(at)
+            self.wait(3)
+            state, shown = self.look().state, screen.which_base(self.frame)
+            if state not in (HOME, BUILDER_BASE) or shown == HOME or shown is None and not screen.same(self.frame, before):
+                self.wait(5)
+                if was_there:
+                    self.builder.left()
+                    self.looks, self.uncollected = VILLAGE_LOOKS, True
+                return
 
     # --- the village -------------------------------------------------------------------------------------------
     def _look_after(self, seen) -> bool:

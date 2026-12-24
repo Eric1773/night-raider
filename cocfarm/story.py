@@ -39,8 +39,11 @@ def tell(runs, start: float = 0, end: float = float("inf"), farming: bool = Fals
     """`runs`: those of one account, the first one first. The most important sentences come first."""
     made, runs = total(runs, start, end), [run for run in runs if run.end >= start and run.start < end]
     nights = [sum(those) for those in zip(*(row[1:] for run in runs for row in run.nights if start <= row[0] < end))]
-    there = [f"In the Builder Base, {count(nights[0], 'attack', 'attacks')} brought {count(nights[1], 'star', 'stars')} and "
-             f"{amount(nights[2])} builder gold."] if nights and nights[0] else []
+    there = []
+    if nights and nights[0]:
+        paid = [count(nights[1], "star", "stars")] * bool(nights[1]) + [f"{amount(nights[2])} builder gold"]
+        paid += [f"{amount(nights[3])} builder elixir"] * bool(nights[3])
+        there = [f"In the Builder Base, {count(nights[0], 'attack', 'attacks')} brought {listed(paid)}."]
     if not made.attacks:
         return there or ["It has just begun." if farming else "It did not farm in this time."]
     loot = [f"{amount(made.gold)} gold", f"{amount(made.elixir)} elixir", *[f"{amount(made.dark)} dark elixir"] * bool(made.dark)]

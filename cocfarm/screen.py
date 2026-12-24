@@ -680,6 +680,28 @@ def boat(image) -> tuple[float, float] | None:
 
 
 # --- walls ------------------------------------------------------------------------------------------------------
+# The button at the bottom left has a sword in the village and two axes in the Builder Base. This is how light 12 x 8 points of it are.
+BATTLE_ICON = 0.017, 0.848, 0.094, 0.940
+SWORD = """
+195 195 195 195 196 196 196 193 164 175 180 195
+194 194 195 196 197 198 186 176 248 200 152 194
+194 197 200 203 205 184 192 250 198 144 167 194
+195 202 208 181 166 182 232 184 146 166 201 195
+198 209 215 160 215 192 164 139 186 215 208 197
+199 212 215 138 184 159 124 204 217 216 211 198
+195 180 171 136 114 145 170 215 214 212 206 195
+190 165 140 137 208 182 208 208 206 202 196 190"""
+AXES = """
+195 195 195 173 177 196 196 174 172 195 195 195
+194 194 153 121 143 179 174 132 133 156 194 194
+186 165 140 137 127 141 118 128 144 151 175 190
+194 142 140 130 103 119 110 106 130 146 150 195
+198 180 128 118 193 97 115 190 120 134 183 197
+199 212 213 182 140 112 114 149 182 214 211 198
+195 206 212 144 107 190 184 109 150 212 206 195
+190 196 202 168 159 209 209 154 173 202 196 190"""
+ICONS = {HOME: SWORD, BUILDER_BASE: AXES}
+NIGHT_X = 0.8, 0.13, 0.9, 0.25          # around the red X of the pages behind Attack! in the Builder Base
 LIST_X, WINDOW_X = (0.984, 0.032), (0.884, 0.077)       # the red X of the Build list, and of the window to upgrade
 
 
@@ -812,6 +834,30 @@ def _red_x(image, x: float, y: float) -> bool:
 def list_open(image) -> bool:
     """The Build list on the right side is open: its red X is in its corner."""
     return _red_x(image, *LIST_X)
+
+
+def which_base(image) -> str | None:
+    """HOME or BUILDER_BASE, by the button that starts an attack, or None if it cannot be seen. A page can be open in front."""
+    points = cv2.resize(cv2.cvtColor(part(image, BATTLE_ICON), cv2.COLOR_BGR2GRAY), (12, 8), interpolation=cv2.INTER_AREA).ravel()
+    if points.std() < 5:
+        return None
+    for state, icon in ICONS.items():
+        if np.corrcoef(points, np.array(icon.split(), float))[0, 1] > 0.7:
+            return state
+    return None
+
+
+def night_x(image) -> tuple[float, float] | None:
+    """The red X of the page with "Find Now!", or of the one with the army behind it."""
+    high, wide = image.shape[:2]
+    hsv = cv2.cvtColor(part(image, NIGHT_X), cv2.COLOR_BGR2HSV)
+    red = ((hsv[..., 0] <= 8) | (hsv[..., 0] >= 172)) & (hsv[..., 1] > 150) & (hsv[..., 2] > 100)
+    red = cv2.morphologyEx(red.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((max(3, round(0.015 * high)),) * 2, np.uint8))
+    _, _, stats, centres = cv2.connectedComponentsWithStats(red)
+    for (_, _, w, h, _), (x, y) in sorted(zip(stats[1:], centres[1:]), key=lambda found: -found[0][4]):
+        if 0.03 < w / high < 0.09 and 0.03 < h / high < 0.09:
+            return NIGHT_X[0] + x / wide, NIGHT_X[1] + y / high
+    return None
 
 
 def window_open(image) -> bool:

@@ -280,6 +280,7 @@ def test_counts_the_builder_base_for_itself(tmp_path):
 2026-12-20 05:04:05  The Builder Base paid 4 stars for the bonus and 120,000 builder gold. Bonus: 4/8.
 2026-12-20 05:08:00  Builder Base: attack 2 over, 80% destroyed.
 2026-12-20 05:08:05  The Builder Base paid 60,000 builder gold.
+2026-12-20 05:08:30  The elixir cart had 200,000 builder elixir.
 2026-12-20 05:10:00  Attacking: 900,000 gold, 650,000 elixir.
 2026-12-20 05:11:00  Battle 1 over: 800,000 gold, 600,000 elixir, bonus included.
 2026-12-20 05:12:00  Stopped by you. Attacks: 1. Loot taken: about 800,000 gold, 600,000 elixir. Attacks in the Builder Base: 2.
@@ -287,7 +288,7 @@ def test_counts_the_builder_base_for_itself(tmp_path):
     made = History(tmp_path / "log.txt")
     made.read()
     assert total(made.runs).attacks == 1 and total(made.runs).gold == 800_000
-    there = "In the Builder Base, 2 attacks brought 4 stars and 180,000 builder gold."
+    there = "In the Builder Base, 2 attacks brought 4 stars, 180,000 builder gold and 200,000 builder elixir."
     says = story.tell(made.runs)
     assert there in says and says[-1].endswith("Stopped by you.")
     assert story.tell(made.runs, 0, made.runs[0].start + 540) == [there]

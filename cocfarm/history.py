@@ -20,6 +20,7 @@ AWAY = re.compile(r"The game is open on another device\.")
 MINES = re.compile(rf"Emptied your mines and collectors: {AMOUNTS}")
 NIGHT_OVER = re.compile(r"Builder Base: attack \d+ over")
 NIGHT_PAID = re.compile(r"The Builder Base paid (?:(\d+) stars? for the bonus)?(?: and )?(?:([\d,]+) builder gold)?")
+CART = re.compile(r"The elixir cart had ([\d,]+) builder elixir\.")
 ACCOUNT = re.compile(r"Account (\d+), level (\d+)")
 END = re.compile(r"(.+?) Attacks: \d+\.(?: Loot taken: |$)")
 BREAK = re.compile(r"(Your storages are full, and nothing can be bought now\.)")
@@ -44,7 +45,7 @@ class Run:
     seen: list = field(default_factory=list)        # (time, gold, elixir, whether it attacked) of every base
     fights: list = field(default_factory=list)      # (time, loot the base had, loot it brought)
     away: list = field(default_factory=list)        # (time,) at which another device took over the game
-    nights: list = field(default_factory=list)      # (time, attacks, stars, gold) of the Builder Base
+    nights: list = field(default_factory=list)      # (time, attacks, stars, gold, elixir) of the Builder Base
     accounts: list = field(default_factory=list)    # (time, number, level): whose village it is from then on
     whole: object = None                            # the run that this one is a part of, see only()
 
@@ -161,9 +162,11 @@ class History:
         elif found := MINES.match(says):
             run.mines.append((now, number(found[1]), number(found[2])))
         elif NIGHT_OVER.match(says):
-            run.nights.append((now, 1, 0, 0))
+            run.nights.append((now, 1, 0, 0, 0))
         elif found := NIGHT_PAID.match(says):
-            run.nights.append((now, 0, int(found[1] or 0), number(found[2] or "0")))
+            run.nights.append((now, 0, int(found[1] or 0), number(found[2] or "0"), 0))
+        elif found := CART.match(says):
+            run.nights.append((now, 0, 0, 0, number(found[1])))
         elif found := ACCOUNT.match(says):
             whose = int(found[1])
             run.accounts.append((now, self.same.get(whose, whose), int(found[2])))

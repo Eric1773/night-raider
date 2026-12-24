@@ -3,12 +3,20 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
+from cocfarm import screen
 from cocfarm.screen import Word
 from tests.fake_game import BUTTONS, H, W, FakeGame, font_of, near
 
 BOAT_AT = (0.267, 1.0)                  # the sign in the village, before the map is moved
 PEKKA, OTHER = (70, 60, 130), (190, 120, 40)
 STARS_FOR = (50, 80, 100)               # percent
+
+
+def draw_icon(image, state):
+    """The sword or the axes on the button at the bottom left."""
+    x0, y0, x1, y1 = (round(v * size) for v, size in zip(screen.BATTLE_ICON, (W, H, W, H)))
+    points = np.array(screen.ICONS[state].split(), np.uint8).reshape(8, 12)
+    image[y0:y1, x0:x1] = cv2.resize(points, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST)[..., None]
 
 
 def draw_sign(im, x, y):
@@ -23,27 +31,31 @@ def draw_sign(im, x, y):
 
 
 class BuilderGame(FakeGame):
-    """`army`: what the counters of the camps say. `mixed`: the last camp has another troop. `more`: camps that come in the second
-    half. `survive`: how many of the first ones are left then. `machine`: the hero is "left" or "right" of the camps, or there is none.
+    """`army`: a number for each camp. The cards have no counters, as in the real game. `mixed`: the last camp has another troop. `more`: camps that come in the second
+    half. `survive`: how many of the first ones are left then, the others are grey. `machine`: whether there is a hero.
     `strength`: percent per second that one troop destroys. `closed`: sides that take no troops ("left", "right", "top", "low").
     `day`: stars for the bonus so far, and how many it takes. `hides`: the counter is gone once it is reached.
-    `counters`: the troop bar can be read. `plain`: its battles have no button at the bottom left that the bot knows.
+    `dark`: the cards cannot be seen. `plain`: its battles have no button at the bottom left that the bot knows.
     `drift`: how far the village is moved to the right at the start. `nowhere`: there is no boat.
     `button`: what the button on the page before the search says. `wants`: "gems" for the attack. `returns`: "Return Home" leads to the village once, not to the Builder Base.
     `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
-    `starts_there`: the player left the game in the Builder Base."""
+    `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base."""
 
-    def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine="left", strength=0.6, closed=(), day=(0, 8),
-                 hides=False, counters=True, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
-                 button="Find Now!", greets="", reloads_there=False,
+    def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, strength=0.6, closed=(), day=(0, 8),
+                 hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
+                 button="Find Now!", greets="", reloads_there=False, icons=False,
                  **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
         self.camps, self.mixed, self.more, self.survive = list(army), mixed, more, survive
         self.machine, self.strength = machine, strength
-        self.closed, self.day, self.hides, self.counters, self.plain = closed, list(day), hides, counters, plain
+        self.closed, self.day, self.hides, self.dark, self.plain = closed, list(day), hides, dark, plain
         self.at, self.nowhere, self.wants, self.returns, self.gap = [drift, 0.0], nowhere, wants, returns, gap
-        self.greets, self.reloads_there, self.greeting = greets, reloads_there, False
+        self.greets, self.reloads_there, self.greeting, self.icons = greets, reloads_there, False, icons
+        self.cart, self.cart_open, self.moved, self.cart_y = 975_000, False, False, 0   # elixir beside the ship: some for each attack
+        self.night_elixir, self.most, self.most_gold = 150_000, 6_000_000, 6_000_000
+        self.cart_tries, self.wrong = [], 0                 # presses beside the cart before each time it was found
+        self.quits = False                                  # it asks whether to quit
         self.night_gold, self.night = 200_000, None         # the battle that is on
         self.battles, self.trips, self.asked_gems, self.button, self.menus = [], 0, False, button, 0
 
@@ -53,10 +65,13 @@ class BuilderGame(FakeGame):
         fight = self.night
         if self.state != "night battle" or fight is None or self.now < self.clouds:
             return
-        fight["percent"] = min(100.0, fight["percent"] + seconds * self.strength * fight["landed"])
+        fight["percent"] = min(100.0, fight["percent"] + seconds * self.strength * fight["landed"] * fight["speed"])
         if fight["percent"] >= 100 and fight["half"] == 1:
             fight["total"], fight["half"], fight["percent"], self.clouds = 100, 2, 0.0, self.now + self.gap
-            fight["cards"] = [1] * min(self.survive, len(self.camps)) + [1] * self.more
+            alive = min(self.survive, len(self.camps))
+            fight["cards"] = [1] * alive + [0] * (len(self.camps) - alive) + [1] * self.more
+            fight["dead"] = set(range(alive, len(self.camps)))
+            fight["marks"], fight["speed"] = set(), 1
             fight["hero"], fight["landed"], fight["since"], self.selected = "ready", 0, self.now, None
         elif fight["percent"] >= 100 or self.now - fight["since"] > 210:
             self.over()
@@ -67,20 +82,15 @@ class BuilderGame(FakeGame):
         stars = sum(percent >= n for n in STARS_FOR) + (3 if fight["half"] == 2 else 0)
         fight["total"], fight["stars"] = percent + (100 if fight["half"] == 2 else 0), stars
         self.battles.append(fight)
-        self.night_gold += 30_000 * stars
+        self.night_gold = min(self.most_gold, self.night_gold + 30_000 * stars)
+        self.cart, self.moved = min(1_600_000, self.cart + 100_000), False
         self.day[0] = min(self.day[1], self.day[0] + stars)
         self.state = "night results"
 
     # --- input ----------------------------------------------------------------------------------------------------
     def card_places(self):
-        """(what, end of its counter) of all cards."""
-        first = 0.27
-        cards = [(i, first + 0.064 * i) for i in range(len(self.night["cards"]))]
-        if self.machine == "left":
-            cards.append(("hero", first - 0.064))
-        elif self.machine == "right":
-            cards.append(("hero", first + 0.064 * len(self.night["cards"])))
-        return cards
+        """(what, its middle) of all cards."""
+        return [(i, 0.242 + 0.0659 * i) for i in range(len(self.night["cards"]))] + [("hero", 0.168)] * self.machine
 
     def tap(self, x, y):
         s = self.state
@@ -92,6 +102,25 @@ class BuilderGame(FakeGame):
                 self.state, self.clouds, self.trips = "builder base", self.now + 5, self.trips + 1
                 self.greeting = bool(self.greets)
                 return
+        if s == "builder base" and self.cart_open:
+            self.my_turn()
+            if abs(x - 0.736) < 0.05 and abs(y - 0.843) < 0.03:
+                come = min(self.cart, self.most - self.night_elixir)
+                self.night_elixir, self.cart = self.night_elixir + come, self.cart - come
+            self.cart_open = abs(x - 0.838) > 0.02 or abs(y - 0.1) > 0.03
+            return
+        if s == "builder base" and self.moved and abs(x - 0.734) < 0.03 and abs(y - self.cart_y) < 0.03:
+            self.my_turn()
+            self.cart_open, self.cart_tries = True, self.cart_tries + [self.wrong]
+            self.wrong = 0
+            return
+        if s == "builder base" and self.moved and 0.7 < x < 0.77 and y < 0.6:
+            self.wrong += 1
+        if s == "builder base" and self.quits:
+            self.my_turn()
+            assert not near(x, y, "confirm"), "quit the game"
+            self.quits = abs(x - 0.41) > 0.05 or abs(y - 0.62) > 0.04
+            return
         if s == "builder base" and self.now >= self.clouds and self.greeting:
             self.my_turn()
             self.greeting = not near(x, y, "confirm")
@@ -115,7 +144,7 @@ class BuilderGame(FakeGame):
             assert not near(x, y, "cancel"), "cancelled the search"
             return
         if s == "night menu":
-            if abs(x - 0.884) < 0.015 and abs(y - 0.077) < 0.03:
+            if abs(x - 0.85) < 0.015 and abs(y - 0.18) < 0.03:
                 self.state = "builder base"
             elif abs(x - 0.7) < 0.08 and abs(y - 0.7) < 0.05:
                 if self.wants:
@@ -123,7 +152,9 @@ class BuilderGame(FakeGame):
                     return
                 self.state, self.clouds, self.selected = "night battle", self.now + 8, None
                 self.night = {"cards": list(self.camps), "half": 1, "percent": 0.0, "total": 0, "landed": 0, "hero": "ready",
-                              "since": self.now + 8, "spots": [], "overcharged": 0, "machine": 0, "stars": 0}
+                              "since": self.now + 8, "spots": [], "overcharged": 0, "machine": 0, "stars": 0, "dead": set(), "order": [],
+                              "speed": 1, "last": 0, "pressed": [],
+                              "marks": set()}
         elif s == "night battle":
             self.tap_night(x, y)
         elif s == "night confirm" and near(x, y, "confirm"):
@@ -132,21 +163,32 @@ class BuilderGame(FakeGame):
             self.state, self.clouds, self.home_at = "home" if self.returns else "builder base", self.now + 2, self.now
             self.returns = False
 
+    def offers_speed(self):
+        """The button is there once all troops have landed and some time is over."""
+        fight = self.night
+        return fight["landed"] and not any(fight["cards"]) and self.now - fight["last"] > 50
+
     def tap_night(self, x, y):
         fight = self.night
         if y > 0.85:
-            card = next((c for c, end in self.card_places() if abs(end - 0.023 - x) < 0.032), None)
+            card = next((c for c, end in self.card_places() if abs(end - x) < 0.032), None)
             if card is None:
                 return
             if card == "hero":
                 if fight["hero"] == "down":
                     fight["machine"] += 1
+                    fight["marks"].discard("hero")
                 else:
                     self.selected = card
             elif fight["cards"][card]:
                 self.selected = card
-            else:
+            elif card not in fight["dead"]:
                 fight["overcharged"] += 1
+            return
+        if abs(x - 0.967) < 0.026 and abs(y - 0.643) < 0.05:
+            if self.offers_speed():
+                fight["speed"] = 5 - fight["speed"]
+                fight["pressed"].append((fight["half"], fight["speed"]))
             return
         if near(x, y, "battle") and not self.plain:
             self.state = "night confirm"
@@ -157,18 +199,31 @@ class BuilderGame(FakeGame):
             return
         if self.selected == "hero":
             fight["hero"] = "down"
+            fight["marks"].add("hero")
+            fight["order"].append("hero")
         elif fight["cards"][self.selected]:
             fight["cards"][self.selected] -= 1
             fight["landed"] += 1
+            fight["marks"].add(self.selected)
+            fight["last"] = self.now
+            fight["order"].append(self.selected)
             fight["since"] = self.now if fight["landed"] == 1 else fight["since"]
             fight["spots"].append((fight["half"], x, y))
-        self.selected = None if self.selected == "hero" or not fight["cards"][self.selected] else self.selected
+        if self.selected == "hero" or not fight["cards"][self.selected]:
+            left = [n for n, many in enumerate(fight["cards"]) if many]
+            self.selected = left[0] if left else None       # the game selects the next one by itself, but never the hero
 
     def drag(self, start, end, quick=False):
         if self.state == "home" and not self.listed:
             self.my_turn()
             assert abs(start[0] - 0.5) / 0.4 + abs(start[1] - 0.44) / 0.5 > 1, "the drag begins on the village and can move a building"
             self.at = [min(0.05, max(-0.05, self.at[0] + end[0] - start[0])), min(0.0, max(-0.3, self.at[1] + end[1] - start[1]))]
+            return
+        if self.state == "builder base" and start[0] > 0.8 and end[1] - start[1] > 0.4:
+            self.my_turn()
+            self.cart_y = self.cart_y + 0.12 if self.moved else (0.33, 0.49, 0.29)[len(self.battles) % 3]
+            self.moved = True
+            self.upper, self.boat = True, (0.734 + 0.131, self.cart_y - 0.1)        # the ship to the village is beside it
             return
         super().drag(start, end, quick)
 
@@ -178,7 +233,7 @@ class BuilderGame(FakeGame):
             if k == "back" and self.asked_gems:
                 self.asked_gems = False
             elif k == "back" and self.state == "night menu":
-                self.state = "builder base"
+                self.state, self.quits = "builder base", True
             return
         assert not (k == "back" and self.state == "builder base"), "asked the game to quit"
         super().key(k)
@@ -193,6 +248,8 @@ class BuilderGame(FakeGame):
                 if y < H - 20:
                     draw_sign(im, round(x), round(y))
                 self.picture = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
+            if self.icons:
+                draw_icon(self.picture, "home")
             return self.picture
         if self.state.startswith("night") or self.state == "builder base":
             self.seen()                                     # the connection can be lost now
@@ -219,13 +276,25 @@ class BuilderGame(FakeGame):
             if not (self.hides and self.day[0] >= self.day[1]):
                 text(f"{self.day[0]}/{self.day[1]}", 80, 583, 20)
             text(f"{self.night_gold:,}".replace(",", " "), 0.91 * W, 0.0443 * H, 22)
-            text("150 000", 0.91 * W, 0.1006 * H, 22)
+            text(f"{self.night_elixir:,}".replace(",", " "), 0.91 * W, 0.1006 * H, 22)
+            if self.moved:                                  # the pier behind the cart
+                x, y = 0.734 * W, self.cart_y * H
+                for n in range(8):
+                    d.rectangle((x + 10 + 13 * n, y - 118 + 5 * n, x + 18 + 13 * n, y - 40 + (n * 7) % 11), (120 + 12 * n, 85, 40))
+            if self.cart_open:
+                text("Elixir Cart", 0.502 * W, 0.105 * H)
+                text(f"{self.cart}/1600000", 0.457 * W, 0.843 * H, 20)
+                text("Collect", 0.736 * W, 0.843 * H)
+            if self.quits:
+                text("Do you want to quit the game?", 640, 300)
+                text("Cancel", 0.41 * W, 0.62 * H)
+                text("Okay", 0.59 * W, 0.62 * H)
             if self.greeting:
                 text(self.greets, 640, 300)
                 text(*BUTTONS["confirm"])
         elif self.state == "night menu":
             text(self.button, 0.7 * W, 0.7 * H)
-            d.rectangle((0.872 * W, 0.05 * H, 0.896 * W, 0.105 * H), (220, 25, 30))
+            d.rectangle((0.838 * W, 0.153 * H, 0.862 * W, 0.207 * H), (220, 25, 30))
             if self.asked_gems:
                 text("You need more Gold!", 0.5 * W, 0.335 * H)
                 text("Buy the missing 100 Gold?", 0.5 * W, 0.45 * H, 20)
@@ -234,23 +303,40 @@ class BuilderGame(FakeGame):
             text("Return\nHome", 640, 617)
         else:
             fight = self.night
-            if not self.plain:
+            if not (fight["landed"] or fight["hero"] == "down"):
+                text("Battle starts in:\n30s", 640, 24, 18)     # and nothing else before the first troop
+            elif not self.plain:
                 text("Surrender", 95, 565)
-            if fight["landed"] or not self.plain:
+            if fight["landed"] or fight["hero"] == "down":
                 text("Overall Damage", 0.926 * W, 545, 18)
                 text(f"{int(fight["percent"])}%", 0.966 * W, 569, 20)
-            for card, end in self.card_places():
+            for card, middle in () if self.dark else self.card_places():
                 full = card == "hero" and fight["hero"] == "ready" or card != "hero" and fight["cards"][card]
-                right = end * W
-                colour = (40, 120, 160) if card == "hero" else OTHER if self.mixed and card == len(fight["cards"]) - 1 else PEKKA
-                up = 6 * (card == self.selected)
-                d.rectangle((right - 66, 615 - up, right + 8, 709 - up), colour if full else tuple(c // 3 for c in colour),
-                            (255, 255, 255) if up else (20, 20, 20), 2)
-                if card != "hero" and fight["cards"][card] and self.counters:
-                    words = f"x{fight["cards"][card]}"
-                    text(words, right - d.textlength(words, font_of(20)) / 2, 627 - up, 20)
+                used = not full and card not in fight["dead"]
+                x, up = middle * W, 14 * (card == self.selected or used)
+                colour = (40, 120, 160) if card == "hero" else OTHER if self.mixed and card == len(self.camps) - 1 else PEKKA
+                if card in fight["dead"]:
+                    colour = (105, 105, 105)
+                d.rectangle((x - 37, 615 - up, x + 37, 709 - up), colour, (255, 255, 255) if card == self.selected else (20, 20, 20),
+                            9 if card == self.selected else 2)
+                if used:                                    # as a button for its ability, it looks different
+                    colour = tuple(min(255, c + 90) for c in colour)
+                    d.rectangle((x - 37, 615 - up, x + 37, 709 - up), colour, (20, 20, 20), 2)
+                for n in range(4):                          # its picture
+                    grey = card in fight["dead"]
+                    d.rectangle((x - 24 + 13 * n, 632 - up, x - 18 + 13 * n, 694 - up), (225, 225, 225) if grey else
+                                tuple(min(255, c * 2 + 60) for c in colour) if self.mixed and colour == OTHER else (240, 215, 170))
+                if card == self.selected and card != "hero":        # it rises a little, and the strip shows
+                    d.rectangle((x - 15, 588, x + 15, 591), (200, 40, 220))
+                if card in fight["marks"]:                  # the strip of its ability
+                    d.rectangle((x - 30, 584, x + 30, 592), (200, 40, 220))
+            if self.offers_speed():
+                d.rectangle((0.942 * W, 0.594 * H, 0.993 * W, 0.692 * H), (120, 215, 60), (60, 110, 30), 3)
+                text(f"{fight["speed"]}x", 0.967 * W, 0.639 * H, 22)
             if self.state == "night confirm":
                 text("Do you really want to end the battle?", 640, 300)
                 text("Okay", 750, 440)
         self.picture = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
+        if self.icons and self.state in ("builder base", "night menu") and not clouds:
+            draw_icon(self.picture, "builder base")
         return self.picture

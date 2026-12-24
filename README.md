@@ -18,6 +18,9 @@ It changes nothing in the files of the game and never asks for a password.
   as you want, and as much loot. It never spends gems. It buys walls four at a time, which takes as long as one, and says how
   many are left and how long they take. Once none is left, all your builders can work, if you want that. Once an hour it also
   empties the mines, collectors and drills.
+- If you want that, it also attacks in the Builder Base, with an army of Super P.E.K.K.As: all around both bases, four
+  times as fast once the game offers that, and it empties the elixir cart between the attacks. It stops when both storages there are full,
+  after the attacks you set, or when the star bonus is reached.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows
   every village live and the loot of each battle of the last hour, starts and stops all of them or just one, and counts what
   they bring, over a whole night. While you play in one of the windows, the bot waits in the others, and then goes on with
@@ -62,7 +65,7 @@ Python 3.13 with PySide6, OpenCV and RapidOCR.
   charts and tables.
 - `cocfarm/session.py`: runs the bot behind it, one for each window of the game. `farm.py`: what the pages know about one of
   them. `bot.py`: the farming loop. `pages.py`: goes from one page of the game to the next as fast as the game does.
-  `battle.py`: one attack.
+  `battle.py`: one attack. `builder.py`: the attacks in the Builder Base.
 - `cocfarm/upgrades.py` and `walls.py`: what the loot goes into between two attacks. `buildlist.py`: the Build menu of the
   game.
 - `cocfarm/screen.py`: turns text on the screen into a state, a button and numbers. `window.py`: pictures and input.

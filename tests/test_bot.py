@@ -1062,7 +1062,7 @@ def test_asks_for_help_when_it_does_not_find_the_boat():
     game = FakeGame([RICH], boat=(0.2, 0.2))
     bot, reason = play(game, keep_trying=False)
     assert bot.problem and "Take the boat to your village" in reason and not game.attacked
-    assert sum(state == "builder base" for state, _, _ in game.taps) == 3
+    assert len({(x, y) for state, x, y in game.taps if state == "builder base"}) > 5      # it has looked at several places
 
 
 def test_only_watches_a_battle_the_player_started():

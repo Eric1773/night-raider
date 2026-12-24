@@ -1,4 +1,6 @@
 """The Builder Base, against the pretend game."""
+import math
+
 import cv2
 import pytest
 
@@ -26,17 +28,55 @@ def test_stays_in_the_village_as_long_as_the_player_has_not_asked_for_it():
 
 
 def test_all_super_pekkas_land_together_with_the_hero_and_use_their_abilities():
-    for machine in ("left", "right"):
-        game = BuilderGame([RICH], machine=machine, strength=0.3)
-        play(game, builder="between", builder_attacks=1, max_attacks=1)
-        fight = game.battles[0]
-        first = [(x, y) for half, x, y in fight["spots"] if half == 1]
-        assert len(first) == 6 and max(x for x, _ in first) - min(x for x, _ in first) < 0.2
-        assert sum(half == 2 for half, *_ in fight["spots"]) == 5       # three are left, and two come
-        assert fight["hero"] == "down" and fight["machine"] >= 1 and fight["overcharged"] >= 6
+    game = BuilderGame([RICH], strength=0.3)
+    play(game, builder="between", builder_attacks=1, max_attacks=1)
+    fight = game.battles[0]
+    assert sum(half == 2 for half, *_ in fight["spots"]) == 5           # three are left, and two come
+    # the ability of the hero is used, that of the others comes by itself when they die
+    assert fight["hero"] == "down" and fight["machine"] >= 1 and not fight["overcharged"]
 
 
-@pytest.mark.parametrize("army", [{"mixed": True}, {"army": (1, 1, 5, 1)}])
+@pytest.mark.parametrize("camps", [6, 4])
+def test_both_bases_are_attacked_from_all_around(camps):
+    game = BuilderGame([RICH], army=(1,) * camps)
+    play(game, builder="between", builder_attacks=1, max_attacks=1)
+    for half, many in (1, camps), (2, 5):                   # three are left, and two come
+        angles = sorted(math.degrees(math.atan2(y - 0.42, x - 0.5)) for h, x, y in game.battles[0]["spots"] if h == half)
+        gaps = [b - a for a, b in zip(angles, angles[1:])] + [angles[0] + 360 - angles[-1]]
+        assert len(angles) == many and max(gaps) < 540 / many
+
+
+def test_plays_the_rest_of_a_battle_four_times_as_fast():
+    game = BuilderGame([RICH], strength=0.2)
+    play(game, builder="between", builder_attacks=1, max_attacks=1)
+    assert game.battles[0]["pressed"] == [(1, 4), (2, 4)] and game.battles[0]["total"] == 200
+
+
+def test_on_the_second_base_the_hero_lands_first():
+    game = BuilderGame([RICH])
+    play(game, builder="between", builder_attacks=1, max_attacks=1)
+    assert game.battles[0]["order"][0] != "hero" and game.battles[0]["order"].index("hero", 7) == 7
+
+
+def test_empties_the_elixir_cart_wherever_the_map_ends(capsys):
+    game = BuilderGame([RICH], day=(8, 8), hides=True, starts_there=False)
+    bot, _ = play(game, builder="only", builder_attacks=7, max_minutes=600)
+    assert len(game.battles) == 7 and game.night_elixir == bot.builder.elixir + 150_000 == 150_000 + 975_000 + 600_000
+    assert len(game.cart_tries) == 3 and not any(game.cart_tries[1:])   # once found, it knows the place by the pier
+    game = BuilderGame([RICH])
+    play(game, builder="between", builder_attacks=1, max_attacks=1, collect=False)
+    assert game.night_elixir == 150_000                     # it may only look for the cart, to find the ship beside it
+
+
+def test_stops_when_both_storages_are_full():
+    game = BuilderGame([RICH], day=(8, 8), hides=True)
+    game.most, game.most_gold = 1_300_000, 700_000
+    _, reason = play(game, builder="only", builder_attacks=0, max_minutes=600)
+    assert reason == "Both storages of the Builder Base are full." and game.night_gold == 700_000 and game.night_elixir == 1_300_000
+    assert len(game.battles) < 12
+
+
+@pytest.mark.parametrize("army", [{"mixed": True}, {"mixed": True, "army": (1,) * 4}])
 def test_with_another_army_it_does_not_start_a_second_battle(army, capsys):
     game = BuilderGame([RICH], **army)
     called = []
@@ -68,10 +108,28 @@ def test_goes_on_after_the_connection_was_lost_in_a_battle(cut, others):
     assert len(game.battles) >= 1 and len(game.attacked) == 1 and game.trips == (1 if "reloads_there" in others else 2)
 
 
+@pytest.mark.parametrize("there", [True, False])
+def test_goes_on_after_the_player_was_there_on_another_device(there):
+    game = BuilderGame([RICH], cut=lambda g: g.night and g.night["landed"] and len(g.battles) == 1, offline=1, reloads_there=there,
+                       why="Another device is connecting to this Village", day=(8, 8), hides=True, icons=True)
+    _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, resume_minutes=1)
+    assert reason == "2 attacks in the Builder Base done." and len(game.battles) == 3 and not game.attacked
+
+
 def test_closes_a_message_on_arrival():
     game = BuilderGame([RICH], greets="Your base was attacked!")
     play(game, builder="between", builder_attacks=1, max_attacks=1)
     assert len(game.battles) == 1 and len(game.attacked) == 1
+
+
+@pytest.mark.parametrize("sees_x", [True, False])
+def test_leaves_the_page_behind_attack_without_quitting_the_game(sees_x, monkeypatch):
+    if not sees_x:
+        monkeypatch.setattr(screen, "night_x", lambda image: None)
+    game = BuilderGame([RICH])
+    game.state = "night menu"                               # as a player left it. The pretend game fails if it is told to quit
+    play(game, builder="never", max_attacks=1)
+    assert not game.battles and len(game.attacked) == 1 and not game.quits
 
 
 def test_only_there_until_its_time_is_over():
@@ -121,8 +179,8 @@ def test_when_no_side_takes_troops_the_village_still_gets_its_battles():
     assert len(game.battles) == 1 and len(game.attacked) == 2 and not bot.problem
 
 
-def test_drops_the_troops_also_when_their_counters_cannot_be_read():
-    game = BuilderGame([RICH], counters=False)
+def test_drops_the_troops_also_when_their_cards_cannot_be_seen():
+    game = BuilderGame([RICH], dark=True)
     play(game, builder="between", builder_attacks=1, max_attacks=1)
     assert len(game.battles) == 1 and game.battles[0]["total"] == 200
 
@@ -170,6 +228,24 @@ def test_left_in_the_builder_base():
     game = BuilderGame([RICH], starts_there=True)
     play(game, max_attacks=1)
     assert not game.battles and len(game.attacked) == 1
+
+
+def test_knows_the_builder_base_by_its_button_when_the_bonus_is_there():
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True)
+    _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600)
+    assert reason == "2 attacks in the Builder Base done." and len(game.battles) == 2 and not game.attacked
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True)
+    play(game, max_attacks=1)                               # it takes the boat home, and presses nothing else before that
+    assert len(game.attacked) == 1 and not game.battles
+    game.icons = False
+    assert screen.which_base(game.grab()) is None
+
+
+@pytest.mark.parametrize("wide", [962, 1920])
+def test_the_button_looks_the_same_in_a_window_of_any_size(wide):
+    game = BuilderGame([RICH], icons=True, starts_there=True)
+    small = cv2.resize(game.grab(), (wide, wide * 9 // 16), interpolation=cv2.INTER_AREA)
+    assert screen.which_base(small) == screen.which_base(small // 3) == "builder base"
 
 
 def test_stops_there_when_the_player_wants_it_to():

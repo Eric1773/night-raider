@@ -5,18 +5,22 @@ fight on, together with a few more. Nothing is stolen from anybody: the game pay
 upgrade there and never presses anything that costs gems.
 
 The army is meant to be all Super P.E.K.K.As (the game also calls them Power P.E.K.K.A). They are so large that each camp holds
-one, so every card on the troop bar says x1, and all of them look alike. The bot cannot fill the camps itself: with another army it
-finishes the battle that has begun, starts no other one, and says why."""
-import random
+one, so there is one card for each, and all of them look alike. The bot cannot fill the camps itself: with another army it finishes
+the battle that has begun, starts no other one, and says why.
+
+The cards there have no counters. What the bot goes by was seen in real battles: a card that is there has a picture, a dead troop is
+grey, and above a troop that has landed there is a purple strip until its ability is used."""
+import math
 import re
 
 import cv2
 
 from . import screen
-from .battle import CARD, SIDES, ZOOM, along, left_at
+from .battle import ZOOM
 from .screen import BATTLE, BUILDER_BASE, BUILDER_MENU, HOME, MENU, UNKNOWN
 from .stop import Problem, Stop
 
+STAR = 50                               # percent of a base that bring a star, and with it gold
 TRIES = 3                               # to find the boat, or problems there, before it stays in the village for this run
 CROSSING = 15                           # seconds that the way there may take
 HIDDEN = 0.87                           # the lower edge of the village has buttons in front of it
@@ -31,45 +35,75 @@ VILLAGE_MENU = "ranked", "multiplayer", "single player", "practice"     # only t
 MINES = 3600                            # seconds until it empties the mines there again
 BLANK = 3                               # looks without the counter of the stars: it is gone once the bonus is there
 
-MIDDLE, CARD_Y = 0.023, 0.93            # of a card on the troop bar: so far left of the end of its counter, and its height
-FACE = 0.052, 0.89, 0.965               # the picture on a card: its width, top and bottom
+CARTS = 3                               # attacks between two visits to the elixir cart, which gets more with each attack
+TO_CART = (0.87, 0.30), (0.87, 0.78)    # from the forest on the right: the cart lies beside the ship, above the picture
+CART_AT = [(0.738, y) for y in (0.33, 0.29, 0.49, 0.41, 0.37, 0.45, 0.25, 0.53)]      # the map ends elsewhere each time
+PIER = 0.006, -0.169, 0.098, -0.032     # around the pier behind the cart, from the cart: by it the cart is found the next times
+SHIP = 0.131, -0.100                    # from the cart to the ship that goes back to the village
+BELOW_GEMS = 0.26                       # nothing on the map is pressed on the right side above this height
+CART_X = 0.838, 0.100                   # of the window that opens there
+FULL = 2                                # times that nothing came in, before a storage counts as full
+
+HERO, FIRST, STEP, CARD_Y = 0.168, 0.242, 0.0659, 0.92          # where the cards are
+CARDS, CAMPS, MORE = 10, 6, 2           # places on the troop bar; how many are assumed when none can be seen
+FACE = 0.02, 0.875, 0.965               # of the picture on a card: half its width, top and bottom
 ALIKE = 26                              # the most by which the pictures of two cards of the same troop differ
-SIZES = (1.0, 1.12, 0.88)               # how far from the middle the troops land, compared to the village
-MIDST = (0.5, 0.42)
-STAGE_GAP = 2                           # seconds of something else on the screen before the second half
-CLOUDS = 45                             # and at most, before it counts as another screen
-BLIND = 12                              # seconds without any counter before it drops the troops where cards usually are
-AGAIN = 8                               # seconds until it tries once more when nothing has landed on any side
-OVERCHARGE = (18, 40)                   # seconds after they landed: a P.E.K.K.A has one, the second press is for a lost one
-MACHINE = 25                            # seconds between two abilities of the hero: they get stronger while they load
+CHOSEN, CHANGED = 25, 42                # a card that has been selected differs so much from before, one that was used more
+STRIP, HERO_STRIP = 0.15, 0.03          # part of the space above a card that is purple when its troop is on the map. A troop that
+                                        # is only selected has a little of it, and in front of that of the hero is its health
+
+MIDST = 0.5, 0.42
+ROUND = 0.40, 0.36                      # the circle around the base on which the troops land
+INWARDS = 1.15, 1.0, 0.88, 0.76, 0.66, 0.56                     # each place is tried from outside in: the red area is different
+SIDES = ((0.91, 0.50), (0.73, 0.73)), ((0.62, 0.06), (0.91, 0.42)), ((0.10, 0.50), (0.26, 0.73)), ((0.13, 0.42), (0.40, 0.06))
+DEPTHS = 1.25, 1.1, 0.97, 0.85, 0.74, 0.64
+BLIND = 6                               # seconds without any card before it presses where cards usually are
+CLOUDS = 45                             # seconds of something else on the screen before it counts as another screen
+SECOND = 20                             # seconds that the first base stands at least
+MACHINE = 9, 13                         # seconds until the first ability of the hero, and between two
+FASTER = 0.967, 0.643                   # the button that says 1x or 4x
+FASTER_BOX = 0.94, 0.61, 0.99, 0.68
 IDLE = 40                               # seconds without any damage until it ends the battle
 LONGEST = 540                           # seconds that a battle can take with both halves
 
 
+def cut(image, x: float, half: float, top: float, bottom: float):
+    high, wide = image.shape[:2]
+    return image[int(top * high):int(bottom * high), max(0, int((x - half) * wide)):int((x + half) * wide)]
+
+
+def card_at(image, x: float) -> str:
+    """What is at this place of the troop bar: a "troop", a "dead" one, or nothing."""
+    face = cut(image, x, *FACE)
+    grey = cv2.cvtColor(face, cv2.COLOR_BGR2GRAY)
+    if grey.std() < 35 or grey.mean() < 65:
+        return ""
+    return "troop" if cv2.cvtColor(face, cv2.COLOR_BGR2HSV)[..., 1].mean() > 40 else "dead"
+
+
 def same_troop(image, places) -> bool:
     """All cards at these places of the troop bar show the same picture."""
-    high, wide = image.shape[:2]
-    width, top, bottom = FACE
-    faces = []
-    for x in places:
-        left = x - MIDDLE - width / 2
-        face = image[int(top * high):int(bottom * high), max(0, int(left * wide)):int((left + width) * wide)]
-        faces.append(cv2.GaussianBlur(cv2.resize(face, (24, 24), interpolation=cv2.INTER_AREA), (5, 5), 0))
+    faces = [cv2.GaussianBlur(cv2.resize(cut(image, x, *FACE), (24, 24), interpolation=cv2.INTER_AREA), (5, 5), 0) for x in places]
     return all(cv2.absdiff(faces[0], face).mean() < ALIKE for face in faces[1:])
 
 
-def landing(side, size: float, n: int) -> list[tuple[float, float]]:
-    """n places close together in the middle of this side, so that the troops walk as one group."""
-    (x0, y0), (x1, y1) = (tuple(m + (v - m) * size for v, m in zip(at, MIDST)) for at in side)
-    middle = ((x0 * 0.7 + x1 * 0.3, y0 * 0.7 + y1 * 0.3), (x0 * 0.3 + x1 * 0.7, y0 * 0.3 + y1 * 0.7))
-    return [(min(0.97, max(0.03, x)), min(0.74, max(0.05, y))) for x, y in along(middle, max(2, n))][:n]
+def on_map(image, x: float) -> bool:
+    """The troop of this card has landed: the strip of its ability is above it, or, for the hero, its health."""
+    hsv = cv2.cvtColor(cut(image, x, 0.025, 0.81, 0.845), cv2.COLOR_BGR2HSV)
+    return cv2.inRange(hsv, (138, 110, 150), (158, 255, 255)).mean() / 255 > (HERO_STRIP if x == HERO else STRIP)
+
+
+def inside(x: float, y: float) -> tuple[float, float]:
+    """No press lands on a button or beside the window."""
+    return min(0.93, max(0.13, x)), min(0.7, max(0.09, y))
 
 
 class Builder:
     def __init__(self, bot):
         self.bot = bot
-        self.attacks = self.stars = self.gold = 0       # of this run
+        self.attacks = self.stars = self.gold = self.elixir = 0         # of this run
         self.shown = set()                              # pictures that were kept
+        self.pier = None                                # a piece of the map, once the elixir cart was found
         self.here = False                               # the game shows the Builder Base, or a page or a battle that belongs to it
         self.forget()
 
@@ -86,8 +120,10 @@ class Builder:
         self.fought = self.blank = 0                    # attacks of this visit
         self.fresh = False                              # a battle is over, and nobody has looked yet at what it has brought
         self.collected_at, self.looked = float("-inf"), False
-        self.before = None                              # gold before the attack
+        self.before = self.percent = None               # gold before the attack, and what it has destroyed
         self.known = None                               # stars of the day, as last read
+        self.cart_at, self.no_cart = 0, 0               # attacks of this visit when it goes to the cart, and times it was not there
+        self.full = [0, 0]                              # times in a row that no gold and no elixir has come in
 
     # --- when it goes there ---------------------------------------------------------------------------------------
     @property
@@ -122,20 +158,24 @@ class Builder:
             bot.tap(at)
             end = bot.clock() + CROSSING
             bot.wait(3)
-            while (seen := bot.look()).state in (HOME, UNKNOWN) and bot.clock() < end:
-                if seen.state == HOME and not screen.same(bot.frame, before):
-                    break                               # the counter of the stars is only there until the bonus is reached
+            while (seen := bot.look()).state in (HOME, UNKNOWN) and bot.clock() < end and not (
+                    seen.state == HOME and self._other_base(before)):
                 bot.wait(1)
-            if seen.state != HOME or not screen.same(bot.frame, before):
+            if seen.state != HOME or self._other_base(before):
                 self.visiting = True
                 self.here = seen.state in (HOME, BUILDER_BASE)
                 return
-        self.here = again or bot.look().state == BUILDER_BASE
+        self.here = again or bot.look().state == BUILDER_BASE or screen.which_base(bot.frame) == BUILDER_BASE
         if self.here:                                   # the game was loaded again, there and not in the village
             self.visiting = True
             return
         self._show("builder_boat.png")
         self.hold("I do not find the boat that goes there.")
+
+    def _other_base(self, before) -> bool:
+        """The game does not show the village any more. The counter of the stars is only there until the bonus is reached."""
+        shown = screen.which_base(self.bot.frame)
+        return shown == BUILDER_BASE or shown is None and not screen.same(self.bot.frame, before)
 
     def _find_boat(self, drags=DRAGS) -> tuple[float, float] | None:
         bot = self.bot
@@ -178,10 +218,13 @@ class Builder:
         """The same page, but by what is known here: without the counter of the stars the Builder Base looks like the village, and
         during its battles there may be no button that the bot knows."""
         state = seen.state
-        if self.here and state == HOME:
+        shown = screen.which_base(self.bot.frame) if state in (HOME, BUILDER_BASE) else None
+        if shown == HOME and self.here:
+            self.here, state = False, HOME
+        elif shown == BUILDER_BASE or self.here and state == HOME:
             state = BUILDER_BASE
-        elif state == UNKNOWN and self.searching is not None and (screen.bar_counts(seen.words) or self.battle and any(
-                "overall damage" in w.key for w in seen.words)):
+        elif state == UNKNOWN and self.searching is not None and any(
+                part in w.key for w in seen.words for part in ("battle starts", "battle ends", "overall damage")):
             state = BATTLE
         elif self.here and state == MENU and any(word in w.key for w in seen.words for word in VILLAGE_MENU):
             self.here, self.slips = False, self.slips + 1
@@ -218,7 +261,7 @@ class Builder:
         stars = screen.stars_of_the_day(seen.words) or screen.read_stars(bot.reader, bot.frame)
         if self.battle:
             self._count(None)
-        if stars is None and not self.looked:           # that can also be the village, which has the same buttons
+        if stars is None and not self.looked and screen.which_base(bot.frame) is None:          # that can also be the village, which has the same buttons
             self.looked = True
             if self._find_boat(DRAGS[:1]):
                 self.here = False
@@ -232,6 +275,10 @@ class Builder:
             self.collected_at = bot.clock()
             if cfg.collect and bot._collect(None):
                 return True
+        if cfg.collect and self.no_cart < TRIES and self.fought >= self.cart_at:
+            self.cart_at = self.fought + CARTS
+            self._cart()
+            return True
         if stars is None and not self.only and cfg.builder_bonus and self.blank < BLANK:
             self.blank += 1
             bot.wait(1)
@@ -254,11 +301,95 @@ class Builder:
     def _enough(self, stars) -> str:
         """Why it does not attack there again now, if that is so."""
         cfg = self.bot.cfg
+        if min(self.full) >= FULL:
+            return "Both storages of the Builder Base are full."
         if cfg.builder_attacks and self.fought >= cfg.builder_attacks:
             return f"{self.fought} attack{"s" * (self.fought != 1)} in the Builder Base done."
         if cfg.builder_bonus and not self.only and (stars is None or stars[0] >= stars[1]):
             return "The star bonus of the Builder Base is reached."
         return ""
+
+    def _cart(self) -> None:
+        """The elixir for the attacks lies in a cart beside the ship. It costs nothing to collect it."""
+        bot = self.bot
+        before = screen.read_storages(bot.reader, bot.frame)
+        bot.game.zoom_out()
+        bot.wait(1)
+        for _ in range(2):                              # one is mostly enough, and with more the cart can leave the picture
+            bot.drag(*TO_CART)
+            bot.wait(1.2)
+            words = self._open_cart(bot.game.grab())
+            if words is not None:
+                break
+        if words is None:
+            self.no_cart, self.pier = self.no_cart + 1, None
+            self._show("builder_cart.png")
+            return
+        self.no_cart = 0
+        pressed, left = 0, []
+        for _ in range(TRIES):
+            bar = [w for w in words if w.y > 0.75]      # above it there are names of other players, which can say anything
+            left = [w.text.replace(" ", "") for w in bar if w.y < 0.88 and "/" in w.text]
+            if left and left[0].startswith("0/"):
+                break
+            button = screen.find(bar, "collect", x=(0.65, 0.82), y=(0.78, 0.9))
+            if button and not screen.about_money(bar):
+                bot.tap(button)
+                pressed += 1
+            bot.wait(2)
+            words = bot.reader.words(bot.game.grab())
+        bot.tap(CART_X)
+        bot.wait(1.5)
+        bot.frame = bot.game.grab()
+        after = screen.read_storages(bot.reader, bot.frame)
+        if before and after:
+            came = max(0, after[1] - before[1])
+            if came:
+                self.elixir, self.full[1] = self.elixir + came, 0
+                bot.log(f"The elixir cart had {came:,} builder elixir.")
+            elif pressed and left and not left[0].startswith("0/"):
+                self.full[1] += 1
+
+    def ships(self):
+        """Where the ship to the village can be. It lies beside the elixir cart, which the bot has to find first."""
+        bot = self.bot
+        for _ in range(4):
+            bot.drag(*TO_CART)
+            bot.wait(1.2)
+            image = bot.game.grab()
+            at = self._see_pier(image) if self.pier is not None else []
+            if not at and self.pier is None and self._open_cart(image) is not None:
+                bot.tap(CART_X)
+                bot.wait(1.5)
+                at = self._see_pier(bot.game.grab())
+            if at and at[0][1] + SHIP[1] > BELOW_GEMS:  # higher up there is the button that sells gems
+                yield at[0][0] + SHIP[0], at[0][1] + SHIP[1]
+        yield 0.787, 0.365
+
+    def _open_cart(self, image):
+        """What its window says, or None. A press on anything else there only selects it."""
+        bot, (left, top, right, bottom) = self.bot, PIER
+        high, wide = image.shape[:2]
+        for x, y in CART_AT if self.pier is None else self._see_pier(image):
+            bot.tap((x, y))
+            bot.wait(1.5)
+            bot.frame = bot.game.grab()
+            words = bot.reader.words(bot.frame)
+            if any("elixir cart" in w.key for w in words):
+                self.pier = image[max(0, round((y + top) * high)):round((y + bottom) * high),
+                                  round((x + left) * wide):round((x + right) * wide)].copy()
+                return words
+        return None
+
+    def _see_pier(self, image) -> list[tuple[float, float]]:
+        """Where the cart must be, by the pier behind it. The map can be a little larger or smaller than the last time."""
+        best, (high, wide) = (0.7, None), image.shape[:2]
+        for size in (0.84, 0.88, 0.92, 0.96, 1, 1.04, 1.08, 1.12, 1.16):
+            _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(image, cv2.resize(self.pier, None, fx=size, fy=size),
+                                                                  cv2.TM_CCOEFF_NORMED))
+            if score > best[0]:
+                best = score, (x / wide - PIER[0] * size, y / high - PIER[1] * size)
+        return [best[1]] if best[1] and 0.05 < best[1][0] < 0.95 and 0.15 < best[1][1] < 0.75 else []
 
     def left(self) -> None:
         """The boat has arrived in the village."""
@@ -275,8 +406,16 @@ class Builder:
         self.fresh, had, gold = False, self.known, self.before
         won = stars[0] - had[0] if stars and had and stars[0] > had[0] else 0
         now = self._gold()
+        for _ in range(5):                              # the game counts it up while it can be read already
+            self.bot.wait(1)
+            self.bot.frame = self.bot.game.grab()
+            last, now = now, self._gold()
+            if now == last:
+                break
         paid = now - gold if now is not None and gold is not None and 0 < now - gold < screen.MOST_LOOT else 0
         self.stars, self.gold = self.stars + won, self.gold + paid
+        if now is not None and gold is not None and self.percent and self.percent >= STAR:
+            self.full[0] = self.full[0] + 1 if now == gold else 0
         says = [f"{won} star{"s" * (won != 1)} for the bonus"] * bool(won) + [f"{paid:,} builder gold"] * bool(paid)
         if says:
             self.bot.log(f"The Builder Base paid {" and ".join(says)}." + (f" Bonus: {stars[0]}/{stars[1]}." if stars else ""))
@@ -285,7 +424,11 @@ class Builder:
         """The page with "Find Now!"."""
         self._show("builder_menu.png")
         if not self.here or self.held:                  # the player has opened it, or there is nothing to do any more
-            self.bot.press("back")
+            at = screen.night_x(self.bot.frame)
+            if at:                                      # one press of the back key closes the page and asks whether to quit
+                self.bot.tap(at)
+            else:
+                self.bot.press("back")
             self.bot.wait(2)
             return
         self.searching = self.bot.clock()
@@ -317,6 +460,7 @@ class Builder:
         percent = percent if percent is not None else battle.percent
         self.bot.log(f"Builder Base: attack {self.attacks} over"
                      + (f", {percent}% destroyed" if percent is not None else "") + ", both halves" * (battle.half > 1) + ".")
+        self.percent = percent                          # of the last battle
         self.useless = self.useless + 1 if percent == 0 else 0
         if battle.wrong and self.bot.cfg.builder_pekka:
             self.hold(battle.wrong)
@@ -331,66 +475,71 @@ class Fight:
         self.builder, self.bot = builder, builder.bot
         self.tap, self.wait, self.clock = self.bot.tap, self.bot.wait, self.bot.clock
         self.begun = self.on_screen = self.clock()
-        self.half, self.wrong = 1, ""
+        self.half, self.wrong, self.camps = 1, "", CAMPS
         self.percent, self.changed_at = None, self.clock()
         self.landed = 0                                 # cards that were used, in both halves
-        self.read = self.told = False                   # whether counters were ever read, and whether the player knows of it
         self._new_half()
 
     def _new_half(self) -> None:
-        self.places = [(side, size) for size in SIZES for side in random.sample(SIDES, len(SIDES))]
-        self.failed, self.next_try = 0, 0.0
-        self.cards, self.down = [], {}                  # where the counters are, and when each of these cards was used
-        self.first_at, self.pressed_at, self.overcharged = None, 0.0, 0
         self.half_since, self.ready = self.clock(), False
+        self.cards, self.hero, self.before = [], False, None    # what there is to drop, and the picture before that
+        self.missing, self.rounds, self.machine = [], 0, False
+        self.first_at, self.next_ability = None, 0.0
+        self.fast, self.faster = False, 0               # whether it runs at 4x, and presses for that
 
     def go(self) -> None:
         """Until it is over, or the screen shows something for the loop of the bot."""
-        bot, gap_from = self.bot, None                  # since when something else is on the screen
+        bot = self.bot
         while True:
             seen = self.builder.sees(bot.look())
             now = self.clock()
             if seen.state != BATTLE:
                 if seen.state == UNKNOWN and not seen.reason and now - self.on_screen < CLOUDS:
-                    gap_from = now if gap_from is None else gap_from
-                    self.wait(0.5)
+                    self.wait(0.4)
                     continue
                 return
             if now - self.begun > LONGEST:
                 raise Problem("The battle in the Builder Base did not finish, so I stopped.")
-            gap = gap_from is not None and now - gap_from >= STAGE_GAP
-            self.on_screen, gap_from = now, None
+            self.on_screen = now
+            percent = self._damage(seen.words)
+            again = percent is not None and self.percent is not None and percent < self.percent - 20
+            if self.half == 1 and self.first_at and now - self.first_at > SECOND and (
+                    again or any("battle starts" in w.key for w in seen.words)):
+                self._next_half()                       # its counter of the damage begins again
+                continue
+            if percent not in (None, self.percent):
+                self.percent, self.changed_at = percent, now
             if not self.ready:
                 bot.game.zoom_out()
                 self.wait(ZOOM)
                 self.ready = True
                 continue
-            percent, bar = self._damage(seen.words), self._bar()
-            again = percent is not None and self.percent is not None and percent < self.percent - 20
-            if self.half == 1 and self.down and (gap and (bar or not self.cards) or self._returned(bar) or again):
-                self._next_half()                       # its counter of the damage begins again
+            if not self.cards and not self._look_at_cards():
+                self.wait(0.4)
                 continue
-            if percent not in (None, self.percent):
-                self.percent, self.changed_at = percent, now
-            if self.failed >= 3 * len(self.places):
-                self.builder.hold("my troops do not land there.")
+            if self.first_at is None and self.rounds and self.percent:      # the cards cannot be seen, but something falls
+                self._first_landed()
+                self.missing, self.machine = [], True
+            if self.rounds < len(SIDES) and (self.first_at is None or self.missing or self.hero and not self.machine):
+                self._drop()
+                continue
+            if self.first_at is None:
+                if self.half == 1:
+                    self.builder.hold("my troops do not land there.")
                 if not seen.button:
                     raise Problem("My troops do not land in the Builder Base.")
                 bot.pages.turn(seen)
                 return
-            if bar and now >= self.next_try:
-                self._drop(bar)
-                continue
-            if not bar and not self.down and now - self.half_since > BLIND:
-                self._drop_blind()
-                continue
-            self._abilities()
-            if self.down and self.percent is not None and not bar and seen.button and \
+            self._speed(seen.words)
+            if self.hero and now > self.next_ability:   # its card is the button for the ability, which loads again and again
+                self.next_ability = now + MACHINE[1] / (4 if self.fast else 1)
+                self.tap((HERO, CARD_Y))
+            if self.percent is not None and seen.button and \
                     self.clock() - max(self.changed_at, self.first_at) > max(IDLE, bot.cfg.end_when_idle_seconds):
                 bot.log("Nothing is being destroyed any more, ending the battle in the Builder Base.")
                 bot.pages.turn(seen)
                 return
-            self.wait(0.7)
+            self.wait(0.6)
 
     def _next_half(self) -> None:
         self.half += 1
@@ -398,106 +547,146 @@ class Fight:
         self.bot.log("The first base is destroyed. The second half begins.")
         self._new_half()
 
-    def _returned(self, bar) -> bool:
-        """Cards that were used are there again, without clouds in between that the bot has seen."""
-        return sum(any(abs(x - at) < 0.02 for at in self.down) for x in bar) > len(self.down) / 2 \
-            and self.clock() - min(self.down.values()) > 20
-
     @staticmethod
     def _damage(words) -> int | None:
         found = [int(w.text[:-1]) for w in words if w.x > 0.8 and 0.6 < w.y < 0.9 and re.fullmatch(r"\d{1,3}%", w.text)]
         return max(found) if found else None
 
-    def _bar(self) -> dict[float, int]:
-        """The cards that are not used yet: where their counters end, and what they say."""
-        bot = self.bot
-        left = screen.counters(bot.reader, bot.frame, self.cards)
+    # --- what there is to drop ---------------------------------------------------------------------------------------
+    def _look_at_cards(self) -> bool:
+        """Which troops can be dropped in this half. Those that have died in the first one are grey."""
+        image = self.bot.frame = self.bot.game.grab()
+        places = [FIRST + STEP * i for i in range(CARDS)]
+        there = [x for x in places if card_at(image, x)]
+        self.cards = [x for x in there if card_at(image, x) == "troop"]
+        self.hero = card_at(image, HERO) == "troop"
         if not self.cards:
-            for at, n in screen.bar_counts(screen.read_battle(bot.reader, bot.frame)).items():
-                if not left_at(left, at):
-                    left[at] = n
-        self.read = self.read or bool(left)
-        self.cards += [at for at in left if all(abs(at - known) > 0.02 for known in self.cards)]
-        return dict(sorted(left.items()))
+            if self.clock() - self.half_since < BLIND:
+                return False
+            self.bot.log("I see no troops for the second half. I try the places where they may be." if self.half == 2 else "I cannot "
+                         "see the troop bar of the Builder Base. I drop what may be there. A larger game window can help.")
+            self.cards, self.hero = places[:self.camps + MORE * (self.half - 1)], True
+        elif self.half == 1:
+            self.camps = len(there)
+            if not same_troop(image, self.cards):
+                self.wrong = ("your army there is not all Super P.E.K.K.As. Fill every camp with one of them, then press Stop and "
+                              "Start farming.")
+                self.bot.trace("Builder Base: the cards of the army do not look alike")
+        self.before = self._faces()
+        return True
 
-    # --- dropping the troops ---------------------------------------------------------------------------------------
-    def _drop(self, bar: dict[float, int]) -> None:
-        """Each card gets its place on the side that comes first now. Another one comes first when nothing has landed."""
-        if self.half == 1 and not self.down and not self.failed:
-            self._look_at_army(bar)
-        side, size = self.places[0]
-        spots = landing(side, size, len(bar))
-        if self.failed or self.down:                    # something else can be in the way at the same place
-            random.shuffle(spots)
-        for (x, n), spot in zip(bar.items(), spots):
-            self._use(x - MIDDLE, spot, min(n, 30))
-        self.wait(0.3)
+    def _faces(self) -> dict:
+        return {x: cv2.GaussianBlur(cut(self.bot.frame, x, 0.027, 0.86, 0.985), (5, 5), 0) for x in (*self.cards, HERO)}
+
+    def _changed(self) -> dict[float, float]:
+        """How much each card differs from its picture before the drop."""
+        now = self._faces()
+        return {x: float(cv2.absdiff(self.before[x], now[x]).mean()) for x in now}
+
+    # --- dropping the troops -----------------------------------------------------------------------------------------
+    def _drop(self) -> None:
+        """One troop after another lands in a circle all the way around the base. On the first base the hero comes last, on the
+        second one first. What is still missing gets places of its own at the next side then."""
+        side = SIDES[self.rounds]
+        if self.first_at:
+            if self.hero and not self.machine:
+                self._drop_hero(side)
+            for n, card in enumerate(self.missing):
+                self._use(card, [self._spot(side, 0.2 + 0.6 * (n + 0.5) / len(self.missing), depth) for depth in DEPTHS])
+        elif not self.rounds:
+            if self.half == 2:
+                self._drop_hero(side)
+            self._circle()
+            if self.half == 1:
+                self._drop_hero(side)
+        else:
+            self._use(self.cards[(self.rounds - 1) % len(self.cards)], ())
+            for depth in DEPTHS:                        # the game selects the next card by itself when one has landed
+                with self.bot.game.turn:
+                    for n in range(7):
+                        self.tap(self._spot(side, 0.12 + 0.76 * n / 6, depth))
+            self._drop_hero(side)
+        self.wait(0.6)
         self.bot.frame = self.bot.game.grab()
-        left, now = self._bar(), self.clock()
-        gone = [x for x, n in bar.items() if left_at(left, x) < n]
-        if not gone:
-            self.places.append(self.places.pop(0))
-            self.failed += 1
-            self.next_try = now + (AGAIN if self.failed % len(self.places) == 0 else 0)
-            return
-        self.landed += len(gone)
-        for x in gone:
-            if not left_at(left, x):
-                self.down[x] = now
-        self.next_try = now + 1
-        if self.first_at is None:
-            self.first_at = self.changed_at = self.pressed_at = now
-            for card in self._machine():                # it walks behind the others
-                self._use(card, spots[len(spots) // 2], 1)
-            self.bot.trace(f"Builder Base: {list(bar.values())} on the troop bar, half {self.half}, {len(gone)} landed")
+        self._what_landed()
 
-    def _use(self, card: float, spot, times: int) -> None:
+    def _what_landed(self) -> None:
+        changed, image = self._changed(), self.bot.frame
+        enough = CHOSEN if self.first_at or self.half == 2 else CHANGED
+        self.missing = [x for x in self.cards if changed[x] < enough and not on_map(image, x)]
+        # the change alone does not tell for the hero: its card can also be selected and still wait
+        self.machine = self.machine or on_map(image, HERO)
+        self.rounds += 1
+        if len(self.missing) < len(self.cards) or self.machine:
+            self._first_landed()
+        self.bot.trace(f"Builder Base: half {self.half}, {len(self.cards) - len(self.missing)} of {len(self.cards)} troops landed, hero "
+                       f"{"landed" if self.machine else "missing" if self.hero else "not there"}")
+
+    def _first_landed(self) -> None:
+        self.landed += 1
+        if self.first_at is None:
+            self.first_at = self.changed_at = self.clock()
+            self.next_ability = self.first_at + MACHINE[0]
+
+    def _circle(self) -> None:
+        """One troop after the other. When one has landed, the game selects the next card, which then stands out."""
+        waiting = list(self.cards)
+        for n in range(len(self.cards)):
+            self._look_again()
+            waiting = [x for x in waiting if not on_map(self.bot.frame, x)]
+            if not waiting:
+                return
+            card = self._chosen(waiting)
+            if card is None:
+                card = waiting[0]
+                self._use(card, ())
+            # right above and below the middle, the map ends too early
+            angle = 2 * math.pi * (n + (0.5 if len(self.cards) % 4 == 0 else 0)) / len(self.cards)
+            for depth in INWARDS:
+                self.tap(inside(MIDST[0] + ROUND[0] * math.cos(angle) * depth, MIDST[1] + ROUND[1] * math.sin(angle) * depth))
+                self._look_again()
+                if on_map(self.bot.frame, card) or self._chosen([x for x in waiting if x != card]) is not None:
+                    waiting.remove(card)
+                    break
+
+    def _look_again(self) -> None:
+        self.wait(0.12)
+        self.bot.frame = self.bot.game.grab()
+
+    def _chosen(self, cards) -> float | None:
+        """The card that the game has selected."""
+        changed = self._changed()
+        best = max(cards, key=changed.get, default=None)
+        return best if best is not None and changed[best] > CHOSEN and not on_map(self.bot.frame, best) else None
+
+    def _drop_hero(self, side) -> None:
+        """Only until it is down: every further press can drop one of the others there."""
+        if not self.hero:
+            return
+        self._use(HERO, ())
+        for depth in DEPTHS:
+            self.tap(self._spot(side, 0.5, depth))
+            self._look_again()
+            if on_map(self.bot.frame, HERO):
+                break
+
+    def _speed(self, words) -> None:
+        """Once all troops are down for a while, the game offers to play the rest four times as fast. That costs nothing."""
+        says = {w.text.lower().replace(" ", "") for w in words if abs(w.x - FASTER[0]) < 0.022 and abs(w.y - FASTER[1]) < 0.04}
+        self.fast = "4x" in says
+        if "1x" in says and self.faster < 2 and screen.share(self.bot.frame, FASTER_BOX, (35, 75), saturation=120) > 0.5:
+            self.faster += 1
+            self.tap(FASTER)
+            self.wait(1)
+
+    def _use(self, card: float, spots) -> None:
         with self.bot.game.turn:
             self.tap((card, CARD_Y))
             self.wait(0.15)
-            for _ in range(times):
+            for spot in spots:
                 self.tap(spot)
-        self.wait(0.1)
 
-    def _machine(self) -> list[float]:
-        """The hero has no counter: it is right before the first card that has one, or right after the last."""
-        if not self.cards:
-            return []
-        return [at for at in (min(self.cards) - MIDDLE - CARD, max(self.cards) - MIDDLE + CARD) if 0.1 < at < 0.95]
-
-    def _drop_blind(self) -> None:
-        """No counter can be read: press where cards usually are."""
-        if not self.told:
-            self.told = True
-            self.bot.log("I see no troops for the second half. I drop what may be there." if self.read else "I cannot read the "
-                         "troop bar of the Builder Base. I drop what is there. A larger game window can help.")
-        side, size = self.places[0]
-        cards = [0.2 + CARD * i for i in range(10)]
-        for card, spot in zip(cards, landing(side, size, len(cards))):
-            self._use(card, spot, 1)
-        self.places.append(self.places.pop(0))
-        self.failed, self.half_since = self.failed + 1, self.clock()
-        self.landed += self.failed == 1
-        if self.percent or self.failed == len(SIDES):   # else once more after a while: a side can take no troops
-            self.down = dict.fromkeys((card + MIDDLE for card in cards), self.clock())
-            self.first_at = self.changed_at = self.pressed_at = self.clock()
-
-    def _look_at_army(self, bar: dict[float, int]) -> None:
-        """Whether it is the army that the player wants: one Super P.E.K.K.A in each camp."""
-        if any(n != 1 for n in bar.values()) or not same_troop(self.bot.frame, bar):
-            self.wrong = ("your army there is not all Super P.E.K.K.As. Fill every camp with one of them, then press Stop and "
-                          "Start farming.")
-            self.bot.trace(f"Builder Base: the army looks different, {list(bar.values())}")
-
-    # --- while it goes on -------------------------------------------------------------------------------------------
-    def _abilities(self) -> None:
-        """A card that was used is the button for the ability of its troop."""
-        if self.first_at is None:
-            return
-        now = self.clock()
-        if self.overcharged < len(OVERCHARGE) and now - self.first_at > OVERCHARGE[self.overcharged]:
-            self.overcharged += 1
-            self.bot.taps([(x - MIDDLE, CARD_Y) for x in sorted(self.down)])
-        if now - self.pressed_at > MACHINE:
-            self.pressed_at = now
-            self.bot.taps([(card, CARD_Y) for card in self._machine()])
+    @staticmethod
+    def _spot(side, part: float, depth: float) -> tuple[float, float]:
+        """So far along this side, and so far away from the middle of the base."""
+        return inside(*(m + (a + (b - a) * part - m) * depth for m, a, b in zip(MIDST, *side)))
