@@ -1,7 +1,7 @@
 {
-  "version": "2.9.0",
-  "commit": "8d24dc05804c0964a6584ecfe771fcc94953ad0f",
-  "checksum": "49d07b9936a1fce5282d38119a62f09516965493d386d3e60fc7a233e4384046",
+  "version": "2.9.1",
+  "commit": "aa68c939b29ab1cb68282c0baada59c1412c2e7e",
+  "checksum": "7e8b6a20d1e35eda809c995b56bc24c16caf05efdeb7ebb63b12748de72a8c70",
   "libraries": 1,
-  "says": "New in 2.9: a small window with big numbers for your stream. Says when an account is to start by itself but its game is not open. A new account can take the settings of another one. Buys several walls at once also when a building's sign is beside the question."
+  "says": "New in 2.9.1: with all around, the troops land on other places in every battle, still on every side of the base."
 }
