@@ -1,7 +1,7 @@
 {
-  "version": "2.10.0",
-  "commit": "23530f73b79e7a0be87fe6d0e8b422d0e75615ae",
-  "checksum": "3405f77f2bcf29caa91db1aa66601ad5d1d8d21977fff9b1630e8f5938f6e0a8",
+  "version": "2.10.1",
+  "commit": "19146d39c7cb57ae5a4adf6e680ba2a02ded825a",
+  "checksum": "d72fd0ae736c7d4d361e72fe064ba35f476f40e9b95af5fdce477b05ad01a521",
   "libraries": 1,
-  "says": "New in 2.10.0: can attack in the Builder Base with an army of Super P.E.K.K.As, and can ask your clan for troops. Both are off until you switch them on."
+  "says": "New in 2.10: can attack in the Builder Base with an army of Super P.E.K.K.As, and can ask your clan for troops. Both are off until you switch them on."
 }
