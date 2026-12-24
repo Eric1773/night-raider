@@ -1,7 +1,7 @@
 {
-  "version": "2.12.2",
-  "commit": "56d36d5771ff67dc790a4ac0b031d3b37603d576",
-  "checksum": "13414e927a49a85e8a4e5e52e7326d9aaaff8a472b01731467fc84c3edceb242",
+  "version": "2.12.3",
+  "commit": "5931cc5a100533b9cc5372be535a59961ff4ef6b",
+  "checksum": "c52712ebf96e29df780cd3976a38ba6ccc745f29c6653435ca7217a74b0e6608",
   "libraries": 1,
-  "says": "New in 2.12.2: in the Builder Base the circle goes around the middle of the base, and no troop stays behind."
+  "says": "New in 2.12.3: started in the Builder Base, the bot attacks there at once and does not go to the village first."
 }
