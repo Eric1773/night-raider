@@ -10,7 +10,7 @@ import pytest
 
 from cocfarm import screen, walls
 from cocfarm.accounts import Accounts
-from cocfarm.battle import TILE, Armies, Battle
+from cocfarm.battle import LOWEST, NEARER, SIDES, TILE, TRAIL, Armies, Battle, along, around, tiles
 from cocfarm.bot import Bot
 from cocfarm.config import Config
 from cocfarm.screen import (
@@ -99,8 +99,22 @@ def test_troops_land_all_the_way_around_the_base(troops):
     assert log == [-0.36, 0]                                        # moved up to its end, and back again
     seen = angles(game.dropped)
     gaps = [b - a for a, b in zip(seen, seen[1:] + [seen[0] + 360])]
-    assert len(seen) == sum(troops) and max(gaps) < 45                # at its top is the clock of the battle
+    assert len(seen) == sum(troops) and max(gaps) < 80                # at its top is the clock of the battle
     assert sum(y > 0.75 for _, y in game.dropped) == pytest.approx(0.32 * sum(troops), abs=2)
+
+
+def test_troops_land_on_other_places_each_time():
+    """Still on every side, never on the buttons, and never far inside."""
+    far = lambda at: min(tiles(at, on) for on in TRAIL)
+    draws = [(around(11), around(5, 1.04)) for _ in range(400)]
+    for upper, lower in draws:
+        assert len(upper) == 11 and len(lower) == 5
+        assert all(0.05 < y <= LOWEST for _, y in upper) and all(LOWEST - 0.03 < y <= 1.04 for _, y in lower)
+        assert all(far(at) <= NEARER + 0.2 for at in upper + lower)
+        seen = angles(upper + lower)
+        assert max(b - a for a, b in zip(seen, seen[1:] + [seen[0] + 360])) < 90
+        assert all(min(tiles(at, on) for at in upper) < 26 for side in SIDES for on in along(side, 3)[1:2])
+    assert len({upper[0] for upper, _ in draws}) > 300 and len(around(1)) == len(around(1, 1.04)) == 1
 
 
 def test_an_army_is_known_from_the_battles_before():

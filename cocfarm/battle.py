@@ -29,6 +29,7 @@ TILE = (0.011, 0.0144)      # one tile of the map, on the same view: its width a
 
 # All the way around the base, from its top along the left to the bottom and up again on the right.
 AROUND = ((0.40, 0.06), (0.13, 0.42), (0.10, 0.50), (0.50, 1.04), (0.91, 0.50), (0.91, 0.42), (0.62, 0.06))
+NEARER = 1.5                # tiles: so much closer to the base a troop may land. Beyond the line is the edge of the map
 LOWEST = 0.73               # below it are the buttons and the troop bar: the map has to be moved up for the rest
 MOVE_UP = (0.5, 0.66), (0.5, 0.26)      # across the middle of the base, where no troop can land
 
@@ -55,9 +56,6 @@ def drop_points(side) -> list[tuple[float, float]]:
     return points[::3] + points[1::3] + points[2::3]
 
 
-ROUND = [point for i in (1, 2, 3) for side in SIDES for point in along(side, 5)[i:i + 1]]     # one burst on all sides
-
-
 def tiles(a, b) -> float:
     """The distance on the map between two places on the screen."""
     return hypot((a[0] - b[0]) / TILE[0], (a[1] - b[1]) / TILE[1])
@@ -68,15 +66,15 @@ UPPER = sum(y <= LOWEST for _, y in TRAIL) / len(TRAIL)             # the part o
 
 
 def around(n: int, lowest: float | None = None) -> list[tuple[float, float]]:
-    """n places at equal distances around the base: on the part that can be seen, or on the rest down to this height. In an
-    order that spreads even a few of them."""
-    if lowest is None:
-        there = [at for at in TRAIL if at[1] <= LOWEST]
-        points = [there[round(i * (len(there) - 1) / max(1, n - 1))] for i in range(n)]
-    else:
-        there = [at for at in TRAIL if LOWEST < at[1] <= lowest]
-        points = [there[int((i + 1) * len(there) / (n + 1))] for i in range(n)]
-    return points[::3] + points[1::3] + points[2::3]
+    """n places around the base, others each time: on the part that can be seen, or on the rest down to this height. Each has
+    its own stretch of the way and lies anywhere on it, so no side stays empty. In an order that spreads even a few of them."""
+    there = [at for at in TRAIL if (at[1] <= LOWEST if lowest is None else LOWEST < at[1] <= lowest)]
+    points = [towards(there[int((i + random.random()) * len(there) / n)], CENTRE, random.uniform(0, NEARER)) for i in range(n)]
+    if random.random() < 0.5:
+        points.reverse()
+    thirds = [points[i::3] for i in range(3)]
+    random.shuffle(thirds)
+    return [at for third in thirds for at in third]
 
 
 def towards(a, b, distance: float) -> tuple[float, float]:
@@ -266,7 +264,7 @@ class Battle:
             self.waves = share_out(spells) if spells else [[BLIND] * len(SPELL_KEYS)] * WAVES
 
     def _points(self, side) -> list[tuple[float, float]]:
-        return ROUND if self.cfg.deploy == "all_sides" else drop_points(side)
+        return around(BURST) if self.cfg.deploy == "all_sides" else drop_points(side)
 
     def _drop_around(self, troops: dict[float, int], left: dict[float, int]) -> tuple[dict[float, int], bool]:
         """Drop these troops all the way around the base: of each kind first those for the part that can be seen, then the map
