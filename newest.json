@@ -1,7 +1,7 @@
 {
-  "version": "2.10.2",
-  "commit": "0a4944c76ae023c77d35a02111408fa177ef11bb",
-  "checksum": "591f97f9dad3d205aed28473c9704e682af5154c3446b43efd90bd56af55d3b4",
+  "version": "2.10.3",
+  "commit": "29ef57b1bded982f7a361090e95d9d1ec80ad6a4",
+  "checksum": "479c644ca81d99f2009d2ff50e9ebffaba85a0b4902e5b03f5c3984ba0aebcaa",
   "libraries": 1,
-  "says": "New in 2.10.2: the Builder Base bot (off until you switch it on) reads the star counter better, and stays in the village when two attacks there destroy nothing."
+  "says": "New in 2.10.3: the Builder Base bot (off until you switch it on) finds its way when the game loads again, and stays in the village when two attacks there destroy nothing."
 }
