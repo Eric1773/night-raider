@@ -158,6 +158,7 @@ class BuilderGame(FakeGame):
     def drag(self, start, end, quick=False):
         if self.state == "home" and not self.listed:
             self.my_turn()
+            assert abs(start[0] - 0.5) / 0.4 + abs(start[1] - 0.44) / 0.5 > 1, "the drag begins on the village and can move a building"
             self.at = [min(0.05, max(-0.05, self.at[0] + end[0] - start[0])), min(0.0, max(-0.3, self.at[1] + end[1] - start[1]))]
             return
         super().drag(start, end, quick)

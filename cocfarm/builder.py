@@ -20,11 +20,14 @@ from .stop import Problem, Stop
 TRIES = 3                               # to find the boat, or problems there, before it stays in the village for this run
 CROSSING = 15                           # seconds that the way there may take
 HIDDEN = 0.87                           # the lower edge of the village has buttons in front of it
-DRAGS = (((0.6, 0.65), (0.6, 0.3)), ((0.35, 0.5), (0.7, 0.5)), ((0.7, 0.5), (0.2, 0.5)))     # down, then left, then right
+# Looks further down, then left, then right. Each drag begins beside the village: one that begins on a building that is still
+# selected, such as the wall that was upgraded last, would move that building.
+DRAGS = ((0.13, 0.66), (0.13, 0.31)), ((0.13, 0.3), (0.48, 0.3)), ((0.88, 0.32), (0.38, 0.32))
 PRESSES = 4                             # of Attack! without a battle that follows, before it stays in the village
 PUZZLED = 4                             # seconds after that press, until it keeps a picture of a page that it does not know
 FIND = "find now", "find a match", "find match", "find", "search", "battle now"         # what the button there may say
 VILLAGE_MENU = "ranked", "multiplayer", "single player", "practice"     # only the page of the village has these
+MINES = 3600                            # seconds until it empties the mines there again
 BLANK = 3                               # looks without the counter of the stars: it is gone once the bonus is there
 
 MIDDLE, CARD_Y = 0.023, 0.93            # of a card on the troop bar: so far left of the end of its counter, and its height
@@ -80,7 +83,7 @@ class Builder:
         self.here, self.battle, self.searching = False, None, None
         self.pressed, self.pressed_at = 0, 0.0          # times that it has pressed Attack! without a battle, and the last time
         self.fought = self.blank = 0                    # attacks of this visit
-        self.collected = self.looked = False
+        self.collected_at, self.looked = float("-inf"), False
         self.before = None                              # stars of the day and gold, before the attack
 
     # --- when it goes there ---------------------------------------------------------------------------------------
@@ -176,7 +179,7 @@ class Builder:
             self.here, self.slips = False, self.slips + 1
             if self.slips >= TRIES:
                 self.hold("I end up in the village again and again.")
-        elif self.here and state in (MENU, UNKNOWN) and self.searching is None and (
+        elif self.here and self.pressed and state in (MENU, UNKNOWN) and self.searching is None and (
                 at := screen.find(seen.words, *FIND, y=(0.3, 1))) and not screen.about_money(seen.words):
             seen, state = screen.Seen(MENU, at, seen.words), BUILDER_MENU
         elif self.here and state == UNKNOWN and self.pressed and seen.words and self.bot.clock() - self.pressed_at > PUZZLED:
@@ -216,8 +219,8 @@ class Builder:
             self._gains(stars)
         if reason := bot.ends_now():
             raise Stop(reason)
-        if not self.collected:
-            self.collected = True
+        if bot.clock() - self.collected_at > MINES:
+            self.collected_at = bot.clock()
             if cfg.collect and bot._collect(None):
                 return True
         if stars is None and not self.only and cfg.builder_bonus and self.blank < BLANK:
