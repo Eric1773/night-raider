@@ -1,7 +1,7 @@
 {
-  "version": "2.12.1",
-  "commit": "153af63eb4457876b1ac746a8040d9085eb97f3a",
-  "checksum": "2dd9e949296496a259739a7407ee214c26bbf0c3e41e39c4cc8715f232f3085d",
+  "version": "2.12.2",
+  "commit": "56d36d5771ff67dc790a4ac0b031d3b37603d576",
+  "checksum": "13414e927a49a85e8a4e5e52e7326d9aaaff8a472b01731467fc84c3edceb242",
   "libraries": 1,
-  "says": "New in 2.12.1: a dashboard with its own colors for the Builder Base, and attacks all around both bases there."
+  "says": "New in 2.12.2: in the Builder Base the circle goes around the middle of the base, and no troop stays behind."
 }
