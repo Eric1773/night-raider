@@ -68,6 +68,7 @@ class FakeGame(Menu):
     `elsewhere`: the same, but the input goes to another window of the game for so long.
     `boat`: the player left the game in the Builder Base, and this is where the boat to the village is, once the map is zoomed
     out and moved down. `between`: how many cards without a counter are between the troops and the spells. `reach`: how far the map of a battle can be moved up, as a part of the picture. `fee`: the gold that
+    `night`: the wall window of the Builder Base. For several walls: "question", "window", or "at once" without asking.
     each base costs which it shows. `most`: what fits into each storage. `lost`: the price of a wall that costs more than there
     is cannot be read. `bored`: after so many seconds without a press the game wants to be loaded again. `lag`: seconds until the picture shows what a press has done. `slides`: seconds that a new page takes
     until it is in its place."""
@@ -81,7 +82,8 @@ class FakeGame(Menu):
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
                  alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1),
                  elsewhere=None, between=2, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
-                 reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0, castle=""):
+                 reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0, castle="", night=""):
+        self.night = night
         self.castle, self.letter, self.requests, self.presses = castle, False, [], 0
         self.most, self.lost, self.bored, self.last, self.between = most, lost, bored, 0.0, between
         self.lag, self.slides, self.late, self.hasty = lag, slides, -slides, 0
@@ -283,20 +285,29 @@ class FakeGame(Menu):
             raise AssertionError("tapped the village while a new building waits for its place")
         if self.window:
             price, kind = self.window
-            if abs(x - 0.70) < 0.08 and abs(y - 0.855) < 0.06:
+            many = self.many or 1
+            if self.night:
+                yes, beside = abs(x - 0.503) < 0.07 and abs(y - 0.815) < 0.04, abs(x - 0.782) < 0.02 and abs(y - 0.137) < 0.03
+            else:
+                yes, beside = abs(x - 0.70) < 0.08 and abs(y - 0.855) < 0.06, not (0.12 < x < 0.88 and 0.04 < y < 0.95)
+            if yes:
                 self.spent_gems |= kind == "gems"
                 if kind != "gems" and self.have[kind] < price:
                     self.missing, self.window, self.offers = (price - self.have[kind], kind), None, self.offers + 1
                     return True
                 if kind != "gems" and not self.stuck:
                     self.have[kind] -= price
-                    level = next(w for w in self.walls if w[0] == price)
-                    level[1] -= 1
-                    self.upgraded.append((price, kind))
+                    level = next(w for w in self.walls if w[0] * many == price)
+                    level[1] -= many
+                    self.upgraded += [(level[0], kind)] * many
+                    self.rounds += [many] * bool(self.many)
                     if self.jumps:
                         self.scroll = self.end()
-                self.window = self.chosen = None
-            elif not (0.12 < x < 0.88 and 0.04 < y < 0.95):
+                if self.night and self.stuck:
+                    return True
+                self.window = None
+                self.chosen = 2 * self.chosen if self.night else None       # there the wall stays selected
+            elif beside:
                 self.window = None
             return True
         if self.asked:
@@ -320,7 +331,15 @@ class FakeGame(Menu):
             assert button, f"pressed between two buttons at {x:.3f}: that selects what is behind them"
             if button in ("gold", "elixir"):
                 kind = "gems" if self.goblin else button
-                if self.many:
+                if self.many and self.night == "at once":
+                    self.have[kind] -= self.many * self.chosen
+                    next(w for w in self.walls if w[0] == self.chosen)[1] -= self.many
+                    self.upgraded += [(self.chosen, kind)] * self.many
+                    self.rounds.append(self.many)
+                    self.chosen *= 2
+                elif self.many and self.night == "window":
+                    self.window = (self.many * self.chosen, kind)
+                elif self.many:
                     self.asked = (self.many * self.chosen, kind)
                 else:
                     self.window = (self.chosen, kind)
@@ -569,7 +588,19 @@ class FakeGame(Menu):
             red_x(0.984 * W, 0.032 * H, 31)
         if self.asking:
             self.draw_window(*tools)
-        if self.window:
+        if self.window and self.night:
+            amount, kind = self.window
+            d.rectangle((0.2 * W, 0.09 * H, 0.8 * W, 0.9 * H), (225, 220, 210))
+            text("Upgrade to level 5?", 0.478 * W, 0.137 * H)
+            red_x(0.782 * W, 0.137 * H, 40)
+            text("Wall", 0.322 * W, 0.222 * H, 20)
+            text("Hitpoints: 1 600+300", 0.579 * W, 0.237 * H, 18)
+            text("Upgrade time", 0.271 * W, 0.425 * H, 18)
+            text("None", 0.271 * W, 0.459 * H, 18)
+            d.rectangle((0.42 * W, 0.77 * H, 0.585 * W, 0.86 * H), (130, 210, 60))
+            text(f"{amount:,}".replace(",", " "), 0.487 * W, 0.813 * H, 28)
+            d.ellipse((0.547 * W, 0.79 * H, 0.571 * W, 0.837 * H), COLOURS[kind], (0, 0, 0))
+        elif self.window:
             amount, kind = self.window
             d.rectangle((0.12 * W, 0.03 * H, 0.88 * W, 0.95 * H), (225, 220, 210))
             text("Upgrade Wall to Level 16?" if kind != "gems" else "Hire the Goblin Builder?", 0.5 * W, 49)

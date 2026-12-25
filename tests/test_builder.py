@@ -404,15 +404,24 @@ def test_goes_on_with_full_storages_if_the_player_wants_that():
     assert reason == "6 attacks in the Builder Base done."
 
 
-def test_turns_the_loot_there_into_walls(capsys):
-    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 9], [200_000, 30]))
+@pytest.mark.parametrize("asks", ["question", "window", "at once"])
+def test_turns_the_loot_there_into_walls(capsys, asks):
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, asks=asks, night_walls=([120_000, 9], [200_000, 30]))
     bot, reason = play(game, builder="only", builder_attacks=4, max_minutes=600, builder_walls=True)
     out = capsys.readouterr().out
     assert reason == "4 attacks in the Builder Base done." and len(game.battles) == 4 and not game.attacked
     bought = game.hall.upgraded
     assert bot.builder.walls.built == len(bought) > 9 and {kind for _, kind in bought} == {"gold", "elixir"}
     assert [price for price, _ in bought] == sorted(price for price, _ in bought)       # the cheapest ones first
+    assert game.hall.rounds and max(game.hall.rounds) > 1 and "looks different" not in out and "did nothing" not in out
     assert "Builder Base: upgraded " in out and " builder elixir." in out and "Upgraded " not in out
+
+
+def test_closes_the_window_of_a_wall_there_that_does_nothing(capsys):
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, stuck_walls=True, night_walls=([120_000, 1],))
+    _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, builder_walls=True)
+    assert reason == "2 attacks in the Builder Base done." and not game.hall.upgraded and not game.hall.window
+    assert "Confirm did nothing." in capsys.readouterr().out
 
 
 def test_leaves_the_walls_there_alone_unless_the_player_wants_them():

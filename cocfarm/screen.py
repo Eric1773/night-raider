@@ -721,6 +721,7 @@ AXES = """
 ICONS = {HOME: SWORD, BUILDER_BASE: AXES}
 NIGHT_X = 0.8, 0.13, 0.9, 0.25          # around the red X of the pages behind Attack! in the Builder Base
 LIST_X, WINDOW_X = (0.984, 0.032), (0.884, 0.077)       # the red X of the Build list, and of the window to upgrade
+NIGHT_WINDOW_X, NIGHT_TITLE = (0.782, 0.137), re.compile(r"upgradetolevel")     # of the one for a wall in the Builder Base
 
 
 def free_builders(words: list[Word]) -> int | None:
@@ -845,6 +846,28 @@ def wall_window(image, words: list[Word], price: int, kind: str) -> tuple[float,
     return confirm if _money(image, end, end + 0.042, (costs[0].y + costs[-1].y) / 2) == kind else None
 
 
+def night_window_open(image, words: list[Word]) -> bool:
+    """The window to upgrade a wall in the Builder Base is open. It says "Upgrade to level 5?" at its top, without a name, and
+    its red X has another place than that of the village."""
+    return bool(NIGHT_TITLE.search(_together([w for w in words if 0.3 < w.x < 0.7 and 0.08 < w.y < 0.19]))) \
+        and _red_x(image, *NIGHT_WINDOW_X)
+
+
+def night_wall_window(image, words: list[Word], price: int, kind: str) -> tuple[float, float] | None:
+    """Where to pay, if this is the window to upgrade walls in the Builder Base for exactly this price in its gold or elixir.
+    Its only button is green and has no word on it, just the price with a coin or a drop behind it."""
+    if not night_window_open(image, words) or "gem" in " ".join(w.key for w in words) \
+            or not any(w.key.startswith("wall") and w.x < 0.45 and 0.17 < w.y < 0.3 for w in words):
+        return None
+    costs = _prices([w for w in words if 0.4 < w.x < 0.6 and 0.77 < w.y < 0.86])
+    if len(costs) != 1 or _number(costs[0].text) != price:
+        return None
+    cost = costs[0]
+    end = cost.x + cost.w / 2 + 0.003
+    green = share(image, (cost.x - cost.w / 2, cost.y - 0.03, end, cost.y + 0.03), (35, 62), saturation=90, value=120) > 0.3
+    return (cost.x + 0.015, cost.y) if green and _money(image, end, end + 0.05, cost.y) == kind else None
+
+
 def _red_x(image, x: float, y: float) -> bool:
     return share(image, (x - 0.012, y - 0.02, x + 0.012, y + 0.02), (0, 8), (172, 180), saturation=70) > 0.25
 
@@ -939,4 +962,5 @@ def close_button(image, words: list[Word]) -> tuple[float, float] | None:
     if SEVERAL in _together(words):
         return find(words, "cancel")
     places = [(w.x, w.y) for w in words if w.key == "x" and w.x > 0.6 and w.y < 0.25] + [WINDOW_X, LIST_X]
+    places += [NIGHT_WINDOW_X] * night_window_open(image, words)
     return next((at for at in sorted(places) if _red_x(image, *at)), None)

@@ -23,6 +23,7 @@ KINDS = "gold", "elixir"
 # Parts of the screen that are read on their own. On the whole screen, small text is sometimes missed.
 BAR = (0.3, 0.4, 0.75, 0.9)             # the buttons of the selected wall
 CONFIRM = (0.5, 0.7, 0.9, 1)            # the button in the window to confirm, with one price in it, or two while walls are on sale
+TITLE = (0.25, 0.05, 0.75, 0.22)        # the top of the window for a wall in the Builder Base
 QUESTION = (0.25, 0.3, 0.75, 0.7)       # the question about several walls, with its Cancel and Okay
 
 
@@ -33,6 +34,8 @@ class NoWall(Unsure):
 class Walls:
     """Those of the village. NightWalls below has what is different in the Builder Base."""
     SAYS = "Walls: "                # how its messages begin
+    BUTTON = CONFIRM                # where the button with the price is
+    ONE_WINDOW = False              # it can ask about several walls in the same window as about one, or not at all
 
     def __init__(self, bot):
         self.bot, self.list, self.built = bot, bot.list, 0
@@ -173,7 +176,7 @@ class Walls:
             self.bot.log(f"Left the walls alone: {problem}"
                          + f" I will try again after {PAUSE} more battles." * bool(self.pause))
         self.list.close()
-        if screen.selected_walls(self.list.read()):
+        if self.ONE_WINDOW or screen.selected_walls(self.list.read()):      # there also a single wall stays selected
             self.bot.tap(GROUND)
         return True
 
@@ -250,14 +253,16 @@ class Walls:
         def answer(words):
             """Where to press yes. After "Upgrade More" the game asks in its own way, also about a single wall."""
             asked = several and screen.walls_question(self.list.read(QUESTION), cost, kind)
-            return asked or many == 1 and (self._confirm(words, kind) or self._confirm(self._closer(words), kind))
+            return asked or (many == 1 or self.ONE_WINDOW) and (self._confirm(words, cost, kind)
+                                                                or self._confirm(self._closer(words), cost, kind))
 
-        confirm = self.list.until(answer, QUESTION if many > 1 else ALL)
-        if not confirm:
-            raise Unsure("the window to confirm looks different.")
-        self.bot.tap(confirm)
         had = budget[kind] + self._keep(kind)
-        if not self.list.until(lambda words: self._paid(kind, cost, had), None, 5):
+        confirm = self.list.until(answer, QUESTION if many > 1 and not self.ONE_WINDOW else ALL)
+        if confirm:
+            self.bot.tap(confirm)
+        elif not (many > 1 and self.ONE_WINDOW and self.list.until(lambda words: self._paid(kind, cost, had), None, 1)):
+            raise Unsure("the window to confirm looks different.")
+        if confirm and not self.list.until(lambda words: self._paid(kind, cost, had), None, 5):
             self.bot.trace(self.doubt)
             raise Unsure(f"the game says that there is not enough {kind} for one." if screen.offers_gems(self.list.read())
                          else "Confirm did nothing.")
@@ -276,13 +281,17 @@ class Walls:
     def _done(self, what: str, cost: str) -> str:
         return f"Upgraded {what} for {cost}."
 
-    def _confirm(self, words, kind) -> tuple[float, float] | None:
-        return screen.wall_window(self.bot.frame, words, self.price, kind)
+    def _confirm(self, words, cost, kind) -> tuple[float, float] | None:
+        return screen.wall_window(self.bot.frame, words, cost, kind)
+
+    def _open(self) -> bool:
+        """The window to confirm is open."""
+        return screen.window_open(self.bot.frame)
 
     def _closer(self, words) -> list[screen.Word]:
         """These words, but those on the button read again from close up: small prices can be missed on the whole screen."""
-        left, top, right, bottom = CONFIRM
-        return [w for w in words if not (left < w.x < right and top < w.y < bottom)] + self.list.read(CONFIRM)
+        left, top, right, bottom = self.BUTTON
+        return [w for w in words if not (left < w.x < right and top < w.y < bottom)] + self.list.read(self.BUTTON)
 
     def _more(self, most: int) -> int:
         """Select so many walls of this level, or as many as there are. Returns how many are selected then."""
@@ -319,7 +328,7 @@ class Walls:
         last = dict(zip(KINDS, self.stored))
         now = screen.read_one(self.bot.reader, self.bot.frame, kind, screen.rests(cost, last[kind], had))
         less = [before - now for before in (last[kind], had)] if now is not None else []
-        if screen.window_open(self.bot.frame) or not any(cost / 2 < paid < cost * 3 / 2 for paid in less) \
+        if self._open() or not any(cost / 2 < paid < cost * 3 / 2 for paid in less) \
                 or not self.list.counted(now) and cost not in less:
             self.doubt = f"Walls: {cost:,} {kind} is not paid. Before {self.stored} or {had:,}, now {now}"
             return False
@@ -380,6 +389,8 @@ class Walls:
 class NightWalls(Walls):
     """The walls of the Builder Base, for the gold and the elixir there."""
     SAYS = "Walls of the Builder Base: "
+    BUTTON = (0.4, 0.76, 0.62, 0.87)
+    ONE_WINDOW = True
 
     @property
     def wanted(self) -> bool:
@@ -405,6 +416,12 @@ class NightWalls(Walls):
 
     def _remember(self, price: int) -> None:
         pass                                                # what is remembered is about the walls of the village
+
+    def _confirm(self, words, cost, kind) -> tuple[float, float] | None:
+        return screen.night_wall_window(self.bot.frame, words, cost, kind)
+
+    def _open(self) -> bool:
+        return screen.night_window_open(self.bot.frame, self.list.read(TITLE))
 
     def _done(self, what: str, cost: str) -> str:
         much, kind = cost.split()
