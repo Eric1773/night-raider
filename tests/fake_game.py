@@ -246,6 +246,14 @@ class FakeGame(Menu):
             if n:
                 enough = self.have[payer] >= price
                 places[payer if enough else None].append((f"Wall x{n}", price if enough or not self.lost else 0))
+        if self.night:              # there what costs most comes first, and other upgrades are between the levels of the walls
+            names = [("Battle Machine", 2_100_000), ("Star Laboratory", 1_900_000), ("Archer Tower", 1_700_000),
+                     ("Roaster", 1_600_000), ("Guard Post", 1_500_000)]
+            for price, n in sorted(self.walls, reverse=True):
+                names += [(f"Wall x{n}", price if max(self.have.values()) >= price or not self.lost else 0)] * bool(n)
+                names += [("Double Cannon", 640_000), ("Crusher", 600_000), ("Air Bombs", 500_000), ("Firecrackers", 420_000),
+                          ("Mega Mine", 410_000), ("Spring Trap", 400_000), ("Push Trap", 390_000), ("Mine", 380_000)]
+            return [(name, price, 0.17 + 0.08 * i - self.scroll) for i, (name, price) in enumerate(names)]
         names = [("Minion Prince", 116_000), ("Hero Hall", 14_500_000), ("Blacksmith", 8_000_000), ("Barracks", 7_000_000),
                  ("Workshop", 7_600_000), ("Clan Castle", 11_000_000), ("Pet House", 9_500_000), ("Gold Mine", 3_360_000)]
         names += places["elixir"] + [("Laboratory", 18_400_000), ("Archer Tower", 3_200_000), ("Mortar", 2_720_000),

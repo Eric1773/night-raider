@@ -417,6 +417,41 @@ class NightWalls(Walls):
     def _remember(self, price: int) -> None:
         pass                                                # what is remembered is about the walls of the village
 
+    def _search(self, most: int, from_top: bool) -> tuple | None:
+        """There the list begins with what costs most, and other upgrades are between the levels of the walls. So the first
+        walls in it are not the cheapest: it reads all of the list before it picks one, and then goes back to that one."""
+        seen = {}
+        for step in (STEP,) if from_top else (-STEP, STEP):     # down to the end, which is where the cheap ones are
+            for _ in range(SCROLLS):
+                if not screen.list_open(self.bot.frame):
+                    return None
+                rows = screen.wall_rows(self.list.read(SIDE))
+                self.bot.trace(f"{self.SAYS}in the list {[(price, round(y, 2), many) for price, (_, y), many in rows]}")
+                seen.update({price: many for price, _, many in rows})
+                if not (self.list.scroll(step) or self.list.scroll(step)):      # one drag can get lost
+                    break
+            else:
+                raise Unsure("the Build list has no end.")
+        if not seen:
+            return ()
+        cheapest = min(seen)
+        missed, self.counts = [price for price in self.counts if price < cheapest], seen
+        if missed:                                          # there were cheaper ones the last time: it looks once more
+            self.bot.trace(f"{self.SAYS}{missed} was in the list before")
+            self.list.close()
+            return None
+        if cheapest > most:
+            return cheapest, None, seen[cheapest]
+        for _ in range(SCROLLS):
+            if not screen.list_open(self.bot.frame):
+                return None
+            row = next((row for row in screen.wall_rows(self.list.read(SIDE)) if row[0] == cheapest), None)
+            if row and self.list.settle():
+                return row
+            if not row and not (self.list.scroll(-STEP / 2) or self.list.scroll(-STEP / 2)):
+                return None
+        return None
+
     def _confirm(self, words, cost, kind) -> tuple[float, float] | None:
         return screen.night_wall_window(self.bot.frame, words, cost, kind)
 

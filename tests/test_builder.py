@@ -406,7 +406,7 @@ def test_goes_on_with_full_storages_if_the_player_wants_that():
 
 @pytest.mark.parametrize("asks", ["question", "window", "at once"])
 def test_turns_the_loot_there_into_walls(capsys, asks):
-    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, asks=asks, night_walls=([120_000, 9], [200_000, 30]))
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, asks=asks, night_walls=([120_000, 9], [200_000, 30], [250_000, 2]))
     bot, reason = play(game, builder="only", builder_attacks=4, max_minutes=600, builder_walls=True)
     out = capsys.readouterr().out
     assert reason == "4 attacks in the Builder Base done." and len(game.battles) == 4 and not game.attacked
@@ -415,6 +415,14 @@ def test_turns_the_loot_there_into_walls(capsys, asks):
     assert [price for price, _ in bought] == sorted(price for price, _ in bought)       # the cheapest ones first
     assert game.hall.rounds and max(game.hall.rounds) > 1 and "looks different" not in out and "did nothing" not in out
     assert "Builder Base: upgraded " in out and " builder elixir." in out and "Upgraded " not in out
+
+
+def test_buys_the_cheapest_walls_there_although_the_dear_ones_come_first(capsys):
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 27], [192_000, 50], [640_000, 2], [800_000, 2]))
+    game.night_gold = 945_000
+    play(game, builder="only", builder_attacks=3, max_minutes=600, builder_walls=True, builder_walls_with="gold")
+    assert len(game.hall.upgraded) > 6 and {price for price, _ in game.hall.upgraded} == {120_000}
+    assert "went wrong" not in capsys.readouterr().out
 
 
 def test_closes_the_window_of_a_wall_there_that_does_nothing(capsys):
