@@ -1,7 +1,7 @@
 {
-  "version": "2.14.2",
-  "commit": "144db811454bd9721bb12fc131fc8c9555d725fd",
-  "checksum": "e80da4d31aee0ae23997b8695f0afa7218d2e4d8a2e812fd3d17407ddf4d6fde",
+  "version": "2.14.3",
+  "commit": "1ac3fade5f3ba2babd2b26d20137c1ab23120f31",
+  "checksum": "139ad7f2d426cd902a2ae50ab03311b2a818538e2df0e79d8e6e1601fb302180",
   "libraries": 1,
-  "says": "New in 2.14.2: when the game finds no opponent in the Builder Base, it cancels and searches again."
+  "says": "New in 2.14.3: it goes on searching in the Builder Base however often the game finds no opponent."
 }
