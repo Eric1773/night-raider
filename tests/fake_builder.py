@@ -40,6 +40,7 @@ class BuilderGame(FakeGame):
     `button`: what the button on the page before the search says. `wants`: "gems" for the attack. `returns`: "Return Home" leads to the village once, not to the Builder Base.
     `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
     `middle`: of the red area around the bases. `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base.
+    `blocks`: seconds that the page before the search shows a countdown, after a battle that was cut off. A press beside it closes it.
     `asks`: how it asks about several walls, see `night` in fake_game. `stuck_walls`: to pay for one does nothing. `gold_only`: see there.
     `night_walls`: [price, how many] per level, of the walls there. `night_builders`: how many are free there.
     `far`: the map shows its second part, from which no drag leads to the cart. `few`: with less elixir than that, its bubble has axes."""
@@ -47,7 +48,7 @@ class BuilderGame(FakeGame):
     def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, strength=0.6, closed=(), day=(0, 8),
                  hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
                  button="Find Now!", greets="", reloads_there=False, icons=False, middle=(0.5, 0.42),
-                 night_walls=(), asks="question", stuck_walls=False, gold_only=(), night_builders=1, far=False, few=300_000, **others):
+                 night_walls=(), blocks=0, asks="question", stuck_walls=False, gold_only=(), night_builders=1, far=False, few=300_000, **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
         self.camps, self.mixed, self.more, self.survive = list(army), mixed, more, survive
@@ -60,6 +61,7 @@ class BuilderGame(FakeGame):
         self.night_elixir, self.most, self.most_gold = 150_000, 6_000_000, 6_000_000
         self.far, self.few = far, few
         self.cart_tries, self.wrong = [], 0                 # presses beside the cart before each time it was found
+        self.blocks, self.free_at = blocks, 0
         self.quits = False                                  # it asks whether to quit
         self.night_gold, self.night = 200_000, None         # the battle that is on
         # its Build list and its walls are as in the village
@@ -155,6 +157,7 @@ class BuilderGame(FakeGame):
             self.my_turn()
             self.taps.append((s, x, y))
             self.state, self.menus = "night menu", self.menus + 1
+            self.free_at = self.free_at or self.now + self.blocks
             return
         if not s.startswith("night"):
             before = self.state
@@ -172,6 +175,8 @@ class BuilderGame(FakeGame):
         if s == "night menu":
             if abs(x - 0.85) < 0.015 and abs(y - 0.18) < 0.03:
                 self.state = "builder base"
+            elif self.now < self.free_at:
+                self.state = self.state if 0.15 < x < 0.85 and 0.15 < y < 0.8 else "builder base"
             elif abs(x - 0.7) < 0.08 and abs(y - 0.7) < 0.05:
                 if self.wants:
                     self.asked_gems = True
@@ -346,7 +351,13 @@ class BuilderGame(FakeGame):
                 text(self.greets, 640, 300)
                 text(*BUTTONS["confirm"])
         elif self.state == "night menu":
-            text(self.button, 0.7 * W, 0.7 * H)
+            if self.now < self.free_at:
+                left, faint = int(self.free_at - self.now), int(self.now) % 3 == 0      # then it cannot be read well
+                text("Attack availablein:" if faint else "Attack available in:", 0.744 * W, 0.64 * H, 20)
+                text(f"{"lM" if faint else "1M"} {left % 60}s", 0.744 * W, 0.68 * H, 20)
+                text("Battle", 0.056 * W, 0.959 * H)
+            else:
+                text(self.button, 0.7 * W, 0.7 * H)
             d.rectangle((0.838 * W, 0.153 * H, 0.862 * W, 0.207 * H), (220, 25, 30))
             if self.asked_gems:
                 text("You need more Gold!", 0.5 * W, 0.335 * H)

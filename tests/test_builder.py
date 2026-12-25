@@ -441,6 +441,13 @@ def test_stops_when_no_wall_is_left_there(capsys):
     assert reason == "No wall of the Builder Base is left to upgrade." and len(game.hall.upgraded) == 3 and len(game.battles) < 6
 
 
+def test_waits_there_until_the_game_allows_the_next_attack():
+    """After a battle that was cut off. A press beside that page closes it."""
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True, blocks=110)
+    _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, accounts=of_ember())
+    assert reason == "2 attacks in the Builder Base done." and game.menus == 2 and game.now > 110
+
+
 def test_closes_the_window_of_a_wall_there_that_does_nothing(capsys):
     game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, stuck_walls=True, night_walls=([120_000, 1],))
     _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, builder_walls=True)

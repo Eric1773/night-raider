@@ -271,7 +271,7 @@ def classify(words: list[Word]) -> Seen:
         return seen(BLOCKED, reason=MONEY) if money else seen(DIALOG, okay)
     if at := find(words, "attack", x=(0.6, 1), y=(0.6, 1)):
         return seen(ARMY, at)
-    if "attack available in" in text:           # the battle menu, while a battle that was cut off is still going on
+    if "attackavail" in _together(words):       # the battle menu, while a battle that was cut off is still going on
         return seen(UNKNOWN, reason=COUNTDOWN)
     if at := find(words, "find now"):
         return seen(BUILDER_MENU, at)
