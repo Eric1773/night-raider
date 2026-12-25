@@ -1,7 +1,7 @@
 {
-  "version": "2.13.0",
-  "commit": "54bc62e9ad0f05ce360f32be496794809210090a",
-  "checksum": "0c6bc643568878190dacb3aafc3f6f7fae6eed4fe3841dc816127c79a2af91df",
+  "version": "2.13.1",
+  "commit": "8f38b57eb6c9f7fa8bb0b28ece66af5dec9b50fd",
+  "checksum": "236dfb16f5c35cbc11d5879ac6476f3282993f15be0a0b422a7a9285ba4e3d9c",
   "libraries": 1,
-  "says": "New in 2.13.0: the Builder Base has its own pages for attacks, upgrades and times, it can upgrade its walls by itself, and it finds the elixir cart by the bubble above it."
+  "says": "New in 2.13.1: it knows the Builder Base's own window for upgrading walls."
 }
