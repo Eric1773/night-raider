@@ -1,7 +1,7 @@
 {
-  "version": "2.13.2",
-  "commit": "07285366d5a4eae0ccb8c81532300e9bda6ff23e",
-  "checksum": "c8797a612af3e03a6999860d1cbe9dab7ec4b6d916c3344c6ab5582471703a2f",
+  "version": "2.14.0",
+  "commit": "3f6643a129d11f70dfa8537fb8cee7fde5dbf158",
+  "checksum": "77680faf324aa4bdba9c74c01d470fb396f18b1fb9faed49436c23b3f56b1c7e",
   "libraries": 1,
-  "says": "New in 2.13.2: in the Builder Base it finds the cheapest wall of the whole list."
+  "says": "New in 2.14.0: Start attacks in the base you look at, the Builder Base has pages like the village, and it stops when no wall is left there."
 }
