@@ -1,7 +1,7 @@
 {
-  "version": "2.13.1",
-  "commit": "8f38b57eb6c9f7fa8bb0b28ece66af5dec9b50fd",
-  "checksum": "236dfb16f5c35cbc11d5879ac6476f3282993f15be0a0b422a7a9285ba4e3d9c",
+  "version": "2.13.2",
+  "commit": "07285366d5a4eae0ccb8c81532300e9bda6ff23e",
+  "checksum": "c8797a612af3e03a6999860d1cbe9dab7ec4b6d916c3344c6ab5582471703a2f",
   "libraries": 1,
-  "says": "New in 2.13.1: it knows the Builder Base's own window for upgrading walls."
+  "says": "New in 2.13.2: in the Builder Base it finds the cheapest wall of the whole list."
 }
