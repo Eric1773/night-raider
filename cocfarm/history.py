@@ -20,13 +20,14 @@ AWAY = re.compile(r"The game is open on another device\.")
 MINES = re.compile(rf"Emptied your mines and collectors: {AMOUNTS}")
 NIGHT_OVER = re.compile(r"Builder Base: attack \d+ over(?:, (\d+)% destroyed)?(?:, (\d) stars?)?")
 NIGHT_PAID = re.compile(r"The Builder Base paid (?:(\d+) stars? for the bonus)?(?: and )?(?:([\d,]+) builder gold)?")
+NIGHT_WALLS = re.compile(r"Builder Base: upgraded (a|\d+) walls? for ([\d,]+) builder (gold|elixir)\.")
 CART = re.compile(r"The elixir cart had ([\d,]+) builder elixir\.")
 ACCOUNT = re.compile(r"Account (\d+), level (\d+)")
 END = re.compile(r"(.+?) Attacks: \d+\.(?: Loot taken: |$)")
 BREAK = re.compile(r"(Your storages are full, and nothing can be bought now\.)")
 AGAIN = re.compile("Attacking: |Skipping: |Upgraded |Started the upgrade |Emptied your |Account ")   # it is over
 
-LISTS = "battles", "dark", "lost", "walls", "upgrades", "mines", "seen", "fights", "away", "nights", "raids"     # of a run
+LISTS = "battles", "dark", "lost", "walls", "upgrades", "mines", "seen", "fights", "away", "nights", "raids", "night_walls"     # of a run
 
 
 @dataclass
@@ -47,6 +48,7 @@ class Run:
     away: list = field(default_factory=list)        # (time,) at which another device took over the game
     nights: list = field(default_factory=list)      # (time, attacks, stars, gold, elixir) of the Builder Base
     raids: list = field(default_factory=list)       # (time, percent, stars, gold) of each attack there. None: not known
+    night_walls: list = field(default_factory=list)     # (time, how many, what they cost) there
     accounts: list = field(default_factory=list)    # (time, number, level): whose village it is from then on
     whole: object = None                            # the run that this one is a part of, see only()
 
@@ -169,6 +171,8 @@ class History:
             run.nights.append((now, 0, int(found[1] or 0), number(found[2] or "0"), 0))
             if run.raids:
                 run.raids[-1] = *run.raids[-1][:3], number(found[2] or "0")
+        elif found := NIGHT_WALLS.match(says):
+            run.night_walls.append((now, 1 if found[1] == "a" else int(found[1]), number(found[2])))
         elif found := CART.match(says):
             run.nights.append((now, 0, 0, 0, number(found[1])))
         elif found := ACCOUNT.match(says):

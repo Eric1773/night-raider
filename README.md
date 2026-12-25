@@ -20,7 +20,8 @@ It changes nothing in the files of the game and never asks for a password.
   empties the mines, collectors and drills.
 - If you want that, it also attacks in the Builder Base, with an army of Super P.E.K.K.As: all around both bases, four
   times as fast once the game offers that, and it empties the elixir cart between the attacks. It stops when both storages there are full,
-  after the attacks you set, or when the star bonus is reached. The Builder Base has a dashboard of its own: how full both
+  after the attacks you set, or when the star bonus is reached. It can turn the loot there into walls. The Builder Base has
+  all of its settings for itself: how to attack, what to buy and when to go there. It also has a dashboard of its own: how full both
   storages are and after how many attacks they will be, the stars, and what each attack has destroyed. The window turns from
   black and purple to orange there, so one look tells you which base you see.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows

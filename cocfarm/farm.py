@@ -70,7 +70,7 @@ class Farm:
         self.account: Account | None = None             # whose settings they are
         self.edition, self.looked, self.due = 0, 0.0, None      # `due`: when it starts by itself the next time
         self.past: list[tuple[str, str]] = []           # what happened there: (time, message)
-        self.raids, self.carts = [], 0                  # its attacks in the Builder Base, and the elixir from the cart there
+        self.raids, self.carts, self.night_walls = [], 0, 0     # its attacks in the Builder Base, the elixir from the cart there, walls
         self.earlier, self.times = Sum(), (0, 0)        # what the runs before this one have brought, and when: look_back()
         self.recognise()
 
@@ -210,7 +210,7 @@ class Farm:
         each = gold / len(raids) if raids else 0, self.carts / len(raids) if raids else 0
         return {"attacks": len(raids), "percent": sum(percents) / max(1, len(percents)), "raids": raids,
                 "stars": sum(stars) / len(stars) if stars else None, "perfect": percents.count(200), "gold": gold,
-                "elixir": self.carts, "an_hour": (gold - raids[0][3]) / busy * HOUR if busy > 60 else 0,
+                "elixir": self.carts, "walls": self.night_walls, "an_hour": (gold - raids[0][3]) / busy * HOUR if busy > 60 else 0,
                 "seconds": self.earlier.seconds + self.seconds, "stored": stored, "filled": filled,
                 "to_go": tuple(to_go(*those) for those in zip(stored, filled, each))}
 
@@ -257,6 +257,7 @@ class Farm:
         both = night(runs, self.account.number) if self.account else []
         self.raids = [one for run in both for one in run.raids]
         self.carts = sum(row[4] for run in both for row in run.nights)
+        self.night_walls = sum(row[1] for run in both for row in run.night_walls)
         self.times = (before[0].start, before[-1].end) if before else (began, began)
 
     def results(self) -> dict:
@@ -296,7 +297,8 @@ class Farm:
         if not there or not there.attacks:
             return there.held.capitalize() if there and there.held else "No attack in the Builder Base yet."
         return (f"{reports.count(there.attacks, "attack", "attacks")}, " + f"{reports.count(there.stars, "star", "stars")} for the bonus, "
-                * bool(there.stars) + f"{there.gold:,} builder gold" + f", {there.elixir:,} builder elixir" * bool(there.elixir) + "." + f" Now it does not attack there any more: {there.held}" * bool(there.held))
+                * bool(there.stars) + f"{there.gold:,} builder gold" + f", {there.elixir:,} builder elixir" * bool(there.elixir)
+                + f", {reports.count(there.walls.built, "wall", "walls")} upgraded" * bool(there.walls.built) + "." + f" Now it does not attack there any more: {there.held}" * bool(there.held))
 
     def jobs(self) -> list[tuple[str, float]]:
         """(what a builder is working on, seconds left), the first to be done first, as far as the bot has seen it."""

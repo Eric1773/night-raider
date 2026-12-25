@@ -31,6 +31,9 @@ class NoWall(Unsure):
 
 
 class Walls:
+    """Those of the village. NightWalls below has what is different in the Builder Base."""
+    SAYS = "Walls: "                # how its messages begin
+
     def __init__(self, bot):
         self.bot, self.list, self.built = bot, bot.list, 0
         self.forget()
@@ -63,8 +66,29 @@ class Walls:
             self.bot.accounts.no_wall_left(self.bot.account, price)
 
     @property
-    def cfg(self):
-        return self.bot.cfg
+    def wanted(self) -> bool:
+        return self.bot.cfg.walls
+
+    @property
+    def pays_with(self) -> str:
+        return self.bot.cfg.walls_with
+
+    @property
+    def leaves(self) -> int:
+        """Gold and elixir that stay in the storages."""
+        return self.bot.cfg.walls_keep
+
+    @property
+    def always(self) -> int:
+        """Gold that stays there whatever the player has set."""
+        return SEARCHES
+
+    def _is_full(self, kind: str) -> bool:
+        return self.bot.upgrades.full(kind)
+
+    def _now(self, stored) -> None:
+        """This is in the storages after a payment."""
+        self.stored = self.bot.stored = stored
 
     @property
     def finished(self) -> bool:
@@ -80,33 +104,33 @@ class Walls:
         """Tell the player why there are no more walls now, once until the reason changes."""
         if reason != self.told:
             self.told = reason
-            self.bot.log(f"Walls: {reason}")
+            self.bot.log(f"{self.SAYS}{reason}")
         return False
 
     def too_poor(self) -> bool:
         price = f" It costs {self.price:,}." * (self.price > LEAST and not self.none)
         if max(self._payable(self.stored).values()) < self.price:
             return self.skip("not enough loot for the next one yet." + price)
-        if any(self.saved.get(kind, 0) > self.cfg.walls_keep for kind in self._payable(self.stored)):
+        if any(self.saved.get(kind, 0) > self.leaves for kind in self._payable(self.stored)):
             return self.skip("the loot is kept for an upgrade that comes first." + price)
-        if self.cfg.walls_keep < SEARCHES:
+        if self.leaves < self.always:
             return self.skip(f"{SEARCHES:,} gold always stay, since each search for a base costs some, so there is not enough "
                              f"for the next one.{price}")
-        return self.skip(f"your settings say to always keep {self.cfg.walls_keep:,}, so there is not enough for the next "
+        return self.skip(f"your settings say to always keep {self.leaves:,}, so there is not enough for the next "
                          f"one.{price}")
 
     def _payable(self, stored) -> dict[str, int]:
         """What is there of the kinds of loot that may pay for walls."""
-        return {kind: amount for kind, amount in zip(KINDS, stored) if self.cfg.walls_with in (kind, "either")}
+        return {kind: amount for kind, amount in zip(KINDS, stored) if self.pays_with in (kind, "either")}
 
     def _keep(self, kind) -> int:
-        return max(self.cfg.walls_keep, self.saved.get(kind, 0), SEARCHES * (kind == "gold"))
+        return max(self.leaves, self.saved.get(kind, 0), self.always * (kind == "gold"))
 
     def visit(self, stored, last_look: bool, saved=None) -> bool | None:
         """Called on the village screen with (gold, elixir) in the storages, and how much of each is `saved` for something
         else. Upgrades walls until they cannot be paid any more. True if it did anything, None if it has to look at the
         village again: after a battle, its numbers show up later than its buttons."""
-        if self.pause or not self.cfg.walls or self.bot.stranger:
+        if self.pause or not self.wanted or self.bot.stranger:
             self.pause = max(0, self.pause - 1)
             return False
         builders = screen.free_builders(self.list.read(CORNER))
@@ -157,7 +181,7 @@ class Walls:
         """For how many walls there has to be loot. One is enough if there will not be more, or if it has waited long enough, and
         after a problem it tries again soon."""
         if self.price == LEAST or self.failures or self.waited >= PATIENCE or self.bot.over() \
-                or any(map(self.bot.upgrades.full, kinds)):
+                or any(map(self._is_full, kinds)):
             return 1
         return min(AT_ONCE, self.counts.get(self.price, AT_ONCE))       # there can be fewer at this level
 
@@ -170,7 +194,7 @@ class Walls:
 
     def _full(self) -> bool:
         """There will never be more of the loot that pays for walls."""
-        return all(map(self.bot.upgrades.full, self._payable(self.stored)))
+        return all(map(self._is_full, self._payable(self.stored)))
 
     def _none_there(self, budget) -> None:
         """No wall was in the list. The price of one that costs more than there is gets lost in it, since it is red. So it
@@ -242,12 +266,15 @@ class Walls:
         self.counts[self.price] = self.counts.get(self.price, many) - many
         if self.counts[self.price] < 1:
             del self.counts[self.price]
-        self.bot.log(f"Upgraded {"a wall" if many == 1 else f"{many} walls"} for {cost:,} {kind}.")
+        self.bot.log(self._done("a wall" if many == 1 else f"{many} walls", f"{cost:,} {kind}"))
         if several:                                         # they stay selected, and could be upgraded once more
             self.slips = 0 if many > 1 else self.slips
             self.bot.tap(GROUND)
             self.bot.wait(0.5)
         return True
+
+    def _done(self, what: str, cost: str) -> str:
+        return f"Upgraded {what} for {cost}."
 
     def _confirm(self, words, kind) -> tuple[float, float] | None:
         return screen.wall_window(self.bot.frame, words, self.price, kind)
@@ -296,7 +323,7 @@ class Walls:
                 or not self.list.counted(now) and cost not in less:
             self.doubt = f"Walls: {cost:,} {kind} is not paid. Before {self.stored} or {had:,}, now {now}"
             return False
-        self.stored = self.bot.stored = tuple({**last, kind: now}.values())
+        self._now(tuple({**last, kind: now}.values()))
         return True
 
     # --- the Build list -----------------------------------------------------------------------------------------
@@ -348,3 +375,37 @@ class Walls:
             step = -step
             deep += step * self.list.scroll(step)
         return (min(prices), None, self.counts[min(prices)]) if prices else ()
+
+
+class NightWalls(Walls):
+    """The walls of the Builder Base, for the gold and the elixir there."""
+    SAYS = "Walls of the Builder Base: "
+
+    @property
+    def wanted(self) -> bool:
+        return self.bot.cfg.builder_walls
+
+    @property
+    def pays_with(self) -> str:
+        return self.bot.cfg.builder_walls_with
+
+    @property
+    def leaves(self) -> int:
+        return self.bot.cfg.builder_walls_keep
+
+    @property
+    def always(self) -> int:
+        return 0                                            # a search costs nothing there
+
+    def _is_full(self, kind: str) -> bool:
+        return self.bot.builder.is_full(kind)
+
+    def _now(self, stored) -> None:
+        self.stored = self.bot.builder.stored = stored
+
+    def _remember(self, price: int) -> None:
+        pass                                                # what is remembered is about the walls of the village
+
+    def _done(self, what: str, cost: str) -> str:
+        much, kind = cost.split()
+        return f"Builder Base: upgraded {what} for {much} builder {kind}."

@@ -435,17 +435,20 @@ class Bot:
         self.game.zoom_out()
         self.wait(1)
         was_there = self.builder.here
+        self.builder.here = True
         for at in self.builder.ships():
             before = self._grab()
             self.tap(at)
             self.wait(3)
             state, shown = self.look().state, screen.which_base(self.frame)
             if state not in (HOME, BUILDER_BASE) or shown == HOME or shown is None and not screen.same(self.frame, before):
+                self.builder.here = False
                 self.wait(5)
-                if was_there:
-                    self.builder.left()
-                    self.looks, self.uncollected = VILLAGE_LOOKS, True
-                return
+                break
+        if not self.builder.here and was_there:
+            self.builder.left()
+            self.looks, self.uncollected = VILLAGE_LOOKS, True
+        self.builder.here = self.builder.here and was_there
 
     # --- the village -------------------------------------------------------------------------------------------
     def _look_after(self, seen) -> bool:
@@ -460,6 +463,9 @@ class Bot:
                          "whatever it has.")
             self.short = stored[0] < LOW_GOLD
         self._meet()
+        if self.cfg.builder == "only":                      # then the village is only on the way
+            self.looks = 0
+            return False
         if self.uncollected:
             self.uncollected, self.collected_at = False, self.clock()
             if self.cfg.collect and self._collect(stored):
@@ -542,7 +548,8 @@ class Bot:
         """Empty the mines, collectors and drills: tap one bubble of each kind, until there are none or a tap makes no
         difference. True if there was anything."""
         left = dict.fromkeys(screen.IN_BUBBLE, 99)          # how many bubbles of each kind there were
-        while todo := {kind: places for kind, places in screen.bubbles(self.frame).items() if len(places) < left[kind]}:
+        shown = self.builder.bubbles if self.builder.here else screen.bubbles
+        while todo := {kind: places for kind, places in shown(self.frame).items() if len(places) < left[kind]}:
             for kind, places in todo.items():
                 left[kind], at = len(places), min(places, key=lambda at: abs(at[0] - 0.5) + abs(at[1] - 0.5))
                 self.trace(f"Collecting {kind} at ({at[0]:.3f}, {at[1]:.3f}), one of {len(places)}")

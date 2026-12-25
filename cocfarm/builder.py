@@ -12,6 +12,7 @@ The cards there have no counters. What the bot goes by was seen in real battles:
 grey, and above a troop that has landed there is a purple strip until its ability is used."""
 import math
 import re
+import time
 
 import cv2
 
@@ -19,6 +20,7 @@ from . import screen
 from .battle import ZOOM
 from .screen import BATTLE, BUILDER_BASE, BUILDER_MENU, HOME, MENU, UNKNOWN
 from .stop import Problem, Stop
+from .walls import KINDS, NightWalls
 
 STAR = 50                               # percent of a base that bring a star, and with it gold
 TRIES = 3                               # to find the boat, or problems there, before it stays in the village for this run
@@ -36,8 +38,8 @@ MINES = 3600                            # seconds until it empties the mines the
 BLANK = 3                               # looks without the counter of the stars: it is gone once the bonus is there
 
 CARTS = 3                               # attacks between two visits to the elixir cart, which gets more with each attack
+TO_FIRST = (0.80, 0.70), (0.45, 0.20)   # from the second part of the map to the first one, which has the ship
 TO_CART = (0.87, 0.30), (0.87, 0.78)    # from the forest on the right: the cart lies beside the ship, above the picture
-CART_AT = [(0.738, y) for y in (0.33, 0.29, 0.49, 0.41, 0.37, 0.45, 0.25, 0.53)]      # the map ends elsewhere each time
 PIER = 0.006, -0.169, 0.098, -0.032     # around the pier behind the cart, from the cart: by it the cart is found the next times
 SHIP = 0.131, -0.100                    # from the cart to the ship that goes back to the village
 BELOW_GEMS = 0.26                       # nothing on the map is pressed on the right side above this height
@@ -65,7 +67,6 @@ SECOND = 20                             # seconds that the first base stands at 
 MACHINE = 9, 13                         # seconds until the first ability of the hero, and between two
 FASTER = 0.967, 0.643                   # the button that says 1x or 4x
 FASTER_BOX = 0.94, 0.61, 0.99, 0.68
-IDLE = 40                               # seconds without any damage until it ends the battle
 LONGEST = 540                           # seconds that a battle can take with both halves
 
 
@@ -108,6 +109,7 @@ class Builder:
         self.stored, self.filled = (None, None), (None, None)       # gold and elixir there now, and how full (0 to 1) the storages are
         self.best = [(0, None), (0, None)]              # for each: how full it was at the best look, and what it can hold
         self.pier = None                                # a piece of the map, once the elixir cart was found
+        self.walls = NightWalls(bot)
         self.here = False                               # the game shows the Builder Base, or a page or a battle that belongs to it
         self.forget()
 
@@ -116,6 +118,7 @@ class Builder:
         self.visited, self.visiting = None, False       # when it came back the last time, and whether it is there now
         self.held = ""                                  # why it does not go there any more in this run
         self.slips = self.useless = 0                   # attacks in a row that have destroyed nothing
+        self.walls.forget()
         self._arrive()
 
     def _arrive(self) -> None:
@@ -126,8 +129,11 @@ class Builder:
         self.collected_at, self.looked = float("-inf"), False
         self.before = self.percent = None               # gold before the attack, and what it has destroyed
         self.known = None                               # stars of the day, as last read
-        self.cart_at, self.no_cart = 0, 0               # attacks of this visit when it goes to the cart, and times it was not there
+        self.walled = -1                                # attacks of this visit when it has looked after the walls the last time
+        # The map has two parts, and the cart is on the first one. The game shows that after a battle and after the way there.
+        self.cart_at, self.no_cart = 1, 0               # attacks of this visit when it goes to the cart, and times it was not there
         self.full = [0, 0]                              # times in a row that no gold and no elixir has come in
+        self.since = self.bot.clock()                   # the start of this visit
 
     # --- when it goes there ---------------------------------------------------------------------------------------
     @property
@@ -143,17 +149,18 @@ class Builder:
             if self.only:
                 raise Problem(f"I do not attack in the Builder Base any more: {self.held}", lasting=True)
             return False
-        return self.only or self.visiting or self.visited is None \
-            or self.bot.clock() - self.visited >= cfg.builder_hours * 3600
+        return self.only or cfg.there_now(time.time()) and (
+            self.visiting or self.visited is None or self.bot.clock() - self.visited >= cfg.builder_hours * 3600)
 
     def travel(self) -> None:
         """From the village to the Builder Base. The boat lies at the shore on the left."""
         bot = self.bot
         bot.log("I take the boat to the Builder Base.")
         again = self.visiting                           # the game can lead back to the village in the middle of a visit
-        done = self.fought if again else 0
+        before = self.fought, self.since, self.cart_at, self.walled, self.known
         self._arrive()
-        self.fought = done
+        if again:
+            self.fought, self.since, self.cart_at, self.walled, self.known = before
         for _ in range(TRIES):
             at = self._find_boat()
             if at is None:
@@ -166,7 +173,7 @@ class Builder:
                     seen.state == HOME and self._other_base(before)):
                 bot.wait(1)
             if seen.state != HOME or self._other_base(before):
-                self.visiting = True
+                self.visiting, self.cart_at = True, self.cart_at if again else 0
                 self.here = seen.state in (HOME, BUILDER_BASE)
                 return
         self.here = again or bot.look().state == BUILDER_BASE or screen.which_base(bot.frame) == BUILDER_BASE
@@ -264,7 +271,7 @@ class Builder:
         bot, cfg = self.bot, self.bot.cfg
         self.here = self.visiting = True
         self.searching = None
-        stars = screen.stars_of_the_day(seen.words) or screen.read_stars(bot.reader, bot.frame)
+        stars = self._day(seen.words)
         if self.battle:
             self._count(None)
         if stars is None and not self.looked and screen.which_base(bot.frame) is None:          # that can also be the village, which has the same buttons
@@ -273,18 +280,22 @@ class Builder:
                 self.here = False
                 return True
         if self.fresh:
-            self._gains(stars)
+            stars = self._gains(stars)
         self.known = stars or self.known
         if reason := bot.ends_now():
             raise Stop(reason)
         if bot.clock() - self.collected_at > MINES:
             self.collected_at = bot.clock()
-            if cfg.collect and bot._collect(None):
+            if cfg.builder_collect and bot._collect(None):
                 return True
-        if cfg.collect and self.no_cart < TRIES and self.fought >= self.cart_at:
+        if cfg.builder_cart and self.no_cart < TRIES and self.fought >= self.cart_at:
             self.cart_at = self.fought + CARTS
             self._cart()
             return True
+        if self.walled != self.fought:                  # after each battle, and with what the cart has brought
+            self.walled = self.fought
+            if self._walls():
+                return True
         if stars is None and not self.only and cfg.builder_bonus and self.blank < BLANK:
             self.blank += 1
             bot.wait(1)
@@ -307,13 +318,33 @@ class Builder:
     def _enough(self, stars) -> str:
         """Why it does not attack there again now, if that is so."""
         cfg = self.bot.cfg
-        if min(self.full) >= FULL:
+        if cfg.builder_full and min(self.full) >= FULL:
             return "Both storages of the Builder Base are full."
+        goals = cfg.builder_stop_gold, cfg.builder_stop_elixir
+        if any(goals) and all(much is not None and much >= goal for much, goal in zip(self.stored, goals)):
+            return "The storages of the Builder Base have reached what you have set."
+        if cfg.builder_minutes and self.bot.clock() - self.since >= cfg.builder_minutes * 60:
+            return "The time for the Builder Base is over."
+        if not self.only and not cfg.there_now(time.time()):
+            return "The time of day for the Builder Base is over."
         if cfg.builder_attacks and self.fought >= cfg.builder_attacks:
             return f"{self.fought} attack{"s" * (self.fought != 1)} in the Builder Base done."
         if cfg.builder_bonus and not self.only and (stars is None or stars[0] >= stars[1]):
             return "The star bonus of the Builder Base is reached."
         return ""
+
+    def is_full(self, kind: str) -> bool:
+        return self.full[KINDS.index(kind)] >= FULL
+
+    def _walls(self) -> bool:
+        """Turn the loot into walls. True if it did anything there."""
+        if not self.bot.cfg.builder_walls:
+            return False
+        built, stored = self.walls.built, screen.read_storages(self.bot.reader, self.bot.frame)
+        did = bool(self.walls.visit(stored and stored[:2], last_look=True))
+        if self.walls.built > built:
+            self.full = [0, 0]                          # there is room again
+        return did
 
     def _cart(self) -> None:
         """The elixir for the attacks lies in a cart beside the ship. It costs nothing to collect it."""
@@ -321,12 +352,14 @@ class Builder:
         before = screen.read_storages(bot.reader, bot.frame)
         bot.game.zoom_out()
         bot.wait(1)
-        for _ in range(2):                              # one is mostly enough, and with more the cart can leave the picture
-            bot.drag(*TO_CART)
-            bot.wait(1.2)
-            words = self._open_cart(bot.game.grab())
-            if words is not None:
+        words = None
+        for image in self._to_cart():
+            words = self._open_cart(image)
+            if words is not None or not self.here:
                 break
+        if not self.here:
+            bot.log("I pressed the ship and not the elixir cart. I go back to the Builder Base.")
+            return
         if words is None:
             self.no_cart, self.pier = self.no_cart + 1, None
             self._show("builder_cart.png")
@@ -360,36 +393,50 @@ class Builder:
 
     def ships(self):
         """Where the ship to the village can be. It lies beside the elixir cart, which the bot has to find first."""
-        bot = self.bot
-        for _ in range(4):
-            bot.drag(*TO_CART)
-            bot.wait(1.2)
-            image = bot.game.grab()
-            at = self._see_pier(image) if self.pier is not None else []
-            if not at and self.pier is None and self._open_cart(image) is not None:
-                bot.tap(CART_X)
-                bot.wait(1.5)
-                at = self._see_pier(bot.game.grab())
-            if at and at[0][1] + SHIP[1] > BELOW_GEMS:  # higher up there is the button that sells gems
-                yield at[0][0] + SHIP[0], at[0][1] + SHIP[1]
-        yield 0.787, 0.365
+        for image in self._to_cart():
+            at = self._see_cart(image)
+            if at and at[1] + SHIP[1] > BELOW_GEMS:     # higher up there is the button that sells gems
+                yield at[0] + SHIP[0], at[1] + SHIP[1]
+
+    def _to_cart(self):
+        """Pictures of the map while it is moved to where the cart is. The map has two parts, and from the far end of the second
+        one no drag leads there. With too many drags, the cart leaves the picture."""
+        for way in ((TO_CART,), (TO_CART,), (TO_FIRST, TO_FIRST, TO_CART), (TO_CART,)):
+            for drag in way:
+                self.bot.drag(*drag)
+                self.bot.wait(1.2)
+            yield self.bot.game.grab()
+
+    def _see_cart(self, image) -> tuple[float, float] | None:
+        """Right after it was emptied it has no bubble."""
+        return screen.night_cart(image) or (self._see_pier(image) if self.pier is not None else None)
 
     def _open_cart(self, image):
         """What its window says, or None. A press on anything else there only selects it."""
         bot, (left, top, right, bottom) = self.bot, PIER
         high, wide = image.shape[:2]
-        for x, y in CART_AT if self.pier is None else self._see_pier(image):
-            bot.tap((x, y))
-            bot.wait(1.5)
-            bot.frame = bot.game.grab()
-            words = bot.reader.words(bot.frame)
-            if any("elixir cart" in w.key for w in words):
-                self.pier = image[max(0, round((y + top) * high)):round((y + bottom) * high),
-                                  round((x + left) * wide):round((x + right) * wide)].copy()
-                return words
-        return None
+        if (at := self._see_cart(image)) is None:
+            return None
+        bot.tap(at)
+        bot.wait(1.5)
+        bot.frame = bot.game.grab()
+        if self._is_home():
+            return None
+        words = bot.reader.words(bot.frame)
+        if not any("elixir cart" in w.key for w in words):
+            return None
+        x, y = at
+        self.pier = image[max(0, round((y + top) * high)):round((y + bottom) * high),
+                          round((x + left) * wide):round((x + right) * wide)].copy()
+        return words
 
-    def _see_pier(self, image) -> list[tuple[float, float]]:
+    def _is_home(self) -> bool:
+        """A press has hit the ship, which lies beside the cart. From here on, no other one must follow on this map."""
+        if screen.which_base(self.bot.frame) == HOME:
+            self.here = False
+        return not self.here
+
+    def _see_pier(self, image) -> tuple[float, float] | None:
         """Where the cart must be, by the pier behind it. The map can be a little larger or smaller than the last time."""
         best, (high, wide) = (0.7, None), image.shape[:2]
         for size in (0.84, 0.88, 0.92, 0.96, 1, 1.04, 1.08, 1.12, 1.16):
@@ -397,7 +444,14 @@ class Builder:
                                                                   cv2.TM_CCOEFF_NORMED))
             if score > best[0]:
                 best = score, (x / wide - PIER[0] * size, y / high - PIER[1] * size)
-        return [best[1]] if best[1] and 0.05 < best[1][0] < 0.95 and 0.15 < best[1][1] < 0.75 else []
+        return best[1] if best[1] and 0.05 < best[1][0] < 0.95 and 0.15 < best[1][1] < 0.75 else None
+
+    def bubbles(self, image) -> dict[str, list[tuple[float, float]]]:
+        """Those of the mines and collectors there. Where the cart can be, a press would open its window."""
+        right, low, _ = screen.CART_BUBBLE
+        found = {kind: [at for at in places if at[0] < right or at[1] > low]
+                 for kind, places in screen.bubbles(image, night=True).items() if kind}
+        return {kind: places for kind, places in found.items() if places}
 
     def left(self) -> None:
         """The boat has arrived in the village."""
@@ -411,6 +465,11 @@ class Builder:
             self._store(stored)
         return stored and stored[0]
 
+    def _day(self, words=None) -> tuple[int, int] | None:
+        """The stars of the day, and how many it takes for the bonus."""
+        reader, image = self.bot.reader, self.bot.frame
+        return screen.read_stars(reader, image) or screen.stars_of_the_day(reader.words(image) if words is None else words)
+
     def _store(self, stored) -> None:
         """What is there now. How much a storage can hold is the more exact the fuller it is, so the best look counts."""
         self.stored = *stored[:2],
@@ -420,17 +479,19 @@ class Builder:
         self.filled = tuple(1.0 if times >= FULL else min(1.0, much / room) if room else None
                             for much, (_, room), times in zip(self.stored, self.best, self.full))
 
-    def _gains(self, stars) -> None:
-        """What has changed since before the attack."""
+    def _gains(self, stars):
+        """What has changed since before the attack. Returns the stars of the day as they are after it."""
         self.fresh, had, gold = False, self.known, self.before
-        won = stars[0] - had[0] if stars and had and stars[0] > had[0] else 0
-        now = self._gold()
-        for _ in range(5):                              # the game counts it up while it can be read already
+        now, alike = self._gold(), 0
+        for _ in range(8):                              # the game counts both up, one star a second, while they can be read already
             self.bot.wait(1)
             self.bot.frame = self.bot.game.grab()
-            last, now = now, self._gold()
-            if now == last:
+            last, now, before, stars = now, self._gold(), stars, self._day() or stars
+            late = stars and stars == had and stars[0] < stars[1] and (self.percent or 0) >= STAR      # it has not begun to count
+            alike = alike + 1 if now == last and stars == before and not late else 0
+            if alike == 2:
                 break
+        won = stars[0] - had[0] if stars and had and stars[0] > had[0] else 0
         paid = now - gold if now is not None and gold is not None and 0 < now - gold < screen.MOST_LOOT else 0
         self.stars, self.gold = self.stars + won, self.gold + paid
         if now is not None and gold is not None and self.percent and self.percent >= STAR:
@@ -438,6 +499,7 @@ class Builder:
         says = [f"{won} star{"s" * (won != 1)} for the bonus"] * bool(won) + [f"{paid:,} builder gold"] * bool(paid)
         if says:
             self.bot.log(f"The Builder Base paid {" and ".join(says)}." + (f" Bonus: {stars[0]}/{stars[1]}." if stars else ""))
+        return stars
 
     def menu(self, seen) -> None:
         """The page with "Find Now!"."""
@@ -556,11 +618,11 @@ class Fight:
                 bot.pages.turn(seen)
                 return
             self._speed(seen.words)
-            if self.hero and now > self.next_ability:   # its card is the button for the ability, which loads again and again
+            if self.hero and bot.cfg.builder_ability and now > self.next_ability:   # its card is the button for the ability, which loads again and again
                 self.next_ability = now + MACHINE[1] / (4 if self.fast else 1)
                 self.tap((HERO, CARD_Y))
-            if self.percent is not None and seen.button and \
-                    self.clock() - max(self.changed_at, self.first_at) > max(IDLE, bot.cfg.end_when_idle_seconds):
+            if bot.cfg.builder_idle and self.percent is not None and seen.button and \
+                    self.clock() - max(self.changed_at, self.first_at) > bot.cfg.builder_idle:
                 bot.log("Nothing is being destroyed any more, ending the battle in the Builder Base.")
                 bot.pages.turn(seen)
                 return
@@ -618,12 +680,11 @@ class Fight:
         if self.first_at:
             if self.hero and not self.machine:
                 self._drop_hero(side)
-            for n, card in enumerate(self.missing):
-                self._use(card, [self._spot(side, 0.2 + 0.6 * (n + 0.5) / len(self.missing), depth) for depth in DEPTHS])
+            self._line(side, self.missing)
         elif not self.rounds:
             if self.half == 2:
                 self._drop_hero(side)
-            self._circle()
+            self._circle() if self.bot.cfg.builder_deploy == "circle" else self._line(side, self.cards)
             if self.half == 1:
                 self._drop_hero(side)
         else:
@@ -656,6 +717,11 @@ class Fight:
         if self.first_at is None:
             self.first_at = self.changed_at = self.clock()
             self.next_ability = self.first_at + MACHINE[0]
+
+    def _line(self, side, cards) -> None:
+        """These troops land beside each other on one side of the base."""
+        for n, card in enumerate(cards):
+            self._use(card, [self._spot(side, 0.2 + 0.6 * (n + 0.5) / len(cards), depth) for depth in DEPTHS])
 
     def _circle(self) -> None:
         """One troop after the other. When one has landed, the game selects the next card, which then stands out."""
@@ -711,7 +777,7 @@ class Fight:
         """Once all troops are down for a while, the game offers to play the rest four times as fast. That costs nothing."""
         says = {w.text.lower().replace(" ", "") for w in words if abs(w.x - FASTER[0]) < 0.022 and abs(w.y - FASTER[1]) < 0.04}
         self.fast = "4x" in says
-        if "1x" in says and self.faster < 2 and screen.share(self.bot.frame, FASTER_BOX, (35, 75), saturation=120) > 0.5:
+        if self.bot.cfg.builder_fast and "1x" in says and self.faster < 2 and screen.share(self.bot.frame, FASTER_BOX, (35, 75), saturation=120) > 0.5:
             self.faster += 1
             self.tap(FASTER)
             self.wait(1)

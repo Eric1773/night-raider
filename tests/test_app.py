@@ -1278,7 +1278,7 @@ def test_the_builder_base_has_its_own_colours_and_dashboard(several, folder):
     several.go(first)
     several.show()
     page = several.villages[first]
-    assert several.root.look is look.HOME and page.pages.currentWidget() is page.leaves["Live"]
+    assert several.root.look is look.HOME and page.pages.currentWidget() is page.leaves[False, "Live"]
     put_there = [(300, "Started, version 2.12.0."), (299, f"Account {first.account.number}, level 42")]
     put_there += [(290 - 60 * n, text) for n in range(3) for text in (
         f"Builder Base: attack {n + 1} over, {(200, 150, 100)[n]}% destroyed, {(6, 4, 3)[n]} stars, both halves.",
@@ -1304,13 +1304,13 @@ def test_the_builder_base_has_its_own_colours_and_dashboard(several, folder):
     several.go(first)
     page.bases.home.click()
     several.refresh()
-    assert several.root.look is look.HOME and page.pages.currentWidget() is page.leaves["Live"]
-    page.open_tab("Army and visits")
+    assert several.root.look is look.HOME and page.pages.currentWidget() is page.leaves[False, "Live"]
+    page.open_tab("Attack", builder=True)
     several.refresh()
-    assert several.root.look is look.FORGE and page.pages.currentWidget() is page.leaves["Army and visits"]
+    assert several.root.look is look.FORGE and page.pages.currentWidget() is page.leaves[True, "Attack"]
     first.use(builder="never")                              # while the player sets something, the page does not jump away
     several.refresh()
-    assert page.pages.currentWidget() is page.leaves["Army and visits"] and not first.there
+    assert page.pages.currentWidget() is page.leaves[True, "Attack"] and not first.there
     second.use(builder="only")
     first.use(builder="only")
     several.go(ui.CONTROL)

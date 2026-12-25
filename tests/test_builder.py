@@ -1,5 +1,6 @@
 """The Builder Base, against the pretend game."""
 import math
+import time
 
 import cv2
 import numpy as np
@@ -67,7 +68,7 @@ def test_empties_the_elixir_cart_wherever_the_map_ends(capsys):
     assert len(game.battles) == 7 and game.night_elixir == bot.builder.elixir + 150_000 == 150_000 + 975_000 + 600_000
     assert len(game.cart_tries) == 3 and not any(game.cart_tries[1:])   # once found, it knows the place by the pier
     game = BuilderGame([RICH])
-    play(game, builder="between", builder_attacks=1, max_attacks=1, collect=False)
+    play(game, builder="between", builder_attacks=1, max_attacks=1, builder_cart=False)
     assert game.night_elixir == 150_000                     # it may only look for the cart, to find the ship beside it
 
 
@@ -352,3 +353,100 @@ def test_started_there_it_attacks_at_once_for_the_account_of_this_window(player,
     bot, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, accounts=accounts)
     assert reason == "2 attacks in the Builder Base done." and len(game.battles) == 2
     assert not game.trips and game.state == "builder base" and bot.account is known is accounts.open
+
+
+def test_lands_on_one_side_and_leaves_ability_and_speed_alone_if_the_player_wants_that():
+    game = BuilderGame([RICH], strength=0.2)
+    play(game, builder="only", builder_attacks=1, max_minutes=600, builder_deploy="one_side", builder_ability=False, builder_fast=False)
+    fight = game.battles[0]
+    assert fight["total"] == 200 and not fight["pressed"] and not fight["machine"] and fight["hero"] == "down"
+    for half, many in (1, 6), (2, 5):
+        spots = [(x, y) for h, x, y in fight["spots"] if h == half]
+        assert len(spots) == many and all(x > 0.5 for x, _ in spots)
+
+
+def test_waits_for_the_end_of_a_battle_if_the_player_wants_that():
+    totals = []
+    for idle in (20, 0):
+        game = BuilderGame([RICH], strength=0)
+        play(game, builder="only", builder_attacks=1, max_minutes=600, builder_idle=idle)
+        totals.append(game.now)
+    assert totals[1] > totals[0] + 100
+
+
+@pytest.mark.parametrize("limit, says", [
+    ({"builder_minutes": 8}, "The time for the Builder Base is over."),
+    ({"builder_stop_gold": 700_000}, "The storages of the Builder Base have reached what you have set."),
+    ({"builder_stop_gold": 700_000, "builder_stop_elixir": 1_000_000}, "The storages of the Builder Base have reached what you have set.")])
+def test_ends_a_visit_by_its_own_limits(limit, says, capsys):
+    game = BuilderGame([RICH], day=(0, 99))
+    play(game, builder="between", builder_attacks=0, builder_bonus=False, max_attacks=1, **limit)
+    assert f"{says} I go back to your village." in capsys.readouterr().out and len(game.attacked) == 1
+    assert game.night_gold >= limit.get("builder_stop_gold", 0) and game.night_elixir >= limit.get("builder_stop_elixir", 0)
+    game = BuilderGame([RICH], day=(0, 99))
+    _, reason = play(game, builder="only", builder_attacks=0, max_minutes=600, **limit)
+    assert reason == says and 1 < len(game.battles) < 8
+
+
+def test_goes_there_only_at_its_time_of_day():
+    now = time.localtime()
+    this = now.tm_hour * 60 + now.tm_min
+    for since, until, trips in ((this - 60, this + 60, 1), (this + 60, this + 120, 0)):
+        game = BuilderGame([RICH])
+        play(game, builder="between", builder_attacks=1, max_attacks=1, builder_daily=True, builder_from=since % 1440, builder_until=until % 1440)
+        assert game.trips == len(game.battles) == trips and len(game.attacked) == 1
+
+
+def test_goes_on_with_full_storages_if_the_player_wants_that():
+    game = BuilderGame([RICH], day=(8, 8), hides=True)
+    game.most, game.most_gold = 1_300_000, 300_000
+    _, reason = play(game, builder="only", builder_attacks=6, max_minutes=600, builder_full=False)
+    assert reason == "6 attacks in the Builder Base done."
+
+
+def test_turns_the_loot_there_into_walls(capsys):
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 9], [200_000, 30]))
+    bot, reason = play(game, builder="only", builder_attacks=4, max_minutes=600, builder_walls=True)
+    out = capsys.readouterr().out
+    assert reason == "4 attacks in the Builder Base done." and len(game.battles) == 4 and not game.attacked
+    bought = game.hall.upgraded
+    assert bot.builder.walls.built == len(bought) > 9 and {kind for _, kind in bought} == {"gold", "elixir"}
+    assert [price for price, _ in bought] == sorted(price for price, _ in bought)       # the cheapest ones first
+    assert "Builder Base: upgraded " in out and " builder elixir." in out and "Upgraded " not in out
+
+
+def test_leaves_the_walls_there_alone_unless_the_player_wants_them():
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 9],))
+    play(game, builder="only", builder_attacks=2, max_minutes=600)
+    assert not game.hall.opened
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 40],))
+    play(game, builder="only", builder_attacks=3, max_minutes=600, builder_walls=True, builder_walls_with="gold", builder_walls_keep=300_000)
+    assert game.hall.upgraded and {kind for _, kind in game.hall.upgraded} == {"gold"} and game.night_gold >= 300_000
+
+
+def of_ember():
+    """The account of this window is known, but the pretend Builder Base does not say whose it is."""
+    accounts = Accounts()
+    accounts.window = "Ember"
+    accounts.meet((118, "Ember"))
+    accounts.open = None
+    return accounts
+
+
+def test_finds_the_cart_by_its_bubble_and_never_presses_the_ship(capsys):
+    """The map shows its second part at first. A blind press beside the cart once hit the ship."""
+    game = BuilderGame([RICH], starts_there=True, far=True, day=(8, 8), hides=True, icons=True)
+    bot, reason = play(game, builder="only", builder_attacks=4, max_minutes=600, accounts=of_ember())
+    assert reason == "4 attacks in the Builder Base done." and not game.trips and not any(game.cart_tries) and game.cart_tries
+    assert bot.builder.elixir > 900_000 and "the ship" not in capsys.readouterr().out
+    game = BuilderGame([RICH], starts_there=True, far=True, day=(8, 8), hides=True, icons=True)
+    play(game, max_attacks=1)                               # and that is the way home, too
+    assert len(game.attacked) == 1 and not any(game.cart_tries)
+
+
+def test_comes_back_at_once_when_the_ship_was_pressed(monkeypatch, capsys):
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True)
+    monkeypatch.setattr(screen, "night_cart", lambda image: game.boat if game.moved else None)
+    _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, accounts=of_ember())
+    assert reason == "2 attacks in the Builder Base done." and game.trips == 1 and not game.attacked
+    assert "I pressed the ship and not the elixir cart." in capsys.readouterr().out and not game.upgraded

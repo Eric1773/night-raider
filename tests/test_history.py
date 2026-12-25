@@ -300,8 +300,12 @@ def test_the_attacks_in_the_builder_base(tmp_path):
 2026-12-20 05:04:00  Builder Base: attack 1 over, 164% destroyed, 5 stars, both halves.
 2026-12-20 05:04:05  The Builder Base paid 120,000 builder gold.
 2026-12-20 05:08:00  Builder Base: attack 2 over, 80% destroyed, 1 star.
+2026-12-20 05:09:00  Builder Base: upgraded 3 walls for 1,200,000 builder gold.
 2026-12-20 05:12:00  Builder Base: attack 3 over.
+2026-12-20 05:12:30  Builder Base: upgraded a wall for 400,000 builder elixir.
 """)
     made = history.History(log)
     made.read()
     assert [one[1:] for one in made.runs[0].raids] == [(164, 5, 120_000), (80, 1, 0), (None, None, 0)]
+    assert [one[1:] for one in made.runs[0].night_walls] == [(3, 1_200_000), (1, 400_000)] and not made.runs[0].walls
+    assert story.tell(made.runs)[-1] == "It upgraded 4 walls there for 1.6 million."

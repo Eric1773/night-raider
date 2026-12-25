@@ -43,6 +43,22 @@ class Config:
     builder_hours: float = 6           # so long from one visit to the next
     builder_bonus: bool = True         # come back as soon as the star bonus there is reached
     builder_pekka: bool = True         # attack there only with an army that is all Super P.E.K.K.As
+    builder_deploy: str = "circle"     # there: "circle" all the way around the base, or "one_side"
+    builder_ability: bool = True       # use the ability of the hero there whenever it has loaded
+    builder_fast: bool = True          # play the rest of a battle there at 4x, once the game offers it
+    builder_idle: float = 40           # end the battle there when nothing is destroyed for so many seconds; 0 = wait
+    builder_collect: bool = True       # empty the mines and collectors there
+    builder_cart: bool = True          # and the elixir cart beside the ship
+    builder_minutes: float = 0         # so long is a visit, or a run with "only"; 0 = no limit
+    builder_full: bool = True          # leave when both storages there are full
+    builder_stop_gold: int = 0         # or as soon as BOTH have reached these; 0 = off
+    builder_stop_elixir: int = 0
+    builder_daily: bool = False        # go there from the village only at this time of day
+    builder_from: int = 22 * 60        # minutes since midnight
+    builder_until: int = 7 * 60
+    builder_walls: bool = False        # upgrade the walls there
+    builder_walls_with: str = "either"         # "gold", "elixir" or "either": of the Builder Base
+    builder_walls_keep: int = 0        # builder gold and elixir that these walls leave there
     order: str = " ".join(UPGRADES)    # what comes first when there is loot for several of these
     first: str = ""                    # names of upgrades that come before all others of their kind, with commas between them
     heroes: bool = False               # start these upgrades between attacks
@@ -81,8 +97,11 @@ class Config:
             raise ValueError('deploy must be "loot_side", "one_side" or "all_sides"')
         if self.builder not in ("never", "between", "only"):
             raise ValueError('builder must be "never", "between" or "only"')
-        if self.walls_with not in ("gold", "elixir", "either"):
-            raise ValueError('walls_with must be "gold", "elixir" or "either"')
+        if self.builder_deploy not in ("circle", "one_side"):
+            raise ValueError('builder_deploy must be "circle" or "one_side"')
+        for name in ("walls_with", "builder_walls_with"):
+            if getattr(self, name) not in ("gold", "elixir", "either"):
+                raise ValueError(f'{name} must be "gold", "elixir" or "either"')
         if not isinstance(self.first, str):
             raise ValueError("first must be a text")
         if sorted(self.order.split()) != sorted(UPGRADES):
@@ -90,14 +109,23 @@ class Config:
         for f in fields(self):
             if f.type in (int, float) and getattr(self, f.name) < 0:
                 raise ValueError(f"{f.name} cannot be negative")
-        if max(self.daily_at, self.daily_until) >= 24 * 60:
-            raise ValueError("daily_at and daily_until must be less than 1440, the minutes of a day")
+        if max(self.daily_at, self.daily_until, self.builder_from, self.builder_until) >= 24 * 60:
+            raise ValueError("a time of day must be less than 1440, the minutes of a day")
 
     def planned(self, moment: float) -> bool:
         """Whether that is between the daily start and the daily stop. It farms all that time, whatever its time limit is."""
-        at = time.localtime(moment)
-        since, whole = ((minute - self.daily_at) % 1440 for minute in (at.tm_hour * 60 + at.tm_min, self.daily_until))
-        return self.daily and self.daily_stop and since < whole
+        return self.daily and self.daily_stop and within(moment, self.daily_at, self.daily_until)
+
+    def there_now(self, moment: float) -> bool:
+        """Whether it may go from the village to the Builder Base at that moment."""
+        return not self.builder_daily or within(moment, self.builder_from, self.builder_until)
+
+
+def within(moment: float, start: int, end: int) -> bool:
+    """Whether the time of day is between these two, which can lie on both sides of midnight."""
+    at = time.localtime(moment)
+    since, whole = ((minute - start) % 1440 for minute in (at.tm_hour * 60 + at.tm_min, end))
+    return since < whole
 
 
 def understood(kind, saved) -> dict:

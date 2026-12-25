@@ -44,6 +44,8 @@ def tell(runs, start: float = 0, end: float = float("inf"), farming: bool = Fals
         paid = [count(nights[1], "star", "stars")] * bool(nights[1]) + [f"{amount(nights[2])} builder gold"]
         paid += [f"{amount(nights[3])} builder elixir"] * bool(nights[3])
         there = [f"In the Builder Base, {count(nights[0], 'attack', 'attacks')} brought {listed(paid)}."]
+    if built := [row for run in runs for row in run.night_walls if start <= row[0] < end]:
+        there.append(f"It upgraded {count(sum(row[1] for row in built), 'wall', 'walls')} there for {amount(sum(row[2] for row in built))}.")
     if not made.attacks:
         return there or ["It has just begun." if farming else "It did not farm in this time."]
     loot = [f"{amount(made.gold)} gold", f"{amount(made.elixir)} elixir", *[f"{amount(made.dark)} dark elixir"] * bool(made.dark)]

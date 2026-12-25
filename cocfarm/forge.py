@@ -260,7 +260,7 @@ class Dashboard(QWidget):
         numbers = Panel(8, margins=(16, 11, 16, 12), accent=MAGENTA)
         line, self.stats = figures((("attacks", "ATTACKS", INK), ("percent", "DESTROYED", CYAN), ("stars", "STARS", CYAN),
                                     ("perfect", "BOTH BASES", CYAN), ("gold", "GOLD WON", GOLD), ("elixir", "ELIXIR WON", ELIXIR),
-                                    ("an_hour", "GOLD AN HOUR", GOLD), ("time", "RUNNING", INK)), small=True)
+                                    ("walls", "WALLS", INK), ("an_hour", "GOLD AN HOUR", GOLD), ("time", "RUNNING", INK)), small=True)
         self.stats["percent"].setToolTip("What an attack destroys on average. 200% are both bases.")
         self.stats["stars"].setToolTip("What an attack brings on average. Six are the most.")
         self.stats["perfect"].setToolTip("Attacks that have destroyed both bases")
@@ -289,7 +289,7 @@ class Dashboard(QWidget):
         many = now["attacks"]
         for name, text in (("attacks", f"{many:,}"), ("percent", f"{now["percent"]:.0f}%" if many else "\u2013"),
                            ("stars", f"{now["stars"]:.1f}" if now["stars"] is not None else "\u2013"), ("perfect", f"{now["perfect"]:,}"),
-                           ("gold", short(now["gold"])), ("elixir", short(now["elixir"])), ("an_hour", short(now["an_hour"])),
+                           ("gold", short(now["gold"])), ("elixir", short(now["elixir"])), ("walls", f"{now["walls"]:,}"), ("an_hour", short(now["an_hour"])),
                            ("time", clock(now["seconds"]))):
             self.stats[name].setText(text)
         self.raids.show_raids(now["raids"])

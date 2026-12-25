@@ -16,7 +16,7 @@ from .look import (AMBER, CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET,
 from .plots import clock, fill, short, table
 
 TABS = "Live", "Attack", "Upgrades", "Time"      # of the home village
-NIGHT_TABS = "Dashboard", "Army and visits", "Time"         # of the Builder Base. The times count for both
+NIGHT_TABS = "Dashboard", "Attack", "Upgrades", "Time"      # of the Builder Base
 WATCHED = TABS[0], NIGHT_TABS[0]                # where the game is shown as it looks now
 SHOWN = 100                                     # upgrades in their list, the last ones
 WORTH = 1.03                                    # other limits have to bring so much more to be worth a word
@@ -153,8 +153,10 @@ class Village(QWidget):
         outer.addWidget(self.offer)
         self.pages = QStackedWidget()
         self.dashboard = Dashboard(View((300, 150)), self._feed("Attacks and loot are listed here."))
-        self.leaves = {"Live": self._live(), "Attack": self._attack(), "Upgrades": rolled(self._upgrades()), "Dashboard": self.dashboard,
-                       "Army and visits": self._builder(), "Time": self._time()}
+        made = ((self._live(), self._attack(), rolled(self._upgrades()), self._time()),
+                (self.dashboard, self._night_attack(), self._night_upgrades(), self._night_time()))
+        self.leaves = {(builder, name): page for builder, names in ((False, TABS), (True, NIGHT_TABS))
+                       for name, page in zip(names, made[builder])}
         for page in self.leaves.values():
             self.pages.addWidget(page)
         outer.addWidget(self.pages, 1)
@@ -327,12 +329,22 @@ class Village(QWidget):
         row.addLayout(right, 1)
         return page
 
-    def _builder(self) -> QWidget:
+    @staticmethod
+    def _panels(those) -> QWidget:
+        """A page of panels, two beside each other."""
         page = QWidget()
         grid = QGridLayout(page)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(12)
+        for n, one in enumerate(those):
+            one.box.addStretch()
+            grid.addWidget(one, n // 2, n % 2)
+        grid.setRowStretch((len(those) + 1) // 2, 1)
+        for n in (0, 1):
+            grid.setColumnStretch(n, 1)
+        return page
 
+    def _night_attack(self) -> QWidget:
         when = Panel(accent=CYAN)
         when.box.addWidget(label("ATTACK IN THE BUILDER BASE", "heading"))
         when.box.addLayout(self._field("builder", "When"))
@@ -340,33 +352,70 @@ class Village(QWidget):
         when.box.addLayout(beside(self._field("builder_attacks", "Attacks in one visit"),
                                   self._field("builder_hours", "Hours to the next visit")))
         when.box.addWidget(self._field("builder_bonus"))
-        when.box.addStretch()
 
         army = Panel(accent=MAGENTA)
         army.box.addWidget(label("ARMY", "heading"))
-        army.box.addWidget(label("The bot uses the army that is loaded there. It drops the troops in a circle all the way around each "
-                                 "base. On the first one the hero comes last, on the second one first.",
-                                 "muted", True))
+        army.box.addWidget(label("The bot uses the army that is loaded there. On the first base the hero comes last, on the second "
+                                 "one first.", "muted", True))
+        army.box.addLayout(self._field("builder_deploy", "Drop troops on"))
         army.box.addWidget(self._field("builder_pekka"))
         army.box.addWidget(label("With any other army it finishes the battle that has begun, starts no new one and tells you.", "caption",
                                  True))
-        army.box.addStretch()
+
+        battle = Panel(accent=CYAN)
+        battle.box.addWidget(label("IN THE BATTLE", "heading"))
+        for name in ("builder_ability", "builder_fast"):
+            battle.box.addWidget(self._field(name))
+        battle.box.addLayout(self._field("builder_idle", "End it when nothing is destroyed for"))
+
+        between = Panel()
+        between.box.addWidget(label("BETWEEN ATTACKS", "heading"))
+        for name in ("builder_cart", "builder_collect"):
+            between.box.addWidget(self._field(name))
+        return self._panels((when, army, battle, between))
+
+    def _night_upgrades(self) -> QWidget:
+        walls = Panel(accent=GOLD)
+        walls.box.addWidget(label("WALLS", "heading"))
+        walls.box.addWidget(self._field("builder_walls"))
+        walls.box.addLayout(self._field("builder_walls_with", "Pay for them with"))
+        walls.box.addLayout(self._field("builder_walls_keep", "Leave at least this much gold and elixir"))
+        walls.box.addWidget(label("Between two attacks, the bot buys as many as it can pay for. It never spends gems and never touches "
+                                  "the Builder Hall.", "caption", True))
 
         so_far = Panel()
         so_far.box.addWidget(label("THIS RUN", "heading"))
         self.nights = label("", "muted", True)
         so_far.box.addWidget(self.nights)
-        so_far.box.addWidget(label("It starts no upgrades there and spends no gems. Between two attacks it empties the elixir "
-                                   "cart beside the ship, if it may empty your mines. The loot stays in your storages.", "caption", True))
-        so_far.box.addStretch()
+        return self._panels((walls, so_far))
 
-        grid.addWidget(when, 0, 0, 2, 1)
-        grid.addWidget(army, 0, 1)
-        grid.addWidget(so_far, 1, 1)
-        grid.setRowStretch(2, 1)
-        for n in (0, 1):
-            grid.setColumnStretch(n, 1)
-        return page
+    def _night_time(self) -> QWidget:
+        visit = Panel(accent=CYAN)
+        visit.box.addWidget(label("ONE VISIT", "heading"))
+        visit.box.addLayout(self._field("builder_minutes", "Stop after"))
+        visit.box.addWidget(label("You can type 2h, or 1h 30m. With \u201cOnly there\u201d, the run ends then.", "caption", True))
+
+        day = Panel(accent=CYAN)
+        day.box.addWidget(label("TIME OF DAY", "heading"))
+        day.box.addWidget(self._field("builder_daily"))
+        day.box.addLayout(beside(self._field("builder_from", "From"), self._field("builder_until", "Until")))
+        day.box.addWidget(label("For visits from the village: \u201cNow and then\u201d.", "caption", True))
+
+        full = Panel()
+        full.box.addWidget(label("FULL STORAGES", "heading"))
+        full.box.addWidget(self._field("builder_full"))
+        full.box.addWidget(label("Or stop when both have reached", "caption", True))
+        full.box.addLayout(beside(self._field("builder_stop_gold", "Gold"), self._field("builder_stop_elixir", "Elixir")))
+
+        whole = Panel()
+        whole.box.addWidget(label("THE WHOLE ACCOUNT", "heading"))
+        whole.box.addWidget(label("The daily start and stop, the time limit of a run, and what happens after another device was used count "
+                                  "for both bases.", "muted", True))
+        there = QPushButton("Open the times of this account", objectName="link")
+        there.setCursor(Qt.CursorShape.PointingHandCursor)
+        there.clicked.connect(lambda: self.open_tab("Time", builder=False))
+        whole.box.addWidget(there)
+        return self._panels((visit, day, full, whole))
 
     def _time(self) -> QWidget:
         page = QWidget()
@@ -432,18 +481,19 @@ class Village(QWidget):
     def _arrange(self) -> None:
         for builder, row in self.rows.items():
             row.setVisible(builder == self.builder)
-        self.pages.setCurrentWidget(self.leaves[self.tabs.get()])
+        self.pages.setCurrentWidget(self.leaves[self.builder, self.tabs.get()])
 
     def _turn(self) -> None:
         self._arrange()
         self.changed.emit()
 
-    def open_tab(self, name: str) -> None:
-        """A page by its name. The first one of a base opens where the bot is."""
-        if name in WATCHED:
-            name = WATCHED[self.farm.there]
-        if name not in (NIGHT_TABS if self.builder else TABS):
-            self.bases.put(not self.builder)
+    def open_tab(self, name: str, builder: bool | None = None) -> None:
+        """A page by its name, of this base or of the one that is shown. The first one of a base opens where the bot is."""
+        if name in WATCHED and builder is None:
+            builder = self.farm.there
+            name = WATCHED[builder]
+        if builder is not None:
+            self.bases.put(builder)
         self.tabs.put(name)
         self._turn()
 

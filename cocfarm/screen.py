@@ -627,6 +627,8 @@ def elixir_storages(image) -> list[tuple[float, float]]:
 LIGHT = (0, 0, 125), (179, 120, 255)                    # the box of a bubble
 IN_BUBBLE = {"gold": ((17, 150, 140), (33, 255, 255)), "elixir": ((140, 120, 60), (170, 255, 255)),
              "dark elixir": ((0, 0, 0), (179, 255, 75))}
+NIGHT_BUBBLE = {"gold": IN_BUBBLE["gold"], "elixir": ((128, 120, 60), (170, 255, 255))}
+CART_BUBBLE = 0.55, 0.56, 0.042         # that of the cart is to the right of this and above this, and so far above the cart
 
 
 def _in_village(x: float, y: float) -> bool:
@@ -635,9 +637,10 @@ def _in_village(x: float, y: float) -> bool:
     return 0.09 < x < 0.91 and 0.07 < y < 0.84 and not (y < 0.26 and x > 0.78) and not (y < 0.15 and x < 0.3)
 
 
-def bubbles(image) -> dict[str, list[tuple[float, float]]]:
+def bubbles(image, night=False) -> dict[str, list[tuple[float, float]]]:
     """Where a mine, a collector or a drill in the village has something to collect: a light box with a coin or a drop
-    in it, by what is in it. When the storage is full the box is orange, and it is not among these."""
+    in it, by what is in it. When the storage is full the box is orange, and it is not among these. `night`: in the Builder
+    Base, where the elixir is more blue, and where there are boxes with something else, "" here."""
     scale = LARGE / image.shape[0]                      # the sizes below are for a picture this high
     if scale < 0.99:
         image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
@@ -649,11 +652,23 @@ def bubbles(image) -> dict[str, list[tuple[float, float]]]:
         if 32 <= w <= 50 and 0.8 < w / h < 1 and area > 0.3 * w * h:
             cx, cy, r = x + w // 2, y + int(w * 0.45), int(w * 0.32)
             inside = hsv[cy - r:cy + r, cx - r:cx + r]
-            for kind, colours in IN_BUBBLE.items():
-                at = cx / image.shape[1], cy / image.shape[0]
-                if _in_village(*at) and cv2.countNonZero(cv2.inRange(inside, *colours)) > 0.4 * (2 * r) ** 2:
-                    found.setdefault(kind, []).append(at)
+            at = cx / image.shape[1], cy / image.shape[0]
+            kinds = [kind for kind, colours in (NIGHT_BUBBLE if night else IN_BUBBLE).items()
+                     if cv2.countNonZero(cv2.inRange(inside, *colours)) > 0.4 * (2 * r) ** 2]
+            for kind in (kinds or [""] * night) * _in_village(*at):
+                found.setdefault(kind, []).append(at)
     return found
+
+
+def night_cart(image) -> tuple[float, float] | None:
+    """Where the elixir cart is in the Builder Base, by the bubble above it: with elixir, or with axes while there is not much
+    in it yet. A collector there has the same bubble, but it is further down."""
+    found = bubbles(image, night=True)
+    for kind in ("elixir", ""):
+        if near := [(y, x) for x, y in found.get(kind, ()) if x > CART_BUBBLE[0] and y < CART_BUBBLE[1]]:
+            y, x = min(near)
+            return x, y + CART_BUBBLE[2]
+    return None
 
 
 # --- the way to the Builder Base --------------------------------------------------------------------------------
@@ -777,7 +792,7 @@ def walls_question(words: list[Word], price: int, kind: str) -> tuple[float, flo
     """Where Okay is, if the game asks "Do you really want to upgrade the selected Walls for ... Elixir?", for exactly this
     much gold or elixir. Signs of buildings beside that window do not belong to it."""
     middle = sorted((w for w in words if 0.3 < w.x < 0.7 and 0.38 < w.y < 0.58), key=lambda w: (round(w.y * 40), w.x))
-    asked = re.search(r"selectedwallsfor(.+)(gold|elixir)$", _together(middle))
+    asked = re.search(r"selectedwallsfor(.+?)(?:builder)?(gold|elixir)$", _together(middle))
     if asked is None or _number(asked[1]) != price or asked[2] != kind:
         return None
     return find(words, "okay", x=(0.5, 0.7), y=(0.5, 0.75))

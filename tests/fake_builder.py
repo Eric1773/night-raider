@@ -39,12 +39,14 @@ class BuilderGame(FakeGame):
     `drift`: how far the village is moved to the right at the start. `nowhere`: there is no boat.
     `button`: what the button on the page before the search says. `wants`: "gems" for the attack. `returns`: "Return Home" leads to the village once, not to the Builder Base.
     `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
-    `middle`: of the red area around the bases. `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base."""
+    `middle`: of the red area around the bases. `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base.
+    `night_walls`: [price, how many] per level, of the walls there. `night_builders`: how many are free there.
+    `far`: the map shows its second part, from which no drag leads to the cart. `few`: with less elixir than that, its bubble has axes."""
 
     def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, strength=0.6, closed=(), day=(0, 8),
                  hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
                  button="Find Now!", greets="", reloads_there=False, icons=False, middle=(0.5, 0.42),
-                 **others):
+                 night_walls=(), night_builders=1, far=False, few=300_000, **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
         self.camps, self.mixed, self.more, self.survive = list(army), mixed, more, survive
@@ -55,10 +57,27 @@ class BuilderGame(FakeGame):
         self.middle = middle                                # of the bases
         self.cart, self.cart_open, self.moved, self.cart_y = 975_000, False, False, 0   # elixir beside the ship: some for each attack
         self.night_elixir, self.most, self.most_gold = 150_000, 6_000_000, 6_000_000
+        self.far, self.few = far, few
         self.cart_tries, self.wrong = [], 0                 # presses beside the cart before each time it was found
         self.quits = False                                  # it asks whether to quit
         self.night_gold, self.night = 200_000, None         # the battle that is on
+        # its Build list and its walls are as in the village
+        self.hall = FakeGame(bases, walls=night_walls, builders=night_builders) if night_walls else None
         self.battles, self.trips, self.asked_gems, self.button, self.menus = [], 0, False, button, 0
+
+    @property
+    def in_hall(self):
+        """Its Build list is open, or a wall is selected, or the game asks about one."""
+        hall = self.hall
+        return self.state == "builder base" and hall and bool(hall.listed or hall.chosen or hall.window or hall.asked or hall.missing)
+
+    def with_hall(self, act):
+        """Its storages are those of the Builder Base."""
+        hall = self.hall
+        hall.now, hall.have["gold"], hall.have["elixir"] = self.now, self.night_gold, self.night_elixir
+        act(hall)
+        self.night_gold, self.night_elixir = hall.have["gold"], hall.have["elixir"]
+        self.spent_gems |= hall.spent_gems
 
     # --- time -----------------------------------------------------------------------------------------------------
     def sleep(self, seconds):
@@ -85,7 +104,8 @@ class BuilderGame(FakeGame):
         self.battles.append(fight)
         self.night_gold = min(self.most_gold, self.night_gold + 30_000 * stars)
         self.cart, self.moved = min(1_600_000, self.cart + 100_000), False
-        self.day[0] = min(self.day[1], self.day[0] + stars)
+        fight["new"] = min(self.day[1] - self.day[0], stars)
+        self.day[0] += fight["new"]
         self.state = "night results"
 
     # --- input ----------------------------------------------------------------------------------------------------
@@ -103,6 +123,10 @@ class BuilderGame(FakeGame):
                 self.state, self.clouds, self.trips = "builder base", self.now + 5, self.trips + 1
                 self.greeting = bool(self.greets)
                 return
+        if self.in_hall or s == "builder base" and self.hall and x > 0.9 and y > 0.84 and self.now >= self.clouds:
+            self.my_turn()
+            self.with_hall(lambda hall: hall.tap_village(x, y))
+            return
         if s == "builder base" and self.cart_open:
             self.my_turn()
             if abs(x - 0.736) < 0.05 and abs(y - 0.843) < 0.03:
@@ -215,13 +239,23 @@ class BuilderGame(FakeGame):
             self.selected = left[0] if left else None       # the game selects the next one by itself, but never the hero
 
     def drag(self, start, end, quick=False):
+        if self.in_hall:
+            self.my_turn()
+            self.with_hall(lambda hall: hall.drag(start, end))
+            return
         if self.state == "home" and not self.listed:
             self.my_turn()
             assert abs(start[0] - 0.5) / 0.4 + abs(start[1] - 0.44) / 0.5 > 1, "the drag begins on the village and can move a building"
             self.at = [min(0.05, max(-0.05, self.at[0] + end[0] - start[0])), min(0.0, max(-0.3, self.at[1] + end[1] - start[1]))]
             return
+        if self.state == "builder base" and start[0] > end[0] + 0.3 and start[1] > end[1] + 0.4:
+            self.my_turn()
+            self.far = self.moved = self.upper = False
+            return
         if self.state == "builder base" and start[0] > 0.8 and end[1] - start[1] > 0.4:
             self.my_turn()
+            if self.far:
+                return
             self.cart_y = self.cart_y + 0.12 if self.moved else (0.33, 0.49, 0.29)[len(self.battles) % 3]
             self.moved = True
             self.upper, self.boat = True, (0.734 + 0.131, self.cart_y - 0.1)        # the ship to the village is beside it
@@ -256,6 +290,11 @@ class BuilderGame(FakeGame):
             self.seen()                                     # the connection can be lost now
         if not self.state.startswith("night") and self.state != "builder base":
             return super().grab()
+        if self.in_hall and self.now >= self.clouds:
+            self.with_hall(lambda hall: hall.grab())
+            self.picture, self.words = self.hall.picture, self.hall.words
+            draw_icon(self.picture, "builder base")
+            return self.picture
         clouds = self.now < self.clouds
         base = {"builder base": (40, 60, 120), "night menu": (60, 60, 60)}.get(self.state, (50, 80, 90))
         im = Image.new("RGB", (W, H), (200, 200, 205) if clouds else base)
@@ -274,8 +313,12 @@ class BuilderGame(FakeGame):
                 text("Return\nHome", 70, 650, 18)
         elif self.state == "builder base":
             text("Attack!", 95, 635)
-            if not (self.hides and self.day[0] >= self.day[1]):
-                text(f"{self.day[0]}/{self.day[1]}", 80, 583, 20)
+            if self.hall:
+                text(f"{self.hall.builders}/3", 1186, 581, 22)
+                text("Build", 1211, 690)
+            if not (self.hides and self.day[0] >= self.day[1]):         # it counts up, one star each second
+                still = 0 if not self.battles else max(0, min(self.battles[-1]["new"], 3 - int(self.now - self.clouds)))
+                text(f"{self.day[0] - still}/{self.day[1]}", 80, 583, 20)
             text(f"{self.night_gold:,}".replace(",", " "), 0.91 * W, 0.0443 * H, 22)
             text(f"{self.night_elixir:,}".replace(",", " "), 0.91 * W, 0.1006 * H, 22)
             for y, much, colour in ((0.0623, self.night_gold / self.most_gold, (236, 190, 14)),
@@ -285,6 +328,10 @@ class BuilderGame(FakeGame):
                 x, y = 0.734 * W, self.cart_y * H
                 for n in range(8):
                     d.rectangle((x + 10 + 13 * n, y - 118 + 5 * n, x + 18 + 13 * n, y - 40 + (n * 7) % 11), (120 + 12 * n, 85, 40))
+                if self.cart:                               # its bubble. The real elixir there is more blue than in the village
+                    y -= 0.042 * H
+                    d.rounded_rectangle((x - 14, y - 14, x + 14, y + 14), 5, (196, 192, 168), (0, 0, 0), 2)
+                    d.ellipse((x - 9, y - 9, x + 8, y + 8), (96, 96, 96) if self.cart < self.few else (122, 40, 214), (0, 0, 0))
             if self.cart_open:
                 text("Elixir Cart", 0.502 * W, 0.105 * H)
                 text(f"{self.cart}/1600000", 0.457 * W, 0.843 * H, 20)

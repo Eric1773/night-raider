@@ -323,7 +323,7 @@ class Window(QMainWindow):
     def go(self, where, tab: str = "") -> None:
         """Open a page by its name, or the pages of an account."""
         self.ways[where].setChecked(True)
-        if isinstance(where, Farm) and tab in TABS + NIGHT_TABS:
+        if isinstance(where, Farm) and tab in {*TABS, *NIGHT_TABS}:
             self.villages[where].open_tab(tab)
 
     def _show(self, page: QWidget) -> None:
