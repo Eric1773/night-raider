@@ -1,7 +1,7 @@
 {
-  "version": "2.14.1",
-  "commit": "c1f1871209fc94dd41706b4928d5d884171e743d",
-  "checksum": "4e4e4303b815bd20e99de056fbc3154fdcb5809e906288fe7dd55799361a7d3d",
+  "version": "2.14.2",
+  "commit": "144db811454bd9721bb12fc131fc8c9555d725fd",
+  "checksum": "e80da4d31aee0ae23997b8695f0afa7218d2e4d8a2e812fd3d17407ddf4d6fde",
   "libraries": 1,
-  "says": "New in 2.14.1: after a battle that was cut off, it waits in the Builder Base until the game allows the next attack."
+  "says": "New in 2.14.2: when the game finds no opponent in the Builder Base, it cancels and searches again."
 }
