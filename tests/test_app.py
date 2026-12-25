@@ -144,19 +144,19 @@ def test_starts_by_itself_at_its_time(window, folder, monkeypatch):
     village = window.village
     window.farm.session.accounts.meet((42, "Night Raider"))
     window.refresh()
-    assert window.farm.due is None and village.plan.isHidden()
+    assert window.farm.due is None and village.plans[False].isHidden()
     village.fields["daily"].click()
     window.refresh()
-    assert village.plan.text() == "Next run: Dec 23, 10:00 PM. Leave the app and the game open."
+    assert village.plans[False].text() == "Next run: Dec 23, 10:00 PM. Leave the app and the game open."
     village.fields["daily_at"].setTime(QTime(21, 0))
     village.fields["daily_at"].editingFinished.emit()   # that is over for today
     window.refresh()
-    assert village.plan.text().startswith("Next run: Dec 24, 9:00 PM.") and not window.farm.session.busy
+    assert village.plans[False].text().startswith("Next run: Dec 24, 9:00 PM.") and not window.farm.session.busy
     assert saved(folder).daily_at == 21 * 60
     clock[0] += day                                     # half past nine: the PC was asleep for a while
     until(window, lambda: window.game.taps > 0)
     assert "It is time, so I start by myself." in village.activity.toPlainText()
-    assert village.plan.text().endswith("Next run on Dec 25, 9:00 PM.")
+    assert village.plans[False].text().endswith("Next run on Dec 25, 9:00 PM.")
     clock[0] += day                                     # it still farms: nothing new begins
     window.refresh()
     village.start.click()
@@ -164,7 +164,7 @@ def test_starts_by_itself_at_its_time(window, folder, monkeypatch):
     clock[0] += day + 3600                              # too late for that day
     window.refresh()
     assert village.activity.toPlainText().count("I start by myself") == 1
-    assert village.plan.text().startswith("Next run: Dec 27, 9:00 PM.")
+    assert village.plans[False].text().startswith("Next run: Dec 27, 9:00 PM.")
 
 
 def test_stops_by_itself_at_its_time(window, monkeypatch):
@@ -173,19 +173,19 @@ def test_stops_by_itself_at_its_time(window, monkeypatch):
     village = window.village
     village.fields["daily_stop"].click()
     window.refresh()
-    assert village.plan.text() == "If it is farming then, it stops after the battle that is on."
+    assert village.plans[False].text() == "If it is farming then, it stops after the battle that is on."
     village.start.click()
     until(window, lambda: window.farm.session.mode == "running")
-    assert village.plan.text() == "Stops on Dec 24, 12:30 AM, after the battle that is on."      # after an hour
+    assert village.plans[False].text() == "Stops on Dec 24, 12:30 AM, after the battle that is on."      # after an hour
     village.fields["daily"].click()
     window.refresh()
-    assert village.plan.text() == "Stops on Dec 24, 7:00 AM, after the battle that is on. Next run on Dec 24, 10:00 PM."
+    assert village.plans[False].text() == "Stops on Dec 24, 7:00 AM, after the battle that is on. Next run on Dec 24, 10:00 PM."
     clock[0] += 7.6 * 3600
     until(window, lambda: not window.farm.session.busy)
     assert "It is time to stop, as you have set. Attacks: 0." in village.activity.toPlainText()
     put(village.fields["max_minutes"], 480)             # an hour less than from the start to the stop
     window.refresh()
-    assert village.plan.text() == ("Next run: Dec 24, 10:00 PM to Dec 25, 7:00 AM. Leave the app and the game open. "
+    assert village.plans[False].text() == ("Next run: Dec 24, 10:00 PM to Dec 25, 7:00 AM. Leave the app and the game open. "
                                    "The time limit does not end it earlier.")
 
 
@@ -1316,3 +1316,31 @@ def test_the_builder_base_has_its_own_colours_and_dashboard(several, folder):
     several.go(ui.CONTROL)
     several.refresh()
     assert several.control.top.look is look.FORGE and several.control.nights["attacks"].text() == "3"
+
+
+def test_start_farms_in_the_base_that_is_shown(several, folder):
+    first, second = several.farms
+    several.go(first)
+    page, begun = several.villages[first], []
+    first.start = lambda *_: begun.append(first.cfg.builder)
+    page.open_tab("Time", builder=True)
+    page.start.click()
+    assert begun == ["only"] and first.there and second.cfg.builder == "never"
+    page.open_tab("Time", builder=False)
+    page.start.click()
+    assert begun == ["only", "never"] and not first.there
+    # both bases show the daily plan of the account, and the same field on the other page goes along
+    there = {name: one for name, one in page.shared if one is not page.fields[name]}
+    there["daily"].click()
+    assert first.cfg.daily and page.fields["daily"].isChecked()
+    page.fields["daily"].click()
+    assert not first.cfg.daily and not there["daily"].isChecked()
+    page.fields["daily"].click()
+    several.refresh()
+    assert page.plans[True].text().endswith("It starts in your home village, where you last pressed Start.")
+    assert "It starts in" not in page.plans[False].text()
+    # each base has its own time limit
+    first.use(builder="only", max_minutes=60, builder_minutes=120)
+    assert first.cfg.longest == 120 and Config(max_minutes=60, builder_minutes=120).longest == 60
+    first.use(builder="between")                            # an older version could be set to that
+    assert first.cfg.builder == "never"

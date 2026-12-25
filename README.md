@@ -18,10 +18,10 @@ It changes nothing in the files of the game and never asks for a password.
   as you want, and as much loot. It never spends gems. It buys walls four at a time, which takes as long as one, and says how
   many are left and how long they take. Once none is left, all your builders can work, if you want that. Once an hour it also
   empties the mines, collectors and drills.
-- If you want that, it also attacks in the Builder Base, with an army of Super P.E.K.K.As: all around both bases, four
+- It can attack in the Builder Base instead: press Start on the page of that base. It does so with an army of Super P.E.K.K.As: all around both bases, four
   times as fast once the game offers that, and it empties the elixir cart between the attacks. It stops when both storages there are full,
-  after the attacks you set, or when the star bonus is reached. It can turn the loot there into walls. The Builder Base has
-  all of its settings for itself: how to attack, what to buy and when to go there. It also has a dashboard of its own: how full both
+  after the time or the attacks you set, or when no wall is left. It can turn the loot there into walls. The Builder Base has
+  all of its settings for itself: how to attack, what to buy and how long. It also has a dashboard of its own: how full both
   storages are and after how many attacks they will be, the stars, and what each attack has destroyed. The window turns from
   black and purple to orange there, so one look tells you which base you see.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows

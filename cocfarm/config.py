@@ -38,7 +38,8 @@ class Config:
     end_early: bool = True             # end it as soon as a new attack would bring more in the same time
     collect: bool = True               # empty the mines, collectors and drills between attacks
     request_minutes: float = 0         # ask the clan for troops, but not more often than this; 0 = never
-    builder: str = "never"             # attack in the Builder Base: "never", "between" the attacks in the village, or "only" there
+    builder: str = "never"             # attack in the Builder Base: "never", or "only" there. The app sets it by the page on which
+                                       # the player presses Start. "between" the attacks in the village is not offered there any more
     builder_attacks: int = 6           # so often in one visit, or in one run with "only"; 0 = no limit
     builder_hours: float = 6           # so long from one visit to the next
     builder_bonus: bool = True         # come back as soon as the star bonus there is reached
@@ -58,6 +59,7 @@ class Config:
     builder_until: int = 7 * 60
     builder_walls: bool = False        # upgrade the walls there
     builder_walls_with: str = "either"         # "gold", "elixir" or "either": of the Builder Base
+    builder_stop_walls: bool = False   # stop once no wall is left to upgrade there
     builder_walls_keep: int = 0        # builder gold and elixir that these walls leave there
     order: str = " ".join(UPGRADES)    # what comes first when there is loot for several of these
     first: str = ""                    # names of upgrades that come before all others of their kind, with commas between them
@@ -115,6 +117,11 @@ class Config:
     def planned(self, moment: float) -> bool:
         """Whether that is between the daily start and the daily stop. It farms all that time, whatever its time limit is."""
         return self.daily and self.daily_stop and within(moment, self.daily_at, self.daily_until)
+
+    @property
+    def longest(self) -> float:
+        """Minutes that a run takes at most, 0 without a limit. Each of the two bases has its own limit."""
+        return self.builder_minutes if self.builder == "only" else self.max_minutes
 
     def there_now(self, moment: float) -> bool:
         """Whether it may go from the village to the Builder Base at that moment."""

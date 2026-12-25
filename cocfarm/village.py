@@ -15,9 +15,7 @@ from .look import (AMBER, CYAN, DARK, ELIXIR, GOLD, INK, MAGENTA, MUTED, VIOLET,
                    cut, dress, figures, label, rule, titles)
 from .plots import clock, fill, short, table
 
-TABS = "Live", "Attack", "Upgrades", "Time"      # of the home village
-NIGHT_TABS = "Dashboard", "Attack", "Upgrades", "Time"      # of the Builder Base
-WATCHED = TABS[0], NIGHT_TABS[0]                # where the game is shown as it looks now
+TABS = "Live", "Attack", "Upgrades", "Time"      # of each of the two bases. The first one shows the game as it looks now
 SHOWN = 100                                     # upgrades in their list, the last ones
 WORTH = 1.03                                    # other limits have to bring so much more to be worth a word
 
@@ -130,6 +128,7 @@ class Village(QWidget):
     def __init__(self, farm: Farm):
         super().__init__()
         self.farm, self.edition, self.fields, self.kept = farm, -1, {}, {}
+        self.shared, self.plans = [], {}                    # every field, also the second one for the same setting
         self.weighed = self.told = self.was_there = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -138,10 +137,10 @@ class Village(QWidget):
         self.bases = Bases()
         self.bases.edited.connect(self._turn)
         outer.addWidget(self.bases)
-        self.rows = {builder: Segments([(name, name) for name in names], "Pages of this account")
-                     for builder, names in ((False, TABS), (True, NIGHT_TABS))}
+        self.rows = {builder: Segments([(name, name) for name in TABS], "Pages of this account")
+                     for builder in (False, True)}
         for builder, row in self.rows.items():
-            row.put((NIGHT_TABS if builder else TABS)[0])
+            row.put(TABS[0])
             row.edited.connect(self._turn)
             row.setVisible(not builder)
             outer.addWidget(row)
@@ -155,13 +154,12 @@ class Village(QWidget):
         self.dashboard = Dashboard(View((300, 150)), self._feed("Attacks and loot are listed here."))
         made = ((self._live(), self._attack(), rolled(self._upgrades()), self._time()),
                 (self.dashboard, self._night_attack(), self._night_upgrades(), self._night_time()))
-        self.leaves = {(builder, name): page for builder, names in ((False, TABS), (True, NIGHT_TABS))
-                       for name, page in zip(names, made[builder])}
+        self.leaves = {(builder, name): page for builder in (False, True) for name, page in zip(TABS, made[builder])}
         for page in self.leaves.values():
             self.pages.addWidget(page)
         outer.addWidget(self.pages, 1)
-        for name, one in self.fields.items():
-            one.edited.connect(lambda name=name: self._changed(name))
+        for name, one in [*self.shared, ("order", self.fields["order"])]:
+            one.edited.connect(lambda name=name, one=one: self._changed(name, one))
 
     # --- building ----------------------------------------------------------------------------------------------
     def _header(self) -> QHBoxLayout:
@@ -223,8 +221,15 @@ class Village(QWidget):
 
     def _field(self, name: str, title: str = ""):
         """The field for this setting, with its name above it, or beside it if it is a switch."""
-        made = self.fields[name] = field(name)
+        made = self._made(name)
         return made if isinstance(made, OnOff) else named(made, title)
+
+    def _made(self, name: str):
+        """A setting can have a field on the pages of both bases. The one for the village is in `fields`."""
+        made = field(name)
+        self.shared.append((name, made))
+        self.fields.setdefault(name, made)
+        return made
 
     def _attack(self) -> QWidget:
         page = QWidget()
@@ -345,34 +350,28 @@ class Village(QWidget):
         return page
 
     def _night_attack(self) -> QWidget:
-        when = Panel(accent=CYAN)
-        when.box.addWidget(label("ATTACK IN THE BUILDER BASE", "heading"))
-        when.box.addLayout(self._field("builder", "When"))
-        when.box.addWidget(label("Now and then: the bot takes the boat between two attacks in the village, and comes back.", "caption", True))
-        when.box.addLayout(beside(self._field("builder_attacks", "Attacks in one visit"),
-                                  self._field("builder_hours", "Hours to the next visit")))
-        when.box.addWidget(self._field("builder_bonus"))
-
-        army = Panel(accent=MAGENTA)
+        army = Panel(accent=GOLD)
         army.box.addWidget(label("ARMY", "heading"))
-        army.box.addWidget(label("The bot uses the army that is loaded there. On the first base the hero comes last, on the second "
-                                 "one first.", "muted", True))
-        army.box.addLayout(self._field("builder_deploy", "Drop troops on"))
+        army.box.addWidget(label("The bot uses the army that is loaded there.", "muted", True))
         army.box.addWidget(self._field("builder_pekka"))
         army.box.addWidget(label("With any other army it finishes the battle that has begun, starts no new one and tells you.", "caption",
                                  True))
 
         battle = Panel(accent=CYAN)
         battle.box.addWidget(label("IN THE BATTLE", "heading"))
+        battle.box.addLayout(self._field("builder_deploy", "Drop troops on"))
         for name in ("builder_ability", "builder_fast"):
             battle.box.addWidget(self._field(name))
-        battle.box.addLayout(self._field("builder_idle", "End it when nothing is destroyed for"))
+
+        end = Panel()
+        end.box.addWidget(label("END OF A BATTLE", "heading"))
+        end.box.addLayout(self._field("builder_idle", "End it when nothing is destroyed for"))
 
         between = Panel()
         between.box.addWidget(label("BETWEEN ATTACKS", "heading"))
         for name in ("builder_cart", "builder_collect"):
             between.box.addWidget(self._field(name))
-        return self._panels((when, army, battle, between))
+        return self._panels((army, battle, end, between))
 
     def _night_upgrades(self) -> QWidget:
         walls = Panel(accent=GOLD)
@@ -390,81 +389,56 @@ class Village(QWidget):
         return self._panels((walls, so_far))
 
     def _night_time(self) -> QWidget:
-        visit = Panel(accent=CYAN)
-        visit.box.addWidget(label("ONE VISIT", "heading"))
-        visit.box.addLayout(self._field("builder_minutes", "Stop after"))
-        visit.box.addWidget(label("You can type 2h, or 1h 30m. With \u201cOnly there\u201d, the run ends then.", "caption", True))
-
-        day = Panel(accent=CYAN)
-        day.box.addWidget(label("TIME OF DAY", "heading"))
-        day.box.addWidget(self._field("builder_daily"))
-        day.box.addLayout(beside(self._field("builder_from", "From"), self._field("builder_until", "Until")))
-        day.box.addWidget(label("For visits from the village: \u201cNow and then\u201d.", "caption", True))
+        limit = Panel(accent=CYAN)
+        limit.box.addWidget(label("ONE RUN", "heading"))
+        limit.box.addLayout(beside(self._field("builder_minutes", "Stop after"), self._field("builder_attacks", "Or after so many attacks")))
+        limit.box.addWidget(label("You can type 2h, or 1h 30m.", "caption", True))
+        limit.box.addWidget(self._field("builder_stop_walls"))
 
         full = Panel()
         full.box.addWidget(label("FULL STORAGES", "heading"))
         full.box.addWidget(self._field("builder_full"))
         full.box.addWidget(label("Or stop when both have reached", "caption", True))
         full.box.addLayout(beside(self._field("builder_stop_gold", "Gold"), self._field("builder_stop_elixir", "Elixir")))
-
-        whole = Panel()
-        whole.box.addWidget(label("THE WHOLE ACCOUNT", "heading"))
-        whole.box.addWidget(label("The daily start and stop, the time limit of a run, and what happens after another device was used count "
-                                  "for both bases.", "muted", True))
-        there = QPushButton("Open the times of this account", objectName="link")
-        there.setCursor(Qt.CursorShape.PointingHandCursor)
-        there.clicked.connect(lambda: self.open_tab("Time", builder=False))
-        whole.box.addWidget(there)
-        return self._panels((visit, day, full, whole))
+        return self._panels((limit, self._daily(True), full, self._away()))
 
     def _time(self) -> QWidget:
-        page = QWidget()
-        grid = QGridLayout(page)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(12)
-
         limit = Panel(accent=CYAN)
         limit.box.addWidget(label("ONE RUN", "heading"))
         limit.box.addLayout(beside(self._field("max_minutes", "Stop after"), self._field("max_attacks", "Or after so many attacks")))
         limit.box.addWidget(label("You can type 6h, or 6h 30m.", "caption", True))
         limit.box.addWidget(self._field("stop_walls"))
-        limit.box.addStretch()
-
-        daily = Panel(accent=CYAN)
-        daily.box.addWidget(label("EVERY DAY", "heading"))
-        daily.box.addLayout(beside(self._pair("daily", "daily_at"), self._pair("daily_stop", "daily_until")))
-        self.plan = label("", "caption", True)
-        daily.box.addWidget(self.plan)
-        daily.box.addStretch()
 
         full = Panel()
         full.box.addWidget(label("FULL STORAGES", "heading"))
         full.box.addWidget(label("Stop when both have reached", "caption", True))
         full.box.addLayout(beside(self._field("stop_at_gold", "Gold"), self._field("stop_at_elixir", "Elixir")))
         full.box.addWidget(self._field("rest_full"))
-        full.box.addStretch()
+        return self._panels((limit, self._daily(False), full, self._away()))
 
+    # An account has one daily plan, and one way to go on while the player is away. Both bases show them.
+    def _daily(self, builder: bool) -> Panel:
+        daily = Panel(accent=CYAN)
+        daily.box.addWidget(label("EVERY DAY", "heading"))
+        daily.box.addLayout(beside(self._pair("daily", "daily_at"), self._pair("daily_stop", "daily_until")))
+        self.plans[builder] = label("", "caption", True)
+        daily.box.addWidget(self.plans[builder])
+        return daily
+
+    def _away(self) -> Panel:
         away = Panel()
         away.box.addWidget(label("WHILE YOU ARE AWAY", "heading"))
         away.box.addLayout(self._field("resume_minutes", "If you play on another device, go on here after"))
         for name in ("keep_trying", "reports"):
             away.box.addWidget(self._field(name))
-        away.box.addStretch()
-
-        for n, one in enumerate((limit, daily, full, away)):
-            grid.addWidget(one, n // 2, n % 2)
-        grid.setRowStretch(2, 1)
-        for n in (0, 1):
-            grid.setColumnStretch(n, 1)
-        return page
+        return away
 
     def _pair(self, switch: str, at: str) -> QVBoxLayout:
         """A switch with the time of day that belongs to it."""
         box = QVBoxLayout()
         box.setSpacing(5)
         for name in (switch, at):
-            self.fields[name] = field(name)
-            box.addWidget(self.fields[name])
+            box.addWidget(self._made(name))
         return box
 
     # --- what the player does ----------------------------------------------------------------------------------
@@ -488,17 +462,19 @@ class Village(QWidget):
         self.changed.emit()
 
     def open_tab(self, name: str, builder: bool | None = None) -> None:
-        """A page by its name, of this base or of the one that is shown. The first one of a base opens where the bot is."""
-        if name in WATCHED and builder is None:
+        """A page by its name, of this base or of the one that is shown. The first one opens for the base where the bot is."""
+        if name == TABS[0] and builder is None:
             builder = self.farm.there
-            name = WATCHED[builder]
         if builder is not None:
             self.bases.put(builder)
         self.tabs.put(name)
         self._turn()
 
-    def _changed(self, name: str) -> None:
-        self.farm.use(**{name: self.fields[name].get()})
+    def _changed(self, name: str, made) -> None:
+        self.farm.use(**{name: made.get()})
+        for other, one in self.shared:
+            if other == name and one is not made and one.get() != made.get():
+                one.put(made.get())
         self.edition = self.farm.edition
         self.changed.emit()
 
@@ -508,8 +484,12 @@ class Village(QWidget):
         self.changed.emit()
 
     def toggle(self) -> None:
-        """Start or stop farming in this window of the game."""
-        (self.farm.stop if self.farm.session.busy else self.farm.start)()
+        """Start farming in the base that is shown here, or stop it."""
+        if self.farm.session.busy:
+            self.farm.stop()
+        else:
+            self.farm.use(builder="only" if self.builder else "never")
+            self.farm.start()
         self.changed.emit()
 
     # --- what it shows -----------------------------------------------------------------------------------------
@@ -517,7 +497,7 @@ class Village(QWidget):
         """The settings of the account, if any has changed since they were written into the fields."""
         if self.edition != self.farm.edition:
             self.edition = self.farm.edition
-            for name, one in self.fields.items():
+            for name, one in [*self.shared, ("order", self.fields["order"])]:
                 value = getattr(self.farm.cfg, name)
                 if one.get() != value:
                     one.put(value)
@@ -527,7 +507,7 @@ class Village(QWidget):
         self.load()
         if farm.there != self.was_there:                # the page goes along with the bot, but not while the player sets something
             self.was_there = farm.there
-            if self.tabs.get() in WATCHED:
+            if self.tabs.get() == TABS[0]:
                 self.bases.put(farm.there)
                 self._arrange()
         self.light.show_state(farm.light())
@@ -552,9 +532,9 @@ class Village(QWidget):
         forge = farm.forge()
         self.dashboard.refresh(forge)
         self.bases.home.show_words(f"{now["attacks"]:,} attacks, {short(now["gold"] + now["elixir"])} loot" if now["attacks"] else
-                                   "The bot does not farm here" if farm.cfg.builder == "only" else "No attack yet")
+                                   "The bot is in the other base" if farm.farming and farm.there else "No attack yet")
         self.bases.forge.show_words(f"{forge["attacks"]:,} attacks, {forge["percent"]:.0f}% destroyed" if forge["attacks"] else
-                                    "The bot does not go there" if farm.cfg.builder == "never" else "No attack yet")
+                                    "The bot is in the other base" if farm.farming and not farm.there else "No attack yet")
         self.walls.setText(farm.walls())
         self.walls.setVisible(bool(self.walls.text()))
         self.jobs.setText("The builders work on: " * bool(farm.jobs()) + ", ".join(f"{name} {lasting(left)}" for name, left in farm.jobs()))
@@ -564,8 +544,9 @@ class Village(QWidget):
         self.left.setText(f"{clock(ends[1])} left" if ends else "No time limit" if farm.farming else farm.period())
         self.meter.setVisible(ends is not None)
         self.left.setVisible(bool(self.left.text()))
-        self.plan.setText(self._plans())
-        self.plan.setVisible(bool(self.plan.text()))
+        for builder, plan in self.plans.items():
+            plan.setText(self._plans(builder))
+            plan.setVisible(bool(plan.text()))
 
     def _offer(self, models) -> None:
         """A button for each account whose settings this one could take."""
@@ -591,10 +572,10 @@ class Village(QWidget):
         for view in (self.view, self.dashboard.view):
             view.show_frame(*self.farm.picture(), keep=self.farm.session.busy)
 
-    def _plans(self) -> str:
+    def _plans(self, builder: bool) -> str:
         """What comes next, the stop of this run or the start of the next one."""
         farm = self.farm
-        due, until, limit = farm.due, farm.session.until, farm.cfg.max_minutes * 60
+        due, until, limit = farm.due, farm.session.until, farm.cfg.longest * 60
         if not due and not until:
             return ""
         if farm.session.busy:
@@ -605,7 +586,10 @@ class Village(QWidget):
             return "If it is farming then, it stops after the battle that is on."
         until = until and until + DAY * (until < due)               # the run that it ends is still to come
         text = f"Next run: {minute_of(due)}{f" to {minute_of(until)}" if until else ""}. Leave the app and the game open."
-        return text + (" The time limit does not end it earlier." if until and 0 < limit < until - due else "")
+        text += " The time limit does not end it earlier." if until and 0 < limit < until - due else ""
+        if not builder and not farm.there:
+            return text
+        return f"{text} It starts in {"the Builder Base" if farm.there else "your home village"}, where you last pressed Start."
 
     def show_limits(self, runs) -> None:
         """Whether other limits would bring more, by the bases that the bot has seen lately."""

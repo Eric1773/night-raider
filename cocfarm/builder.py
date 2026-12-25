@@ -323,12 +323,14 @@ class Builder:
         goals = cfg.builder_stop_gold, cfg.builder_stop_elixir
         if any(goals) and all(much is not None and much >= goal for much, goal in zip(self.stored, goals)):
             return "The storages of the Builder Base have reached what you have set."
-        if cfg.builder_minutes and self.bot.clock() - self.since >= cfg.builder_minutes * 60:
+        if cfg.builder_minutes and not self.only and self.bot.clock() - self.since >= cfg.builder_minutes * 60:
             return "The time for the Builder Base is over."
         if not self.only and not cfg.there_now(time.time()):
             return "The time of day for the Builder Base is over."
         if cfg.builder_attacks and self.fought >= cfg.builder_attacks:
             return f"{self.fought} attack{"s" * (self.fought != 1)} in the Builder Base done."
+        if cfg.builder_stop_walls and cfg.builder_walls and self.walls.finished:
+            return "No wall of the Builder Base is left to upgrade."
         if cfg.builder_bonus and not self.only and (stars is None or stars[0] >= stars[1]):
             return "The star bonus of the Builder Base is reached."
         return ""

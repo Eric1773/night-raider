@@ -218,6 +218,7 @@ class Walls:
         """Upgrade walls of the cheapest level, as many at once as there is loot for. False if there is not enough of it."""
         if not self._can_pay(budget):
             return False
+        self.budget = budget
         self.price, place, self.left = self._find(max(budget.values()))
         self.stored = screen.read_storages(self.bot.reader, self.bot.frame) or self.stored
         for kind in budget:                                 # a number can be read with a digit too many: the lower one counts
@@ -236,6 +237,8 @@ class Walls:
             return {kind: at for kind, at in found.items() if budget.get(kind, 0) >= self.price}
 
         found = self.list.until(buttons, BAR)
+        if not found and self._refused(budget):
+            return True
         if not found:
             raise Unsure("I did not find its Upgrade button.")
         kind = max(found, key=budget.get)
@@ -277,6 +280,10 @@ class Walls:
             self.bot.tap(GROUND)
             self.bot.wait(0.5)
         return True
+
+    def _refused(self, budget) -> bool:
+        """The selected wall cannot be paid with the kind of loot of which there is enough. It looks for another one."""
+        return False
 
     def _done(self, what: str, cost: str) -> str:
         return f"Upgraded {what} for {cost}."
@@ -408,6 +415,36 @@ class NightWalls(Walls):
     def always(self) -> int:
         return 0                                            # a search costs nothing there
 
+    def forget(self) -> None:
+        super().forget()
+        self.budget = {}
+        self.refuses = set()            # (price, kind): these walls cannot be paid with that. The lower levels cost gold only
+
+    def _next(self, budget) -> dict[str, int]:
+        """What the next wall costs that can be paid with each kind of loot, as far as it has seen the list."""
+        costs = {kind: [price for price in self.counts if (price, kind) not in self.refuses] for kind in budget}
+        return {kind: min(prices) for kind, prices in costs.items() if prices}
+
+    def _at_once(self, budget) -> int:
+        waits = self.failures or self.waited >= PATIENCE or any(map(self._is_full, budget))
+        return 1 if waits or not self.counts else AT_ONCE
+
+    def _can_pay(self, budget) -> bool:
+        costs = self._next(budget)
+        if not costs:
+            return super()._can_pay(budget)
+        if all(budget[kind] < cost for kind, cost in costs.items()):
+            self.price = min(costs.values())
+            return self.skip(f"not enough loot for the next one yet. It costs {self.price:,}.")
+        return any(budget[kind] >= cost * min(self.least, self.counts[cost]) for kind, cost in costs.items()) \
+            or self.skip("I wait until there is enough loot for several at once, because that saves time.")
+
+    def _refused(self, budget) -> bool:
+        shown = screen.pay_buttons(self.bot.frame, self.list.read(BAR), self.price)
+        missing = {(self.price, kind) for kind, much in budget.items() if much >= self.price and kind not in shown}
+        self.refuses |= missing if shown else set()
+        return bool(shown and missing)
+
     def _is_full(self, kind: str) -> bool:
         return self.bot.builder.is_full(kind)
 
@@ -434,14 +471,15 @@ class NightWalls(Walls):
                 raise Unsure("the Build list has no end.")
         if not seen:
             return ()
-        cheapest = min(seen)
-        missed, self.counts = [price for price in self.counts if price < cheapest], seen
+        missed, self.counts = [price for price in self.counts if price < min(seen)], seen
         if missed:                                          # there were cheaper ones the last time: it looks once more
             self.bot.trace(f"{self.SAYS}{missed} was in the list before")
             self.list.close()
             return None
-        if cheapest > most:
-            return cheapest, None, seen[cheapest]
+        cheapest = min((price for price in seen for kind, much in self.budget.items()
+                        if much >= price and (price, kind) not in self.refuses), default=None)
+        if cheapest is None:
+            return min(seen), None, seen[min(seen)]
         for _ in range(SCROLLS):
             if not screen.list_open(self.bot.frame):
                 return None

@@ -138,7 +138,7 @@ def test_leaves_the_page_behind_attack_without_quitting_the_game(sees_x, monkeyp
 
 def test_only_there_until_its_time_is_over():
     game = BuilderGame([RICH], day=(0, 8), hides=True)
-    _, reason = play(game, builder="only", builder_attacks=0, max_minutes=8)
+    _, reason = play(game, builder="only", builder_attacks=0, builder_minutes=8, max_minutes=1)      # that one is for the village
     assert reason == "Reached the time limit." and len(game.battles) > 3 and not game.attacked
 
 
@@ -385,7 +385,7 @@ def test_ends_a_visit_by_its_own_limits(limit, says, capsys):
     assert game.night_gold >= limit.get("builder_stop_gold", 0) and game.night_elixir >= limit.get("builder_stop_elixir", 0)
     game = BuilderGame([RICH], day=(0, 99))
     _, reason = play(game, builder="only", builder_attacks=0, max_minutes=600, **limit)
-    assert reason == says and 1 < len(game.battles) < 8
+    assert reason == ("Reached the time limit." if "builder_minutes" in limit else says) and 1 < len(game.battles) < 8
 
 
 def test_goes_there_only_at_its_time_of_day():
@@ -423,6 +423,22 @@ def test_buys_the_cheapest_walls_there_although_the_dear_ones_come_first(capsys)
     play(game, builder="only", builder_attacks=3, max_minutes=600, builder_walls=True, builder_walls_with="gold")
     assert len(game.hall.upgraded) > 6 and {price for price, _ in game.hall.upgraded} == {120_000}
     assert "went wrong" not in capsys.readouterr().out
+
+
+def test_buys_walls_there_for_elixir_that_take_it(capsys):
+    """The lower levels cost gold only."""
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 27], [192_000, 50], [400_000, 9]), gold_only=(120_000, 192_000))
+    game.night_gold, game.night_elixir = 20_000, 1_300_000
+    play(game, builder="only", builder_attacks=4, max_minutes=600, builder_walls=True)
+    assert {(400_000, "elixir"), (120_000, "gold")} == set(game.hall.upgraded)
+    assert "Left the walls alone" not in capsys.readouterr().out
+
+
+def test_stops_when_no_wall_is_left_there(capsys):
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 3],))
+    game.night_gold = 1_400_000
+    _, reason = play(game, builder="only", builder_attacks=20, max_minutes=600, builder_walls=True, builder_stop_walls=True)
+    assert reason == "No wall of the Builder Base is left to upgrade." and len(game.hall.upgraded) == 3 and len(game.battles) < 6
 
 
 def test_closes_the_window_of_a_wall_there_that_does_nothing(capsys):

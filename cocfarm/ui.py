@@ -27,7 +27,7 @@ from .past import Life, Past, head
 from .plots import short
 from .remote import Remote
 from .session import SENDING, Session, areas, hand_out, open_windows, stay_awake
-from .village import NIGHT_TABS, TABS, WATCHED, Village
+from .village import TABS, Village
 
 ICON = Path(__file__).with_name("icon.ico")
 CONTROL, EVERY, HISTORY, LIFETIME = "Control", "All settings", "History", "Lifetime"
@@ -323,7 +323,7 @@ class Window(QMainWindow):
     def go(self, where, tab: str = "") -> None:
         """Open a page by its name, or the pages of an account."""
         self.ways[where].setChecked(True)
-        if isinstance(where, Farm) and tab in {*TABS, *NIGHT_TABS}:
+        if isinstance(where, Farm) and tab in TABS:
             self.villages[where].open_tab(tab)
 
     def _show(self, page: QWidget) -> None:
@@ -406,7 +406,7 @@ class Window(QMainWindow):
             return
         page, looking = self.pages.currentWidget(), self.isVisible() and not self.isMinimized()
         shown = [farm for farm in self.farms if looking and (page is self.control or page is self.villages[farm]
-                                                             and page.tabs.get() in WATCHED)]
+                                                             and page.tabs.get() == TABS[0])]
         for farm in self.farms:
             farm.session.watch(farm in shown, len(shown) / PICTURES)
         if page is self.control:

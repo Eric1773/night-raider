@@ -160,6 +160,8 @@ class Bot:
 
     def tap(self, point) -> None:
         self.check()
+        if not self.battle:                     # hundreds of them are for the troops
+            self.trace(f"Press {point[0]:.3f}, {point[1]:.3f} ({self.state})")
         self.game.tap(*point)
 
     def taps(self, points) -> None:
@@ -170,6 +172,7 @@ class Bot:
 
     def press(self, key) -> None:
         self.check()
+        self.trace(f"Key {key} ({self.state})")
         self.game.key(key)
 
     def drag(self, start, end, quick: bool = False) -> None:
@@ -579,7 +582,7 @@ class Bot:
         """Why the run has to end by the clock, if it does."""
         if self.time_is_up():
             return "It is time to stop, as you have set."
-        limit = 0 if self.cfg.planned(time.time()) else self.cfg.max_minutes * 60
+        limit = 0 if self.cfg.planned(time.time()) else self.cfg.longest * 60
         return "Reached the time limit." * bool(limit and self.clock() - self.started + self.spent[1] >= limit)
 
     def ends_now(self) -> str:

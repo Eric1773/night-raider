@@ -40,14 +40,14 @@ class BuilderGame(FakeGame):
     `button`: what the button on the page before the search says. `wants`: "gems" for the attack. `returns`: "Return Home" leads to the village once, not to the Builder Base.
     `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
     `middle`: of the red area around the bases. `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base.
-    `asks`: how it asks about several walls, see `night` in fake_game. `stuck_walls`: to pay for one does nothing.
+    `asks`: how it asks about several walls, see `night` in fake_game. `stuck_walls`: to pay for one does nothing. `gold_only`: see there.
     `night_walls`: [price, how many] per level, of the walls there. `night_builders`: how many are free there.
     `far`: the map shows its second part, from which no drag leads to the cart. `few`: with less elixir than that, its bubble has axes."""
 
     def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, strength=0.6, closed=(), day=(0, 8),
                  hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
                  button="Find Now!", greets="", reloads_there=False, icons=False, middle=(0.5, 0.42),
-                 night_walls=(), asks="question", stuck_walls=False, night_builders=1, far=False, few=300_000, **others):
+                 night_walls=(), asks="question", stuck_walls=False, gold_only=(), night_builders=1, far=False, few=300_000, **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
         self.camps, self.mixed, self.more, self.survive = list(army), mixed, more, survive
@@ -63,7 +63,7 @@ class BuilderGame(FakeGame):
         self.quits = False                                  # it asks whether to quit
         self.night_gold, self.night = 200_000, None         # the battle that is on
         # its Build list and its walls are as in the village
-        self.hall = FakeGame(bases, walls=night_walls, builders=night_builders, night=asks, stuck=stuck_walls) if night_walls else None
+        self.hall = FakeGame(bases, walls=night_walls, builders=night_builders, night=asks, stuck=stuck_walls, gold_only=gold_only) if night_walls else None
         self.battles, self.trips, self.asked_gems, self.button, self.menus = [], 0, False, button, 0
 
     @property

@@ -134,6 +134,8 @@ class Farm:
         return [(name, cfg) for name, cfg in found if cfg and not standard(cfg)]
 
     def _take(self, cfg: Config) -> None:
+        if cfg.builder == "between":            # nobody can see or change that in the app any more
+            cfg = replace(cfg, builder="never")
         before, self.cfg = self.cfg, cfg
         self.edition += 1
         if any(getattr(before, name) != getattr(cfg, name) for name in DAILY) or self.edition == 1:
@@ -319,8 +321,8 @@ class Farm:
         if not self.farming or not s.bot:
             return None
         gone, ends = self.spent[1], [s.until - now] if s.until else []
-        if cfg.max_minutes and not cfg.planned(now):
-            whole, anew = cfg.max_minutes * 60, self.due - now if self.due else math.inf    # then the limits count anew
+        if cfg.longest and not cfg.planned(now):
+            whole, anew = cfg.longest * 60, self.due - now if self.due else math.inf    # then the limits count anew
             if whole - gone < anew:
                 ends.append(whole - gone)
             elif not cfg.daily_stop:
