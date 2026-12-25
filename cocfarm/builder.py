@@ -33,6 +33,7 @@ USELESS = 2                             # attacks in a row without any damage, b
 PRESSES = 4                             # of Attack! without a battle that follows, before it stays in the village
 PUZZLED = 4                             # seconds after that press, until it keeps a picture of a page that it does not know
 HUNG = 45                               # seconds that the game looks for an opponent, before the bot cancels that and tries again
+BREAK = 60                              # seconds until it goes on after three such searches in a row
 FIND = "find now", "find a match", "find match", "find", "search", "battle now"         # what the button there may say
 VILLAGE_MENU = "ranked", "multiplayer", "single player", "practice"     # only the page of the village has these
 MINES = 3600                            # seconds until it empties the mines there again
@@ -124,6 +125,7 @@ class Builder:
 
     def _arrive(self) -> None:
         self.here, self.battle, self.searching = False, None, None
+        self.nobody = 0                                 # searches in a row without an opponent
         self.seeks = None                               # since when the page is there on which the game looks for an opponent
         self.pressed, self.pressed_at = 0, 0.0          # times that it has pressed Attack! without a battle, and the last time
         self.fought = self.blank = 0                    # attacks of this visit
@@ -529,11 +531,14 @@ class Builder:
         self.seeks = self.seeks or self.bot.clock()
         if self.bot.clock() - self.seeks < HUNG:
             return False
-        self.bot.log("The game finds no opponent in the Builder Base. I cancel that and search again.")
+        self.nobody += 1
+        pause = BREAK * (self.nobody % 3 == 0)
+        self.bot.log("The game finds no opponent in the Builder Base. I cancel that and search again" + " in a minute" * bool(pause) + ".")
         self.bot.tap(at)
         self.seeks = self.searching = None
+        self.pressed = 0                                # Attack! did what it should
         self.bot.pages.next = None
-        self.bot.wait(3)
+        self.bot.wait(3 + pause)
         return True
 
     # --- battles ---------------------------------------------------------------------------------------------------
@@ -543,7 +548,7 @@ class Builder:
 
     def fight(self) -> None:
         self._show("builder_battle.png")
-        self.battle, self.pressed = self.battle or Fight(self), 0
+        self.battle, self.pressed, self.nobody = self.battle or Fight(self), 0, 0
         self.battle.go()
 
     def result(self, seen) -> None:
