@@ -448,6 +448,13 @@ def test_waits_there_until_the_game_allows_the_next_attack():
     assert reason == "2 attacks in the Builder Base done." and game.menus == 2 and game.now > 110
 
 
+def test_searches_again_when_the_game_finds_nobody(capsys):
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True, hangs_there=2)
+    bot, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, accounts=of_ember())
+    assert reason == "2 attacks in the Builder Base done." and game.gave_up == 2 and not bot.troubles
+    assert capsys.readouterr().out.count("I cancel that and search again.") == 2
+
+
 def test_closes_the_window_of_a_wall_there_that_does_nothing(capsys):
     game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, stuck_walls=True, night_walls=([120_000, 1],))
     _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, builder_walls=True)

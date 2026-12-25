@@ -40,6 +40,7 @@ class BuilderGame(FakeGame):
     `button`: what the button on the page before the search says. `wants`: "gems" for the attack. `returns`: "Return Home" leads to the village once, not to the Builder Base.
     `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
     `middle`: of the red area around the bases. `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base.
+    `hangs_there`: so many of the first searches find nobody until they are cancelled.
     `blocks`: seconds that the page before the search shows a countdown, after a battle that was cut off. A press beside it closes it.
     `asks`: how it asks about several walls, see `night` in fake_game. `stuck_walls`: to pay for one does nothing. `gold_only`: see there.
     `night_walls`: [price, how many] per level, of the walls there. `night_builders`: how many are free there.
@@ -48,7 +49,7 @@ class BuilderGame(FakeGame):
     def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, strength=0.6, closed=(), day=(0, 8),
                  hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
                  button="Find Now!", greets="", reloads_there=False, icons=False, middle=(0.5, 0.42),
-                 night_walls=(), blocks=0, asks="question", stuck_walls=False, gold_only=(), night_builders=1, far=False, few=300_000, **others):
+                 night_walls=(), blocks=0, hangs_there=0, asks="question", stuck_walls=False, gold_only=(), night_builders=1, far=False, few=300_000, **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
         self.camps, self.mixed, self.more, self.survive = list(army), mixed, more, survive
@@ -61,7 +62,7 @@ class BuilderGame(FakeGame):
         self.night_elixir, self.most, self.most_gold = 150_000, 6_000_000, 6_000_000
         self.far, self.few = far, few
         self.cart_tries, self.wrong = [], 0                 # presses beside the cart before each time it was found
-        self.blocks, self.free_at = blocks, 0
+        self.blocks, self.free_at, self.hanging, self.gave_up = blocks, 0, hangs_there, 0
         self.quits = False                                  # it asks whether to quit
         self.night_gold, self.night = 200_000, None         # the battle that is on
         # its Build list and its walls are as in the village
@@ -172,7 +173,12 @@ class BuilderGame(FakeGame):
         if self.now < self.clouds:
             assert not near(x, y, "cancel"), "cancelled the search"
             return
-        if s == "night menu":
+        if s == "night search":
+            if abs(x - 0.5) < 0.06 and abs(y - 0.808) < 0.04:
+                self.state, self.gave_up = "builder base", self.gave_up + 1
+        elif s == "night menu" and self.hanging and abs(x - 0.7) < 0.08 and abs(y - 0.7) < 0.05:
+            self.state, self.hanging = "night search", self.hanging - 1
+        elif s == "night menu":
             if abs(x - 0.85) < 0.015 and abs(y - 0.18) < 0.03:
                 self.state = "builder base"
             elif self.now < self.free_at:
@@ -350,6 +356,9 @@ class BuilderGame(FakeGame):
             if self.greeting:
                 text(self.greets, 640, 300)
                 text(*BUTTONS["confirm"])
+        elif self.state == "night search":
+            text("Searching for opponents...", 0.5 * W, 0.45 * H)
+            text("Cancel", 0.5 * W, 0.808 * H)
         elif self.state == "night menu":
             if self.now < self.free_at:
                 left, faint = int(self.free_at - self.now), int(self.now) % 3 == 0      # then it cannot be read well

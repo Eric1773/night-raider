@@ -255,6 +255,9 @@ class Bot:
                 self._no_gold(seen)
                 last_state, known_at = None, self.clock()
                 continue
+            if seen.state == UNKNOWN and self.builder.hangs(seen):
+                last_state, known_at = None, self.clock()
+                continue
             if seen.state == UNKNOWN:           # clouds, loading, animations
                 if seen.reason == screen.COUNTDOWN and now - known_at < COUNTDOWN_LIMIT:
                     self.wait(2)

@@ -32,6 +32,7 @@ DRAGS = ((0.13, 0.66), (0.13, 0.31)), ((0.13, 0.3), (0.48, 0.3)), ((0.88, 0.32),
 USELESS = 2                             # attacks in a row without any damage, before it stays away
 PRESSES = 4                             # of Attack! without a battle that follows, before it stays in the village
 PUZZLED = 4                             # seconds after that press, until it keeps a picture of a page that it does not know
+HUNG = 45                               # seconds that the game looks for an opponent, before the bot cancels that and tries again
 FIND = "find now", "find a match", "find match", "find", "search", "battle now"         # what the button there may say
 VILLAGE_MENU = "ranked", "multiplayer", "single player", "practice"     # only the page of the village has these
 MINES = 3600                            # seconds until it empties the mines there again
@@ -123,6 +124,7 @@ class Builder:
 
     def _arrive(self) -> None:
         self.here, self.battle, self.searching = False, None, None
+        self.seeks = None                               # since when the page is there on which the game looks for an opponent
         self.pressed, self.pressed_at = 0, 0.0          # times that it has pressed Attack! without a battle, and the last time
         self.fought = self.blank = 0                    # attacks of this visit
         self.fresh = False                              # a battle is over, and nobody has looked yet at what it has brought
@@ -516,6 +518,23 @@ class Builder:
             return
         self.searching = self.bot.clock()
         self.bot.pages.turn(seen)
+
+    def hangs(self, seen) -> bool:
+        """Now and then the game never finds an opponent, and the back key does not close that page. Its Cancel does."""
+        there = self.here and any("searching for opp" in w.key for w in seen.words)
+        at = there and screen.find(seen.words, "cancel", x=(0.4, 0.6), y=(0.7, 0.9))
+        if not at or screen.offers_gems(seen.words):
+            self.seeks = None
+            return False
+        self.seeks = self.seeks or self.bot.clock()
+        if self.bot.clock() - self.seeks < HUNG:
+            return False
+        self.bot.log("The game finds no opponent in the Builder Base. I cancel that and search again.")
+        self.bot.tap(at)
+        self.seeks = self.searching = None
+        self.bot.pages.next = None
+        self.bot.wait(3)
+        return True
 
     # --- battles ---------------------------------------------------------------------------------------------------
     def fights(self) -> bool:
