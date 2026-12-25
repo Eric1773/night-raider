@@ -1,7 +1,7 @@
 {
-  "version": "2.12.3",
-  "commit": "5931cc5a100533b9cc5372be535a59961ff4ef6b",
-  "checksum": "c52712ebf96e29df780cd3976a38ba6ccc745f29c6653435ca7217a74b0e6608",
+  "version": "2.13.0",
+  "commit": "54bc62e9ad0f05ce360f32be496794809210090a",
+  "checksum": "0c6bc643568878190dacb3aafc3f6f7fae6eed4fe3841dc816127c79a2af91df",
   "libraries": 1,
-  "says": "New in 2.12.3: started in the Builder Base, the bot attacks there at once and does not go to the village first."
+  "says": "New in 2.13.0: the Builder Base has its own pages for attacks, upgrades and times, it can upgrade its walls by itself, and it finds the elixir cart by the bubble above it."
 }
