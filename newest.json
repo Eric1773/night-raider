@@ -1,7 +1,7 @@
 {
-  "version": "2.14.0",
-  "commit": "3f6643a129d11f70dfa8537fb8cee7fde5dbf158",
-  "checksum": "77680faf324aa4bdba9c74c01d470fb396f18b1fb9faed49436c23b3f56b1c7e",
+  "version": "2.14.1",
+  "commit": "c1f1871209fc94dd41706b4928d5d884171e743d",
+  "checksum": "4e4e4303b815bd20e99de056fbc3154fdcb5809e906288fe7dd55799361a7d3d",
   "libraries": 1,
-  "says": "New in 2.14.0: Start attacks in the base you look at, the Builder Base has pages like the village, and it stops when no wall is left there."
+  "says": "New in 2.14.1: after a battle that was cut off, it waits in the Builder Base until the game allows the next attack."
 }
