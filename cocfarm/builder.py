@@ -66,7 +66,8 @@ DEPTHS = 1.25, 1.1, 0.97, 0.85, 0.74, 0.64
 BLIND = 6                               # seconds without any card before it presses where cards usually are
 CLOUDS = 45                             # seconds of something else on the screen before it counts as another screen
 SECOND = 20                             # seconds that the first base stands at least
-MACHINE = 9, 13                         # seconds until the first ability of the hero, and between two
+MACHINE = 9, 15                         # seconds until the first ability of the hero, and between two: it loads for about 15
+TOO_SOON = 2                            # seconds until the next try when the game says that it still loads
 FASTER = 0.967, 0.643                   # the button that says 1x or 4x
 FASTER_BOX = 0.94, 0.61, 0.99, 0.68
 LONGEST = 540                           # seconds that a battle can take with both halves
@@ -595,7 +596,7 @@ class Fight:
         self.cards, self.hero, self.before = [], False, None    # what there is to drop, and the picture before that
         self.missing, self.rounds, self.machine = [], 0, False
         self.down = set()                               # cards whose troop was seen on the map
-        self.first_at, self.next_ability = None, 0.0
+        self.first_at, self.next_ability, self.refused = None, 0.0, False
         self.fast, self.faster = False, 0               # whether it runs at 4x, and presses for that
 
     def go(self) -> None:
@@ -644,6 +645,10 @@ class Fight:
                 bot.pages.turn(seen)
                 return
             self._speed(seen.words)
+            refused = "needtowaitbefore" in screen._together(seen.words)
+            if refused and not self.refused:            # once for each message, which stays for some seconds
+                self.next_ability = min(self.next_ability, now + TOO_SOON / (4 if self.fast else 1))
+            self.refused = refused
             if self.hero and bot.cfg.builder_ability and now > self.next_ability:   # its card is the button for the ability, which loads again and again
                 self.next_ability = now + MACHINE[1] / (4 if self.fast else 1)
                 self.tap((HERO, CARD_Y))

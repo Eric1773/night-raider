@@ -54,6 +54,7 @@ class BuilderGame(FakeGame):
         self.state = "builder base" if starts_there else "home"
         self.camps, self.mixed, self.more, self.survive = list(army), mixed, more, survive
         self.machine, self.strength = machine, strength
+        self.loads = 14.5                               # seconds until the ability of the hero can be used again
         self.closed, self.day, self.hides, self.dark, self.plain = closed, list(day), hides, dark, plain
         self.at, self.nowhere, self.wants, self.returns, self.gap = [drift, 0.0], nowhere, wants, returns, gap
         self.greets, self.reloads_there, self.greeting, self.icons = greets, reloads_there, False, icons
@@ -189,7 +190,7 @@ class BuilderGame(FakeGame):
                     return
                 self.state, self.clouds, self.selected = "night battle", self.now + 8, None
                 self.night = {"cards": list(self.camps), "half": 1, "percent": 0.0, "total": 0, "landed": 0, "hero": "ready",
-                              "since": self.now + 8, "spots": [], "overcharged": 0, "machine": 0, "stars": 0, "dead": set(), "order": [],
+                              "since": self.now + 8, "spots": [], "overcharged": 0, "machine": 0, "loaded": 0, "refused": [], "stars": 0, "dead": set(), "order": [],
                               "speed": 1, "last": 0, "pressed": [],
                               "marks": set()}
         elif s == "night battle":
@@ -213,7 +214,11 @@ class BuilderGame(FakeGame):
                 return
             if card == "hero":
                 if fight["hero"] == "down":
+                    if self.now < fight["loaded"]:
+                        fight["refused"].append(self.now)
+                        return
                     fight["machine"] += 1
+                    fight["loaded"] = self.now + self.loads / fight["speed"]
                     fight["marks"].discard("hero")
                 else:
                     self.selected = card
@@ -379,6 +384,8 @@ class BuilderGame(FakeGame):
             for n in range(25):                             # the roofs of the base
                 x, y = (self.middle[0] + 0.05 * (n % 5 - 2)) * W, (self.middle[1] + 0.05 + 0.07 * (n // 5 - 2)) * H
                 d.rectangle((x - 5, y - 4, x + 5, y + 4), (235, 170, 40))
+            if fight["refused"] and self.now - fight["refused"][-1] < 3:
+                text("You need to wait before using the hero ability again!", 640, 150, 22)
             if not (fight["landed"] or fight["hero"] == "down"):
                 text("Battle starts in:\n30s", 640, 24, 18)     # and nothing else before the first troop
             elif not self.plain:

@@ -40,6 +40,15 @@ def test_all_super_pekkas_land_together_with_the_hero_and_use_their_abilities():
     assert fight["hero"] == "down" and fight["machine"] >= 1 and not fight["overcharged"]
 
 
+@pytest.mark.parametrize("loads, refused", [(14.5, 0), (16.5, 1)])
+def test_uses_the_ability_of_the_hero_as_soon_as_it_is_loaded(loads, refused):
+    game = BuilderGame([RICH], strength=0.12)
+    game.loads = loads
+    play(game, builder="between", builder_attacks=1, max_attacks=1, builder_fast=False)
+    fight = game.battles[0]
+    assert fight["machine"] >= 4 and bool(fight["refused"]) == bool(refused) and len(fight["refused"]) <= fight["machine"]
+
+
 @pytest.mark.parametrize("camps", [6, 4])
 def test_both_bases_are_attacked_from_all_around(camps):
     game = BuilderGame([RICH], army=(1,) * camps)
