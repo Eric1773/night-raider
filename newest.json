@@ -1,7 +1,7 @@
 {
-  "version": "2.14.3",
-  "commit": "1ac3fade5f3ba2babd2b26d20137c1ab23120f31",
-  "checksum": "139ad7f2d426cd902a2ae50ab03311b2a818538e2df0e79d8e6e1601fb302180",
+  "version": "2.14.4",
+  "commit": "dfa681d17bd2ed65b0ee28346bde186a30e6e1d9",
+  "checksum": "0d1c5cc31068106f754730d341d5258cebfefd87675731da089c9289502e579a",
   "libraries": 1,
-  "says": "New in 2.14.3: it goes on searching in the Builder Base however often the game finds no opponent."
+  "says": "New in 2.14.4: in the Builder Base, the hero uses its ability as soon as it has loaded again."
 }
