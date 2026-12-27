@@ -56,6 +56,11 @@ CHOSEN, CHANGED = 25, 42                # a card that has been selected differs 
 STRIP, HERO_STRIP = 0.15, 0.03          # part of the space above a card that is purple when its troop is on the map. A troop that
                                         # is only selected has a little of it, and in front of that of the hero is its health
 
+NUMBERS = 0.13, 0.84, 0.95, 0.885       # the cards of small troops say how many are left, such as "4x"
+NUMBER = 0.0145                         # so far to the right of the middle of its card
+LEFT = 0.024, 0.0, 0.855, 0.872         # the top of such a card, which turns grey when none is left: from its middle, top and bottom
+GREY = 60                               # saturation below which it is grey
+
 MIDST = 0.5, 0.42                       # of most bases
 LOW = 0.05                              # the circle lies so much higher than the middle of the base: below it there is less room
 ROUND = 0.40, 0.36                      # the circle around the base on which the troops land
@@ -97,6 +102,23 @@ def on_map(image, x: float) -> bool:
     """The troop of this card has landed: the strip of its ability is above it, or, for the hero, its health."""
     hsv = cv2.cvtColor(cut(image, x, 0.025, 0.81, 0.845), cv2.COLOR_BGR2HSV)
     return cv2.inRange(hsv, (138, 110, 150), (158, 255, 255)).mean() / 255 > (HERO_STRIP if x == HERO else STRIP)
+
+
+def numbers(words) -> dict[float, int]:
+    """How many troops are left in each card that says so: its middle, and the number."""
+    found = {}
+    for word in words:
+        says = re.fullmatch(r"([0-9oil]{1,2})[x×]", word.key.replace(" ", ""))
+        if says:
+            found[word.x - NUMBER] = int(says[1].replace("o", "0").replace("i", "1").replace("l", "1"))
+    return dict(sorted(found.items()))
+
+
+def none_left(image, x: float) -> bool:
+    """The top of a card with a number is grey."""
+    high, wide = image.shape[:2]
+    top = image[int(LEFT[2] * high):int(LEFT[3] * high), max(0, int((x - LEFT[0]) * wide)):int((x + LEFT[1]) * wide)]
+    return cv2.cvtColor(top, cv2.COLOR_BGR2HSV)[..., 1].mean() < GREY
 
 
 def inside(x: float, y: float) -> tuple[float, float]:
@@ -596,6 +618,7 @@ class Fight:
         self.cards, self.hero, self.before = [], False, None    # what there is to drop, and the picture before that
         self.missing, self.rounds, self.machine = [], 0, False
         self.down = set()                               # cards whose troop was seen on the map
+        self.many = {}                                  # how many small troops each card still has, if its cards say so
         self.first_at, self.next_ability, self.refused = None, 0.0, False
         self.fast, self.faster = False, 0               # whether it runs at 4x, and presses for that
 
@@ -678,6 +701,11 @@ class Fight:
         there = [x for x in places if card_at(image, x)]
         self.cards = [x for x in there if card_at(image, x) == "troop"]
         self.hero = card_at(image, HERO) == "troop"
+        said = numbers(screen.read_part(self.bot.reader, image, NUMBERS))
+        if len(said) > 1 or max(said.values(), default=0) > 1:           # without a hero, the first of them has its place
+            self.many = {x: many for x, many in said.items() if many}
+            there = self.cards = list(self.many)
+            self.hero = self.hero and min(abs(x - HERO) for x in said) > STEP / 2
         if not self.cards:
             if self.clock() - self.half_since < BLIND:
                 return False
@@ -686,7 +714,7 @@ class Fight:
             self.cards, self.hero = places[:self.camps + MORE * (self.half - 1)], True
         elif self.half == 1:
             self.camps = len(there)
-            if not same_troop(image, self.cards):
+            if self.many or not same_troop(image, self.cards):
                 self.wrong = ("your army there is not all Super P.E.K.K.As. Fill every camp with one of them, then press Stop and "
                               "Start farming.")
                 self.bot.trace("Builder Base: the cards of the army do not look alike")
@@ -708,6 +736,9 @@ class Fight:
         """One troop after another lands in a circle all the way around the base. On the first base the hero comes last, on the
         second one first. What is still missing gets places of its own at the next side then."""
         side = SIDES[self.rounds]
+        if self.many:
+            self._drop_many(side)
+            return
         if self.first_at:
             if self.hero and not self.machine:
                 self._drop_hero(side)
@@ -728,6 +759,52 @@ class Fight:
         self.wait(0.6)
         self.bot.frame = self.bot.game.grab()
         self._what_landed()
+
+    def _drop_many(self, side) -> None:
+        """Small troops: each one of them gets a place of its own, all the way around the base with the same distance, right where
+        the red area ends. The game does not go to the next card by itself."""
+        total = sum(self.many.values())
+        self.bot.trace(f"Builder Base: half {self.half}, cards with {list(self.many.values())} troops, hero {"there" if self.hero else "not there"}")
+        if self.hero and self.half == 2 and not self.machine:
+            self._drop_hero(side)
+        for n in range(total):
+            card = next((x for x, many in self.many.items() if many), None)
+            if card is None:
+                break
+            angle = 2 * math.pi * (n + 0.5) / total
+            if self.bot.cfg.builder_deploy == "circle":     # below some bases there is no room, only beside that place
+                places = self._way_in(math.cos(angle), math.sin(angle))[::-1]
+                places += [inside(places[-1][0] + math.copysign(step, math.cos(angle)), places[-1][1]) for step in ASIDE]
+            else:
+                places = [self._spot(side, 0.1 + 0.8 * (n + 0.5) / total, depth) for depth in DEPTHS[::-1]]
+            before = self.many[card]
+            self._use(card, ())
+            for at in places:
+                self.tap(at)
+                self._look_again()
+                self._count_again(card)
+                if self.many[card] < before:
+                    self._first_landed()
+                    break
+        if self.hero and not self.machine:
+            self._drop_hero(side)
+        self.wait(0.6)
+        self.bot.frame = self.bot.game.grab()
+        for card in self.many:
+            self._count_again(card)
+        self.machine = self.machine or self.hero and on_map(self.bot.frame, HERO)
+        self.missing = [x for x, many in self.many.items() if many]
+        self.rounds += 1
+        self.bot.trace(f"Builder Base: half {self.half}, {total - sum(self.many.values())} of {total} troops landed")
+
+    def _count_again(self, card: float) -> None:
+        """It only goes down, so a number that was read wrongly does little harm."""
+        said = numbers(screen.read_part(self.bot.reader, self.bot.frame, NUMBERS))
+        now = next((many for x, many in said.items() if abs(x - card) < STEP / 2), None)
+        if none_left(self.bot.frame, card):
+            self.many[card] = 0
+        elif now is not None:
+            self.many[card] = min(self.many[card], max(1, now))
 
     def _what_landed(self) -> None:
         changed, image = self._changed(), self.bot.frame

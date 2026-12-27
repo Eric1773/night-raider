@@ -31,7 +31,7 @@ def draw_sign(im, x, y):
 
 
 class BuilderGame(FakeGame):
-    """`army`: a number for each camp. The cards have no counters, as in the real game. `mixed`: the last camp has another troop. `more`: camps that come in the second
+    """`army`: a number for each camp. `small`: these are small troops, and the cards say how many are left.  The cards have no counters, as in the real game. `mixed`: the last camp has another troop. `more`: camps that come in the second
     half. `survive`: how many of the first ones are left then, the others are grey. `machine`: whether there is a hero.
     `strength`: percent per second that one troop destroys. `closed`: sides that take no troops ("left", "right", "top", "low").
     `day`: stars for the bonus so far, and how many it takes. `hides`: the counter is gone once it is reached.
@@ -46,14 +46,14 @@ class BuilderGame(FakeGame):
     `night_walls`: [price, how many] per level, of the walls there. `night_builders`: how many are free there.
     `far`: the map shows its second part, from which no drag leads to the cart. `few`: with less elixir than that, its bubble has axes."""
 
-    def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, strength=0.6, closed=(), day=(0, 8),
+    def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, small=False, strength=0.6, closed=(), day=(0, 8),
                  hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
                  button="Find Now!", greets="", reloads_there=False, icons=False, middle=(0.5, 0.42),
                  night_walls=(), blocks=0, hangs_there=0, asks="question", stuck_walls=False, gold_only=(), night_builders=1, far=False, few=300_000, **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
         self.camps, self.mixed, self.more, self.survive = list(army), mixed, more, survive
-        self.machine, self.strength = machine, strength
+        self.machine, self.strength, self.small = machine, strength, small
         self.loads = 14.5                               # seconds until the ability of the hero can be used again
         self.closed, self.day, self.hides, self.dark, self.plain = closed, list(day), hides, dark, plain
         self.at, self.nowhere, self.wants, self.returns, self.gap = [drift, 0.0], nowhere, wants, returns, gap
@@ -116,7 +116,8 @@ class BuilderGame(FakeGame):
     # --- input ----------------------------------------------------------------------------------------------------
     def card_places(self):
         """(what, its middle) of all cards."""
-        return [(i, 0.242 + 0.0659 * i) for i in range(len(self.night["cards"]))] + [("hero", 0.168)] * self.machine
+        first = 0.242 if self.machine or not self.small else 0.1765     # then the cards begin where the hero would be
+        return [(i, first + 0.0659 * i) for i in range(len(self.night["cards"]))] + [("hero", 0.168)] * self.machine
 
     def tap(self, x, y):
         s = self.state
@@ -251,7 +252,7 @@ class BuilderGame(FakeGame):
             fight["order"].append(self.selected)
             fight["since"] = self.now if fight["landed"] == 1 else fight["since"]
             fight["spots"].append((fight["half"], x, y))
-        if self.selected == "hero" or not fight["cards"][self.selected]:
+        if not self.small and (self.selected == "hero" or not fight["cards"][self.selected]):
             left = [n for n, many in enumerate(fight["cards"]) if many]
             self.selected = left[0] if left else None       # the game selects the next one by itself, but never the hero
 
@@ -409,6 +410,10 @@ class BuilderGame(FakeGame):
                 if used:                                    # as a button for its ability, it looks different
                     colour = tuple(min(255, c + 90) for c in colour)
                     d.rectangle((x - 37, 615 - up, x + 37, 709 - up), colour, (20, 20, 20), 2)
+                if self.small and card != "hero":           # how many are left, and its top gets grey with none
+                    many = fight["cards"][card]
+                    d.rectangle((x - 33, 611, x + 33, 632), (60, 150, 60) if many else (110, 110, 110))
+                    text(f"{many}x", x + 0.0145 * W, 0.862 * H, 20)
                 for n in range(4):                          # its picture
                     grey = card in fight["dead"]
                     d.rectangle((x - 24 + 13 * n, 632 - up, x - 18 + 13 * n, 694 - up), (225, 225, 225) if grey else

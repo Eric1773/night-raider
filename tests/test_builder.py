@@ -49,6 +49,18 @@ def test_uses_the_ability_of_the_hero_as_soon_as_it_is_loaded(loads, refused):
     assert fight["machine"] >= 4 and bool(fight["refused"]) == bool(refused) and len(fight["refused"]) <= fight["machine"]
 
 
+@pytest.mark.parametrize("machine", [False, True])
+def test_small_troops_land_one_by_one_all_around_the_base(machine):
+    game = BuilderGame([RICH], army=(4,) * 4, small=True, machine=machine, strength=0.1)
+    play(game, builder="between", builder_attacks=1, max_attacks=1, builder_pekka=False)
+    fight = game.battles[0]
+    assert not any(fight["cards"]) and fight["hero"] == ("down" if machine else "ready") and fight["total"] == 200
+    angles = sorted(math.degrees(math.atan2(y - 0.42, x - 0.5)) for half, x, y in fight["spots"] if half == 1)
+    assert len(angles) == 16 and len(fight["spots"]) == 16 + 5          # three are left for the second half, and two come
+    gaps = [b - a for a, b in zip(angles, angles[1:])] + [angles[0] + 360 - angles[-1]]
+    assert max(gaps) < 62                              # there is no room right below this base
+
+
 @pytest.mark.parametrize("camps", [6, 4])
 def test_both_bases_are_attacked_from_all_around(camps):
     game = BuilderGame([RICH], army=(1,) * camps)
