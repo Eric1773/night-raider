@@ -1,7 +1,7 @@
 {
-  "version": "2.14.8",
-  "commit": "7690f4f93898059ac51c8df6aebbb4d2c177e7b0",
-  "checksum": "f1ee53474d8bf7c6ff4c93b49c89b29f4c5300af1d4b34907fb9fa470cbb3509",
+  "version": "2.14.9",
+  "commit": "7f2ceb313a84edf7896b5038927bb54480040b2d",
+  "checksum": "a7091bbc50eedcfc79083a245dfa8296c108abe7bcde0f975d0c12a82ab0f0f8",
   "libraries": 1,
-  "says": "New in 2.14.8: the Builder Base also spends its elixir on walls while gold buys them all the time. During an event, the bot takes the free chest after a battle."
+  "says": "New in 2.14.9: when the game opens in the Builder Base, the bot finds the boat to your village also beside an empty elixir cart."
 }
