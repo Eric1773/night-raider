@@ -1,7 +1,7 @@
 {
-  "version": "2.14.4",
-  "commit": "dfa681d17bd2ed65b0ee28346bde186a30e6e1d9",
-  "checksum": "0d1c5cc31068106f754730d341d5258cebfefd87675731da089c9289502e579a",
+  "version": "2.14.5",
+  "commit": "9a23993ec936f4fefec32889ab0e3d3d708a97b9",
+  "checksum": "284e8c05fada4d6dcae0c99508555feac87a45c7f3023e3902ef0a4e8e0f24e5",
   "libraries": 1,
-  "says": "New in 2.14.4: in the Builder Base, the hero uses its ability as soon as it has loaded again."
+  "says": "New in 2.14.5: in the Builder Base, small troops such as archers land one by one all around the base."
 }
