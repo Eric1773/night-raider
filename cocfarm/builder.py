@@ -18,6 +18,7 @@ import cv2
 
 from . import screen
 from .battle import ZOOM
+from .marks import HIGH
 from .screen import BATTLE, BUILDER_BASE, BUILDER_MENU, HOME, MENU, UNKNOWN
 from .stop import Problem, Stop
 from .walls import KINDS, NightWalls
@@ -42,6 +43,7 @@ BLANK = 3                               # looks without the counter of the stars
 CARTS = 3                               # attacks between two visits to the elixir cart, which gets more with each attack
 TO_FIRST = (0.80, 0.70), (0.45, 0.20)   # from the second part of the map to the first one, which has the ship
 TO_CART = (0.87, 0.30), (0.87, 0.78)    # from the forest on the right: the cart lies beside the ship, above the picture
+FITS = 0.8                              # so much the pier has to look like it did before. Other places reach 0.76, the real one 0.84
 PIER = 0.006, -0.169, 0.098, -0.032     # around the pier behind the cart, from the cart: by it the cart is found the next times
 SHIP = 0.131, -0.100                    # from the cart to the ship that goes back to the village
 BELOW_GEMS = 0.26                       # nothing on the map is pressed on the right side above this height
@@ -136,7 +138,7 @@ class Builder:
         self.shown = set()                              # pictures that were kept
         self.stored, self.filled = (None, None), (None, None)       # gold and elixir there now, and how full (0 to 1) the storages are
         self.best = [(0, None), (0, None)]              # for each: how full it was at the best look, and what it can hold
-        self.pier = None                                # a piece of the map, once the elixir cart was found
+        self.pier, self.kept, self.misled = None, False, False       # a piece of the map, whether it is from this run, and useless
         self.walls = NightWalls(bot)
         self.here = False                               # the game shows the Builder Base, or a page or a battle that belongs to it
         self.forget()
@@ -397,7 +399,7 @@ class Builder:
             bot.log("I pressed the ship and not the elixir cart. I go back to the Builder Base.")
             return
         if words is None:
-            self.no_cart, self.pier = self.no_cart + 1, None
+            self.no_cart, self.misled = self.no_cart + 1, self.pier is not None
             self._show("builder_cart.png")
             return
         self.no_cart = 0
@@ -444,8 +446,12 @@ class Builder:
             yield self.bot.game.grab()
 
     def _see_cart(self, image) -> tuple[float, float] | None:
-        """Right after it was emptied it has no bubble."""
-        return screen.night_cart(image) or (self._see_pier(image) if self.pier is not None else None)
+        """By the pier behind it, if that is known: without much elixir in it the cart has no bubble, and pale trees can look
+        like one."""
+        if self.pier is None:
+            self.pier = self.bot.marks.find("cart")
+        ways = [self._see_pier, screen.night_cart] if self.pier is not None else [screen.night_cart]
+        return next(filter(None, (way(image) for way in (reversed(ways) if self.misled else ways))), None)
 
     def _open_cart(self, image):
         """What its window says, or None. A press on anything else there only selects it."""
@@ -462,8 +468,10 @@ class Builder:
         if not any("elixir cart" in w.key for w in words):
             return None
         x, y = at
-        self.pier = image[max(0, round((y + top) * high)):round((y + bottom) * high),
-                          round((x + left) * wide):round((x + right) * wide)].copy()
+        if (not self.kept or self.misled) and y + top >= 0 and x + right <= 1:
+            self.bot.marks.keep("cart", image[round((y + top) * high):round((y + bottom) * high),
+                                              round((x + left) * wide):round((x + right) * wide)], high)
+            self.pier, self.kept, self.misled = self.bot.marks.find("cart"), True, False
         return words
 
     def _is_home(self) -> bool:
@@ -474,13 +482,13 @@ class Builder:
 
     def _see_pier(self, image) -> tuple[float, float] | None:
         """Where the cart must be, by the pier behind it. The map can be a little larger or smaller than the last time."""
-        best, (high, wide) = (0.7, None), image.shape[:2]
+        best, (high, wide) = (FITS, None), image.shape[:2]
         for size in (0.84, 0.88, 0.92, 0.96, 1, 1.04, 1.08, 1.12, 1.16):
-            _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(image, cv2.resize(self.pier, None, fx=size, fy=size),
-                                                                  cv2.TM_CCOEFF_NORMED))
+            piece = cv2.resize(self.pier, None, fx=size * high / HIGH, fy=size * high / HIGH, interpolation=cv2.INTER_AREA)
+            _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(image, piece, cv2.TM_CCOEFF_NORMED))
             if score > best[0]:
                 best = score, (x / wide - PIER[0] * size, y / high - PIER[1] * size)
-        return best[1] if best[1] and 0.05 < best[1][0] < 0.95 and 0.15 < best[1][1] < 0.75 else None
+        return best[1] if best[1] and 0.05 < best[1][0] < 0.95 and 0.15 < best[1][1] < 0.78 else None
 
     def bubbles(self, image) -> dict[str, list[tuple[float, float]]]:
         """Those of the mines and collectors there. Where the cart can be, a press would open its window."""

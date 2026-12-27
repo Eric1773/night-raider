@@ -10,6 +10,7 @@ from .buildlist import BuildList
 from .clan import Clan
 from .config import Config
 from .dates import time_of
+from .marks import Marks
 from .pages import Pages
 from .screen import ARMY, AWAY, BATTLE, BLOCKED, BUILDER_BASE, BUILDER_MENU, DIALOG, HOME, LOST, MENU, RESULTS, SCOUT, \
     UNKNOWN
@@ -52,9 +53,10 @@ class Bot:
 
     def __init__(self, game, reader, cfg, log=print, should_stop=lambda: False, clock=time.monotonic,
                  sleep=time.sleep, trace=lambda message: None, keep_picture=lambda name, image: None,
-                 keep_record=lambda row: None, call=lambda message: None, accounts=None, time_is_up=lambda: False, spent=(0, 0)):
+                 keep_record=lambda row: None, call=lambda message: None, accounts=None, time_is_up=lambda: False, spent=(0, 0),
+                 marks=None):
         self.game, self.reader, self.cfg, self.log = game, reader, cfg, log
-        self.accounts = accounts or Accounts()
+        self.accounts, self.marks = accounts or Accounts(), marks or Marks()
         self.account = None             # whose village it is
         self.stranger = False           # it cannot tell, or this account was opened while it farms and has no settings yet
         self.trace, self.keep_picture, self.keep_record, self.call = trace, keep_picture, keep_record, call

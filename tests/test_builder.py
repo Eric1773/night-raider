@@ -9,6 +9,7 @@ import pytest
 from cocfarm import screen
 from cocfarm.accounts import Accounts
 from cocfarm.config import Config
+from cocfarm.marks import Marks
 from tests.fake_builder import BuilderGame
 from tests.playing import RICH, play
 
@@ -523,6 +524,27 @@ def test_finds_the_cart_by_its_bubble_and_never_presses_the_ship(capsys):
     game = BuilderGame([RICH], starts_there=True, far=True, day=(8, 8), hides=True, icons=True)
     play(game, max_attacks=1)                               # and that is the way home, too
     assert len(game.attacked) == 1 and not any(game.cart_tries)
+
+
+def test_a_new_bot_finds_the_ship_beside_an_empty_cart(tmp_path):
+    """An empty cart has no bubble. What the last bot has seen there is kept on the disk."""
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True)
+    play(game, builder="only", builder_attacks=2, max_minutes=600, accounts=of_ember(), marks=Marks(tmp_path))
+    assert [file.name for file in tmp_path.iterdir()] == ["cart.png"]
+    for marks, found in (Marks(), False), (Marks(tmp_path), True):
+        game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True)
+        game.cart = 0
+        bot, _ = play(game, max_attacks=1, max_minutes=30, keep_trying=False, marks=marks)
+        assert len(game.attacked) == found and bool(bot.problem) != found and not any(game.cart_tries)
+
+
+def test_a_piece_of_the_map_fits_another_size_of_the_window(tmp_path):
+    image = np.random.default_rng(1).integers(0, 255, (14, 20, 3), np.uint8)
+    image = cv2.resize(image, (1280, 720), interpolation=cv2.INTER_CUBIC)
+    Marks(tmp_path).keep("cart", image[100:200, 300:450], 720)
+    assert Marks(tmp_path).find("cart").shape == (150, 225, 3) and Marks(tmp_path).find("boat") is None and Marks().find("cart") is None
+    (tmp_path / "cart.png").write_bytes(b"")
+    assert Marks(tmp_path).find("cart") is None
 
 
 def test_comes_back_at_once_when_the_ship_was_pressed(monkeypatch, capsys):

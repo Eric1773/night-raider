@@ -11,6 +11,7 @@ from .accounts import Accounts
 from .bot import ENOUGH, STOPPED, Bot
 from .config import DATA, Config
 from .history import History, total
+from .marks import Marks
 
 
 SENDING = "Sending"
@@ -222,7 +223,8 @@ class Session:
             reader = self.reader()
             self.bot = Bot(game, reader, cfg, self.log, lambda: self._stop.is_set() or key_pressed(),
                            trace=self.trace, keep_picture=self.keep_picture, keep_record=self.keep_record,
-                           call=self._call, accounts=self.accounts, time_is_up=self._time_is_up, spent=spent, **self._options)
+                           call=self._call, accounts=self.accounts, time_is_up=self._time_is_up, spent=spent, marks=Marks(DATA / "marks"),
+                           **self._options)
             if self.mode == "starting":
                 self.mode = "running"
             self.report_to(self.address)
