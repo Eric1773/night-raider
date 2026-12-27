@@ -455,6 +455,19 @@ def test_buys_walls_there_for_elixir_that_take_it(capsys):
     assert "Left the walls alone" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("gold_only", [(50_000,), (50_000, 150_000)])
+def test_spends_the_elixir_there_although_gold_buys_walls_all_the_time(capsys, gold_only):
+    """There is never room for the elixir of four walls above what is kept."""
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([50_000, 60], [150_000, 20]), gold_only=gold_only)
+    game.most = game.most_gold = 1_250_000
+    game.night_gold, game.night_elixir = 1_000_000, 250_000
+    _, reason = play(game, builder="only", builder_attacks=7, max_minutes=600, builder_walls=True, builder_walls_keep=900_000)
+    bought, out = game.hall.upgraded, capsys.readouterr().out
+    assert reason == "7 attacks in the Builder Base done." and (50_000, "gold") in bought and "Left the walls alone" not in out
+    assert (bought.count((150_000, "elixir")) > 2) == (150_000 not in gold_only)       # and not only at the first look
+    assert game.night_gold >= 900_000 and game.night_elixir >= 900_000
+
+
 def test_stops_when_no_wall_is_left_there(capsys):
     game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 3],))
     game.night_gold = 1_400_000

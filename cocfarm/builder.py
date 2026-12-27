@@ -368,6 +368,10 @@ class Builder:
     def is_full(self, kind: str) -> bool:
         return self.full[KINDS.index(kind)] >= FULL
 
+    def room(self, kind: str) -> float | None:
+        """What this storage can hold, by the best look at its bar."""
+        return self.best[KINDS.index(kind)][1]
+
     def _walls(self) -> bool:
         """Turn the loot into walls. True if it did anything there."""
         if not self.bot.cfg.builder_walls:
@@ -375,7 +379,7 @@ class Builder:
         built, stored = self.walls.built, screen.read_storages(self.bot.reader, self.bot.frame)
         did = bool(self.walls.visit(stored and stored[:2], last_look=True))
         if self.walls.built > built:
-            self.full = [0, 0]                          # there is room again
+            self.full = [0 if kind in self.walls.paid else times for kind, times in zip(KINDS, self.full)]     # there is room again
         return did
 
     def _cart(self) -> None:

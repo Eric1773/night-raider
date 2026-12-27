@@ -4,6 +4,8 @@ that level: Upgrade More, as many as there is loot for, Upgrade, Okay.
 Gems are never spent. A price is only pressed with a coin or an elixir drop drawn beside it, and Confirm or Okay only when
 the game asks about upgrading walls, for the same price in the same kind of loot.
 """
+import math
+
 from . import screen
 from .buildlist import ALL, CORNER, GROUND, SCROLLS, SEARCHES, SIDE, STEP, VILLAGE, Unsure
 
@@ -18,6 +20,7 @@ SURE, LATER = 2, 40         # looks that found none although there was plenty: t
                             # so many battles
 AT_ONCE = 4                 # looking for a wall takes as long as looking for several of them, so it waits until there is loot
 PATIENCE = 6                # for so many, but not for more than so many battles
+ROOM = 0.96                 # how much a storage holds is estimated from its bar, so this much of that is sure
 KINDS = "gold", "elixir"
 
 # Parts of the screen that are read on their own. On the whole screen, small text is sometimes missed.
@@ -51,6 +54,7 @@ class Walls:
                                         # elixir than gold in the storages (True), and with more gold (False): see _search
         self.least = 1                  # so many have to be paid at once
         self.waited = 0                 # battles that it has waited for that
+        self.paid = set()               # the kinds of loot that walls were bought with
         self.visits = self.failures = self.pause = 0
         self.none = 0                   # looks in a row that found no wall, although there was plenty of loot
         self.enough = 0                 # it looks again when there is so much loot
@@ -270,6 +274,7 @@ class Walls:
             raise Unsure(f"the game says that there is not enough {kind} for one." if screen.offers_gems(self.list.read())
                          else "Confirm did nothing.")
         budget[kind] -= cost
+        self.paid.add(kind)
         self.built += many
         self.counts[self.price] = self.counts.get(self.price, many) - many
         if self.counts[self.price] < 1:
@@ -418,6 +423,7 @@ class NightWalls(Walls):
     def forget(self) -> None:
         super().forget()
         self.budget = {}
+        self.waits = {}                 # battles for which there was enough of this kind for one wall, but none was bought with it
         self.refuses = set()            # (price, kind): these walls cannot be paid with that. The lower levels cost gold only
 
     def _next(self, budget) -> dict[str, int]:
@@ -426,8 +432,20 @@ class NightWalls(Walls):
         return {kind: min(prices) for kind, prices in costs.items() if prices}
 
     def _at_once(self, budget) -> int:
-        waits = self.failures or self.waited >= PATIENCE or any(map(self._is_full, budget))
-        return 1 if waits or not self.counts else AT_ONCE
+        costs = self._next(budget)
+        self.waits = {kind: self.waits.get(kind, 0) + 1 if much >= costs.get(kind, math.inf) and kind not in self.paid else 0
+                      for kind, much in budget.items()}
+        self.paid.clear()
+        return 1 if self.failures or not self.counts else AT_ONCE
+
+    def _several(self, kind: str, cost: int) -> int:
+        """For how many walls there has to be loot of this kind: not for more than there is ever room for above what is kept.
+        Each kind waits for itself, or purchases for gold would keep the elixir waiting for ever."""
+        if self.failures or self.waits.get(kind, 0) > PATIENCE or self._is_full(kind):
+            return 1
+        room = self.bot.builder.room(kind)
+        most = int((ROOM * room - self._keep(kind)) // cost) if room else AT_ONCE
+        return max(1, min(AT_ONCE, self.counts[cost], most))
 
     def _can_pay(self, budget) -> bool:
         costs = self._next(budget)
@@ -436,7 +454,7 @@ class NightWalls(Walls):
         if all(budget[kind] < cost for kind, cost in costs.items()):
             self.price = min(costs.values())
             return self.skip(f"not enough loot for the next one yet. It costs {self.price:,}.")
-        return any(budget[kind] >= cost * min(self.least, self.counts[cost]) for kind, cost in costs.items()) \
+        return any(budget[kind] >= cost * self._several(kind, cost) for kind, cost in costs.items()) \
             or self.skip("I wait until there is enough loot for several at once, because that saves time.")
 
     def _refused(self, budget) -> bool:
