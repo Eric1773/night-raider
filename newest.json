@@ -1,7 +1,7 @@
 {
-  "version": "2.14.5",
-  "commit": "9a23993ec936f4fefec32889ab0e3d3d708a97b9",
-  "checksum": "284e8c05fada4d6dcae0c99508555feac87a45c7f3023e3902ef0a4e8e0f24e5",
+  "version": "2.14.6",
+  "commit": "626845b85d518d76a735fddcf22552213c1022fc",
+  "checksum": "60c93a1236415d6c4a745caa2c00dc0489b66d3fd25da0857c67807f3b4459b9",
   "libraries": 1,
-  "says": "New in 2.14.5: in the Builder Base, small troops such as archers land one by one all around the base."
+  "says": "New in 2.14.6: in the Builder Base, small troops such as archers land one by one all around the base, and quickly."
 }
