@@ -106,6 +106,7 @@ class FakeGame(Menu):
         self.quick = 0                              # drags through a list whose rows nobody looks at
         self.upgraded, self.spent_gems = [], False
         self.bases, self.start_troops, self.start_spells, self.blocked, self.popup = bases, troops, spells, blocked, popup
+        self.event = False                                  # its chest comes after a battle, before "Return Home"
         self.deaf, self.chest, self.bonus, self.rewards = deaf, 8 * (chest is True), {"window": "bonus", "offer": "offer"}.get(chest), list(rewards)
         self.offer, self.picked = False, []
         self.state, self.base, self.now, self.clouds = "builder base" if boat else "home", -1, 0.0, 0.0
@@ -522,7 +523,7 @@ class FakeGame(Menu):
             text(f"Attack available in: {self.lost_at + self.cooldown - self.now:.0f}s", 164, 488, 18)
         for name in {"popup": ["confirm"], "bonus": ["home", "claim"], "offer": ["home", "buy"], "quit": ["confirm", "stay"], "confirm": ["battle", "confirm"], "offline": [self.behind, "offline"], "war": ["war"] if self.war != "nameless" else [],
                      "menu": ["ranked"] if cooling else ["ranked", "menu"], "glow": []}.get(self.state, [self.state]):
-            text(*BUTTONS[name])
+            text(*(("Claim Reward", 640, 617) if name == "results" and self.event else BUTTONS[name]))
         def price(amount, kind, x, y, size=22, coin=0, colour=(255, 255, 255), coin_size=0):
             """Centred on x, with its coin right behind it; or up to a coin that has its own place."""
             words, large = f"{amount:,}".replace(",", " "), coin_size or size * 0.8

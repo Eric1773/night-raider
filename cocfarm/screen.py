@@ -250,6 +250,9 @@ def classify(words: list[Word]) -> Seen:
     # Only in the middle: while it searches, the game has a small "Return Home" in the corner that cancels the search.
     if (at := find(words, "return home", x=(0.35, 0.65), y=(0.6, 1))) and not again:
         return seen(RESULTS, at)
+    # During an event, its chest comes first: the page then has "Claim Reward" in that place, and costs nothing.
+    if (at := find(words, "claim reward", "claim rewards", x=(0.35, 0.65), y=(0.75, 0.95))) and not again and not about_money(words):
+        return seen(RESULTS, at)
     if (at := find(words, "next", x=(0.75, 1), y=(0.6, 0.95))) and not again:
         return seen(SCOUT, at)
     okay = find(said(words), "okay", "ok", "continue")

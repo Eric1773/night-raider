@@ -16,6 +16,7 @@ from cocfarm.config import Config
 from cocfarm.screen import (
     BLOCKED, MENU, RESULTS, SCOUT, Word, bar_counts, classify, loot, reward, wall_rows)
 from cocfarm.stop import Problem, Stop
+from tests.fake_builder import BuilderGame
 from tests.fake_game import BONUS, IN_MINE, FakeGame, H, QuickReader
 from tests.playing import POOR, RICH, play
 
@@ -771,6 +772,13 @@ def test_opens_the_star_bonus(reader):
     assert reason == "Reached the attack limit." and not game.bonus
 
 
+def test_takes_the_chest_of_an_event_on_the_results_page(reader):
+    game = FakeGame([RICH], chest=True)
+    game.event = True
+    bot, reason = play(game, reader, max_attacks=2)
+    assert reason == "Reached the attack limit." and game.chest == 0 and len(game.attacked) == 2 and bot.troubles == 0
+
+
 def test_closes_an_unknown_window_in_front_of_the_village_with_the_back_key(reader):
     game = FakeGame([RICH], chest="offer")
     _, reason = play(game, reader, max_attacks=2)
@@ -1052,17 +1060,19 @@ def test_waits_while_clicks_go_to_another_window_of_the_game(when, capsys):
 
 
 def test_takes_the_boat_when_the_game_was_left_in_the_builder_base(capsys):
-    game = FakeGame([RICH], boat=(0.787, 0.36))
+    game = BuilderGame([RICH], starts_there=True)
     bot, reason = play(game, max_attacks=1)
     assert reason == "Reached the attack limit." and bot.attacks == 1 and not bot.problem
     assert capsys.readouterr().out.count("This is the Builder Base. I take the boat to your village.") == 1
 
 
-def test_asks_for_help_when_it_does_not_find_the_boat():
-    game = FakeGame([RICH], boat=(0.2, 0.2))
+def test_asks_for_help_when_it_does_not_find_the_boat(monkeypatch):
+    """It lies beside the elixir cart. Without that, nothing is pressed: high up on the right there is the button for gems."""
+    game = BuilderGame([RICH], starts_there=True)
+    monkeypatch.setattr(screen, "night_cart", lambda image: None)
     bot, reason = play(game, keep_trying=False)
     assert bot.problem and "Take the boat to your village" in reason and not game.attacked
-    assert len({(x, y) for state, x, y in game.taps if state == "builder base"}) > 5      # it has looked at several places
+    assert game.moved and not [at for at in game.taps if at[0] == "builder base"]        # it has moved the map to look for it
 
 
 def test_only_watches_a_battle_the_player_started():
