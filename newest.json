@@ -1,7 +1,7 @@
 {
-  "version": "2.14.6",
-  "commit": "626845b85d518d76a735fddcf22552213c1022fc",
-  "checksum": "60c93a1236415d6c4a745caa2c00dc0489b66d3fd25da0857c67807f3b4459b9",
+  "version": "2.14.7",
+  "commit": "5436ad5ce9b019ffe56d39f48562ce93a1ce5fdd",
+  "checksum": "d6f6e62f2179dd828f8ce719bf57ac7678edcb6c4ce58dd8e5c7adab1f68ce8b",
   "libraries": 1,
-  "says": "New in 2.14.6: in the Builder Base, small troops such as archers land one by one all around the base, and quickly."
+  "says": "New in 2.14.7: during an event, the bot takes the free chest after a battle by itself."
 }
