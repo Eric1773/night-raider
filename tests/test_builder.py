@@ -469,6 +469,25 @@ def test_spends_the_elixir_there_although_gold_buys_walls_all_the_time(capsys, g
     assert game.night_gold >= 900_000 and game.night_elixir >= 900_000
 
 
+@pytest.mark.parametrize("filters", [{"Defense"}, {"gold", "Army", "Resource"}])
+def test_switches_off_a_filter_that_hides_the_walls_there(capsys, reader, filters):
+    """The player has set it on another device, and the game keeps it. With the real reader."""
+    game = BuilderGame([RICH], strength=1.5, night_walls=([120_000, 27], [192_000, 50]))
+    game.night_gold, game.hall.filters = 900_000, set(filters)
+    play(game, reader, builder="between", builder_attacks=1, max_attacks=1, builder_walls=True, builder_walls_with="gold")
+    out = capsys.readouterr().out
+    assert game.hall.upgraded and not game.hall.filters and not game.hall.filtering and out.count("I switched the filter off.") == 1
+
+
+def test_says_that_a_filter_hides_the_walls_when_it_cannot_switch_it_off(monkeypatch, capsys):
+    game, calls = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 27],)), []
+    game.night_gold, game.hall.filters = 900_000, {"Defense"}
+    monkeypatch.setattr(screen, "filters_on", lambda image, words: None)
+    game.hall.__class__ = type("Odd", (type(game.hall),), {"filtering": property(lambda self: False, lambda self, value: None)})
+    play(game, builder="only", builder_attacks=2, max_minutes=600, builder_walls=True, call=calls.append)
+    assert not game.hall.upgraded and [call for call in calls if "Please switch the filter off" in call] == calls and len(calls) == 1
+
+
 def test_stops_when_no_wall_is_left_there(capsys):
     game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([120_000, 3],))
     game.night_gold = 1_400_000

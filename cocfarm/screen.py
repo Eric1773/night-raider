@@ -723,6 +723,7 @@ AXES = """
 190 196 202 168 159 209 209 154 173 202 196 190"""
 ICONS = {HOME: SWORD, BUILDER_BASE: AXES}
 NIGHT_X = 0.8, 0.13, 0.9, 0.25          # around the red X of the pages behind Attack! in the Builder Base
+FILTERED, SELECTED = (0.765, 0.07, 0.975, 0.6), ((16, 150, 200), (26, 255, 255))      # see filtered
 LIST_X, WINDOW_X = (0.984, 0.032), (0.884, 0.077)       # the red X of the Build list, and of the window to upgrade
 NIGHT_WINDOW_X, NIGHT_TITLE = (0.782, 0.137), re.compile(r"upgradetolevel")     # of the one for a wall in the Builder Base
 
@@ -878,6 +879,34 @@ def _red_x(image, x: float, y: float) -> bool:
 def list_open(image) -> bool:
     """The Build list on the right side is open: its red X is in its corner."""
     return _red_x(image, *LIST_X)
+
+
+def filtered(image) -> bool:
+    """The player has set a filter in the Build menu, and the game keeps it: there is an orange bar as wide as the list above its
+    first cards, or below what is being upgraded. What is written on it is still to be read."""
+    left, top, right, bottom = FILTERED
+    hsv = cv2.cvtColor(part(image, FILTERED), cv2.COLOR_BGR2HSV)
+    rows = (cv2.inRange(hsv, *SELECTED) > 0).mean(axis=1) > 0.6
+    return bool(rows.any()) and _longest(rows) > 0.02 / (bottom - top) * rows.size
+
+
+def _longest(flags) -> int:
+    longest = run = 0
+    for flag in flags:
+        run = run + 1 if flag else 0
+        longest = max(longest, run)
+    return longest
+
+
+def filters_on(image, words) -> list[tuple[float, float]] | None:
+    """The filters that are selected in the window behind the button beside the title of the Build menu: a kind of loot, or a type
+    of upgrade. None if that window is not open. Its last part only sorts the list."""
+    end = find(words, "sorting", x=(0.42, 0.5))
+    if not end or not find(words, "cost max", "cost min", y=(end[1], 1)):
+        return None
+    top = min((y for _, y in find_all(words, "resource", y=(0, end[1] - 0.2))), default=end[1] - 0.344)      # its first title
+    places = [(x, top + 0.065) for x in (0.477, 0.597)] + [(w.x, w.y) for w in words if top + 0.16 < w.y < end[1] - 0.03]
+    return [(x, y) for x, y in places if share(image, (x - 0.049, y - 0.015, x - 0.037, y + 0.015), (16, 26), saturation=150, value=200) > 0.7]
 
 
 def which_base(image) -> str | None:

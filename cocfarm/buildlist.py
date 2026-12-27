@@ -29,6 +29,7 @@ RUNNING = 0.733, 0.755                  # where the names of upgrades that are r
 CARDS = 0.083, 0.1, 0.845               # the name of the first card in full view, the same with three prices, the last one
 WINDOW_TITLE, WINDOW_BUTTONS = (0.16, 0.042, 0.86, 0.095), (0.46, 0.68, 0.9, 1)
 KINDS = "gold", "elixir", "dark elixir"
+FILTER, FILTERS = (0.764, 0.032), (0.4, 0.09, 0.79, 0.63)       # the button beside the title, and the window that it opens
 SEARCHES = 100_000                      # gold that nothing is ever bought with: the game takes some for each base it shows
 ORES = "shiny ore", "glowy ore", "starry ore"
 BLUE, PINK, ORANGE = (88, 112), (135, 168), (8, 34)            # the hues of the ores. An elixir drop is pink too
@@ -197,6 +198,7 @@ class BuildList:
         self.last = None, None, []      # the last picture, the part of it that was read, and its words
         self.page = ""                  # the one that is open
         self.jobs = {}                  # {name: when it is done} of what the builders are working on
+        self.told = False               # the player knows that a filter hides upgrades
         self.shown = None               # what was in the storages in the last look after a payment
 
     def read(self, part=ALL) -> list[screen.Word]:
@@ -258,12 +260,46 @@ class BuildList:
                 title = self._title()
             if word in title:
                 self.page = page
+                self.unfilter()
                 return at_top
             self.bot.tap((x, TABS))
             self.bot.wait(0.5)
             self.settle()
             at_top = False                                  # it may be where it was left
         return None
+
+    def unfilter(self) -> bool:
+        """The game keeps the filters of its Build menu, also those that the player has set on another device. They hide the walls
+        and other upgrades, so the bot switches them off. How the list is sorted stays as it is. True if it has done that."""
+        if not screen.filtered(self.bot.frame) or self.told or not screen.find(self.read(SIDE), "filtered"):
+            return False
+        self.bot.tap(FILTER)
+        for _ in range(3):
+            on = self.until(lambda words: self._filters(words), FILTERS)
+            if on is None or not on[0]:
+                break
+            for at in on[0]:
+                self.bot.tap(at)
+                self.bot.wait(0.4)
+        if on is not None:
+            self.bot.tap(FILTER)                            # the same button closes the window
+            self.bot.wait(0.5)
+        self.bot.frame = self.bot.game.grab()
+        self.settle()
+        if on is not None and not on[0]:
+            self.bot.log("The Build list was filtered in the game, and that can hide walls and other upgrades. I switched the filter off.")
+            return True
+        self.told = True
+        self.bot.keep_picture("filter_problem.png", self.bot.frame)
+        message = "The Build list is filtered in the game, and that can hide walls and other upgrades. Please switch the filter off " \
+                  "with the button beside the title of the list."
+        self.bot.log(message)
+        self.bot.call(message)
+        return False
+
+    def _filters(self, words) -> tuple | None:
+        on = screen.filters_on(self.bot.frame, words)
+        return None if on is None else (on,)
 
     def _title(self) -> str:
         return screen.plain(self.bot.reader.line(screen.part(self.bot.frame, TITLE), 0))
@@ -273,7 +309,7 @@ class BuildList:
         before = self.bot.frame
         self.bot.drag((0.87, 0.5 + by / 2), (0.87, 0.5 - by / 2))
         self.settle()
-        return not screen.same(before, self.bot.frame, ROWS)
+        return not screen.same(before, self.bot.frame, ROWS) or self.unfilter()
 
     def skip(self, steps: int) -> float:
         """Move down so many steps without looking at what is there. Returns how far that is."""

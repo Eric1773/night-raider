@@ -13,6 +13,8 @@ from tests.fake_menu import COLOURS, VILLAGE, Menu
 
 W, H = 1280, 720
 font_of = cache(ImageFont.load_default)
+FILTERS = {"gold": (0.477, 0.205), "elixir": (0.597, 0.205), "Army": (0.477, 0.337), "Defense": (0.597, 0.337), "Hero": (0.716, 0.337),
+           "Resource": (0.477, 0.418)}                      # what the list of upgrades can be filtered by
 BUTTONS = {"home": ("Battle", 95, 635), "builder base": ("Battle", 95, 635), "menu": ("Find a Match", 164, 488), "ranked": ("Find a Match", 465, 480),
            "army": ("Attack!", 1070, 620), "scout": ("Next", 1200, 530), "battle": ("Surrender", 95, 565),
            "confirm": ("Okay", 750, 440), "results": ("Return\nHome", 640, 617), "cancel": ("Return\nHome", 70, 650),
@@ -103,6 +105,7 @@ class FakeGame(Menu):
         self.walls, self.builders, self.goblin, self.stuck = [list(w) for w in walls], builders, goblin, stuck
         self.have = dict(zip(("gold", "elixir"), storages))
         self.listed, self.scroll, self.chosen, self.window = False, 0, None, (3_200_000, "gold") if window else None
+        self.filters, self.filtering = set(), False         # what is selected in the window with the filters, and whether it is open
         self.quick = 0                              # drags through a list whose rows nobody looks at
         self.upgraded, self.spent_gems = [], False
         self.bases, self.start_troops, self.start_spells, self.blocked, self.popup = bases, troops, spells, blocked, popup
@@ -255,6 +258,8 @@ class FakeGame(Menu):
                 names += [(f"Wall x{n}", price if max(self.have.values()) >= price or not self.lost else 0)] * bool(n)
                 names += [("Double Cannon", 640_000), ("Crusher", 600_000), ("Air Bombs", 500_000), ("Firecrackers", 420_000),
                           ("Mega Mine", 410_000), ("Spring Trap", 400_000), ("Push Trap", 390_000), ("Mine", 380_000)]
+            if self.filters:
+                names = [("Filtered", 0)] + [row for row in names if not row[0].startswith("Wall")]
             return [(name, price, 0.17 + 0.08 * i - self.scroll) for i, (name, price) in enumerate(names)]
         names = [("Minion Prince", 116_000), ("Hero Hall", 14_500_000), ("Blacksmith", 8_000_000), ("Barracks", 7_000_000),
                  ("Workshop", 7_600_000), ("Clan Castle", 11_000_000), ("Pet House", 9_500_000), ("Gold Mine", 3_360_000)]
@@ -360,6 +365,16 @@ class FakeGame(Menu):
             elif button == "more" and not self.alone:
                 self.many = 1
             return True
+        if self.listed and self.filtering and 0.4 < x < 0.79 and 0.09 < y < 0.62:
+            hit = [name for name, at in FILTERS.items() if abs(x - at[0]) < 0.05 and abs(y - at[1]) < 0.03]
+            assert hit, "pressed beside the filters"
+            self.filters ^= set(hit)
+            self.scroll = min(self.scroll, self.end())
+            return True
+        if self.listed and abs(x - 0.764) < 0.02 and y < 0.06 and self.night:
+            self.filtering = not self.filtering
+            return True
+        assert not self.filtering, "pressed something while the window with the filters is open"
         if self.listed and x > 0.73:
             assert y < 0.89 or self.menu, "pressed a tab below the Build list"
             if x > 0.97 and y < 0.06:
@@ -590,7 +605,10 @@ class FakeGame(Menu):
         elif self.listed and self.state == "home":
             d.rectangle((0.73 * W, 0, W, H), (110, 95, 85))
             for name, amount, y in self.rows():
-                if 0.06 < y < 0.87:
+                if name == "Filtered" and 0.06 < y < 0.87:
+                    d.rectangle((0.74 * W, (y - 0.02) * H, 0.985 * W, (y + 0.02) * H), (226, 159, 25))
+                    text(name, 0.868 * W, y * H, 20)
+                elif 0.06 < y < 0.87:
                     text("10", 0.745 * W, y * H, 16)            # its level, beside the elixir for the row at the top
                     text(name, 0.83 * W, y * H, 20)
                     if amount:
@@ -598,6 +616,17 @@ class FakeGame(Menu):
             d.rectangle((0.73 * W, 0, W, 0.08 * H), (110, 95, 85))
             text(self.menu_title, 0.87 * W, 23, 22)
             red_x(0.984 * W, 0.032 * H, 31)
+            if self.filtering:
+                d.rectangle((0.406 * W, 0.095 * H, 0.788 * W, 0.615 * H), (225, 220, 210))
+                for title, x, y in (("Resource", 0.465, 0.14), ("Type", 0.444, 0.275), ("Sorting", 0.456, 0.484)):
+                    text(title, x * W, y * H, 20)
+                for name, (x, y) in {**FILTERS, "Cost Max": (0.477, 0.544), "Cost Min": (0.597, 0.544)}.items():
+                    d.rectangle(((x - 0.055) * W, (y - 0.03) * H, (x + 0.055) * W, (y + 0.03) * H),
+                                (252, 199, 54) if name in self.filters or name == "Cost Max" else (112, 82, 54))
+                    if name in COLOURS:
+                        d.ellipse((x * W - 9, y * H - 9, x * W + 9, y * H + 9), COLOURS[name], (0, 0, 0))
+                    else:
+                        text(name, x * W, y * H, 18)
         if self.asking:
             self.draw_window(*tools)
         if self.window and self.night:
