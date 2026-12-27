@@ -1,7 +1,7 @@
 {
-  "version": "2.14.7",
-  "commit": "5436ad5ce9b019ffe56d39f48562ce93a1ce5fdd",
-  "checksum": "d6f6e62f2179dd828f8ce719bf57ac7678edcb6c4ce58dd8e5c7adab1f68ce8b",
+  "version": "2.14.8",
+  "commit": "7690f4f93898059ac51c8df6aebbb4d2c177e7b0",
+  "checksum": "f1ee53474d8bf7c6ff4c93b49c89b29f4c5300af1d4b34907fb9fa470cbb3509",
   "libraries": 1,
-  "says": "New in 2.14.7: during an event, the bot takes the free chest after a battle by itself."
+  "says": "New in 2.14.8: the Builder Base also spends its elixir on walls while gold buys them all the time. During an event, the bot takes the free chest after a battle."
 }
