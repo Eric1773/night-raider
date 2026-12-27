@@ -58,6 +58,7 @@ STRIP, HERO_STRIP = 0.15, 0.03          # part of the space above a card that is
 
 NUMBERS = 0.13, 0.84, 0.95, 0.885       # the cards of small troops say how many are left, such as "4x"
 NUMBER = 0.0145                         # so far to the right of the middle of its card
+ONE_NUMBER = 0.001, 0.848, 0.028, 0.880 # from the middle of the card: the place of its number alone, which is read much faster
 LEFT = 0.024, 0.0, 0.855, 0.872         # the top of such a card, which turns grey when none is left: from its middle, top and bottom
 GREY = 60                               # saturation below which it is grey
 
@@ -106,12 +107,14 @@ def on_map(image, x: float) -> bool:
 
 def numbers(words) -> dict[float, int]:
     """How many troops are left in each card that says so: its middle, and the number."""
-    found = {}
-    for word in words:
-        says = re.fullmatch(r"([0-9oil]{1,2})[x×]", word.key.replace(" ", ""))
-        if says:
-            found[word.x - NUMBER] = int(says[1].replace("o", "0").replace("i", "1").replace("l", "1"))
-    return dict(sorted(found.items()))
+    found = {word.x - NUMBER: how_many(word.text) for word in words}
+    return {x: many for x, many in sorted(found.items()) if many is not None}
+
+
+def how_many(text: str) -> int | None:
+    """What "4x" says. The digits can be read as letters."""
+    says = re.fullmatch(r"([0-9oil]{1,2})[x×]", text.lower().replace(" ", ""))
+    return int(says[1].replace("o", "0").replace("i", "1").replace("l", "1")) if says else None
 
 
 def none_left(image, x: float) -> bool:
@@ -767,6 +770,7 @@ class Fight:
         self.bot.trace(f"Builder Base: half {self.half}, cards with {list(self.many.values())} troops, hero {"there" if self.hero else "not there"}")
         if self.hero and self.half == 2 and not self.machine:
             self._drop_hero(side)
+        chosen = None
         for n in range(total):
             card = next((x for x, many in self.many.items() if many), None)
             if card is None:
@@ -778,11 +782,16 @@ class Fight:
             else:
                 places = [self._spot(side, 0.1 + 0.8 * (n + 0.5) / total, depth) for depth in DEPTHS[::-1]]
             before = self.many[card]
-            self._use(card, ())
+            if card != chosen:
+                self._use(card, ())
+                chosen = card
             for at in places:
                 self.tap(at)
-                self._look_again()
-                self._count_again(card)
+                for _ in range(2):                      # its number can take a moment
+                    self._look_again()
+                    self._count_again(card)
+                    if self.many[card] < before:
+                        break
                 if self.many[card] < before:
                     self._first_landed()
                     break
@@ -799,11 +808,12 @@ class Fight:
 
     def _count_again(self, card: float) -> None:
         """It only goes down, so a number that was read wrongly does little harm."""
-        said = numbers(screen.read_part(self.bot.reader, self.bot.frame, NUMBERS))
-        now = next((many for x, many in said.items() if abs(x - card) < STEP / 2), None)
         if none_left(self.bot.frame, card):
             self.many[card] = 0
-        elif now is not None:
+            return
+        x0, y0, x1, y1 = ONE_NUMBER
+        now = how_many(self.bot.reader.line(screen.part(self.bot.frame, (card + x0, y0, card + x1, y1)), sure=0))
+        if now is not None:
             self.many[card] = min(self.many[card], max(1, now))
 
     def _what_landed(self) -> None:
