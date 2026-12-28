@@ -1,7 +1,7 @@
 {
-  "version": "2.14.11",
-  "commit": "b8ffe89693802dffe9b62bbd7596b46307f6c4df",
-  "checksum": "b82c7da3e15ff9bcfde07b1537eb7dc2a85567711f89f1ecae2c99c7e273ceec",
+  "version": "2.14.12",
+  "commit": "5dee0447bea067eee122020390ea5700b6ca10a5",
+  "checksum": "945f23205d1bff8f8fd4770321b091258aa3f5e80b34b922cc1c3e72f894bc0b",
   "libraries": 1,
-  "says": "New in 2.14.11: the bot takes the free Daily Reward, whose window blocked upgrades. During events it no longer counts the Goblin Researcher as free, because it wants gems. It also switches off a filter in the Build list that hides walls."
+  "says": "New in 2.14.12: the bot closes the Raid Weekend results, which stopped it before, and no longer stops after a battle with full storages. It takes the free Daily Reward, leaves the Goblin Researcher alone, and switches off a filter in the Build list that hides walls."
 }
