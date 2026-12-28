@@ -150,7 +150,9 @@ def crew(reader, image) -> dict[str, int | None]:
     for name, box in places.items():
         counter = re.fullmatch(r"([\doO]).(\d)", reader.line(screen.part(image, box)))
         free, there = (int(n.lower().replace("o", "0")) for n in counter.groups()) if counter else (1, 0)
-        found[name] = free if free <= there else None                       # else a digit was read wrong
+        if name == "laboratory" and there > 1:      # during an event, a goblin is counted there too. It works for gems only
+            free -= free <= there
+        found[name] = max(0, free) if free <= there else None               # else a digit was read wrong
     return found
 
 

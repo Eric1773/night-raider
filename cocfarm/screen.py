@@ -33,11 +33,14 @@ LOST_WORDS = ("inactive", "inactivity", "connection lost", "connection error", "
 # Never press anything on a dialog that talks about spending.
 MONEY_WORDS = ("gem", "buy", "purchase", "price", "missing resources", "not enough")
 CURRENCY = re.compile(r"[$€£¥](?! ?[a-z]{3})|\b(usd|cad|eur|gbp)\b", re.IGNORECASE)     # not the "&" of "Buildings & Heroes"
-OFFER = re.compile("youneedmore|buythemissing")     # what it says when something costs more than there is, without spaces
+OFFER = re.compile("youneedmore|buythemissing|extragems|laboratoryisbusy")     # what it says when something costs more than there is,
+#                             or when only the goblin is free to do the work, who wants gems for it. Without spaces
+GOBLIN = re.compile("extragems|laboratoryisbusy")
 SEVERAL = "upgradetheselected"      # in the question about several walls, without spaces: only walls.py says yes to it
 ENDING = re.compile("wantto(end|surrender)|endthefight")        # in the question whether to end a battle, without spaces
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
 ENDS = "whether to end the battle"
+DAILY = "the reward of the day"          # its window. The back key closes it: its X is grey, and close to the way to the gem shop
 # Your own gold and elixir, up to their coin and drop, which can look like one more digit: from left to right, the middles
 # of the two lines, and half their height. Then where the last digit begins at the earliest. The open Build list moves them
 # to the left.
@@ -206,6 +209,11 @@ def offers_gems(words) -> bool:
     return bool(OFFER.search(_together(said(words))))
 
 
+def wants_gems_for_work(words) -> bool:
+    """Nobody is free but the goblin of an event, who works for gems."""
+    return bool(GOBLIN.search(_together(said(words))))
+
+
 def find_all(words, *labels, x=(0, 1), y=(0, 1)) -> list[tuple[float, float]]:
     """Centres of these labels inside the given area. OCR may return a label in two parts, side by side or on two
     lines ("Return" above "Home"), so neighbouring words are also tried together."""
@@ -281,6 +289,9 @@ def classify(words: list[Word]) -> Seen:
     if find(words, "find a match", "find match"):
         at = _normal_match(words)
         return seen(MENU, at) if at else seen(UNKNOWN)
+    # The reward for playing every day costs nothing. Its window lies over the village, whose buttons can still be read.
+    if "dailyreward" in _together(said(words)) and not money:
+        return seen(DIALOG, find(words, "claim", y=(0.5, 0.9)), DAILY)
     home = find(words, "attack", "battle", x=(0, 0.2), y=(0.75, 1))
     # The star bonus: a chest to tap open, in the middle below the word "Tap!", then its reward. The village can often be
     # read behind it. A mine that is selected there has a "Collect" of its own.

@@ -181,6 +181,8 @@ class Upgrades:
         if not self.list.until(lambda _: self._paid(step, offer, free), None, 6):
             self.bot.trace(self.doubt)
             words = self.list.read()
+            if screen.wants_gems_for_work(words):
+                raise Unsure("only the goblin is free for it, and it wants gems.")
             raise Unsure(f"the game says that there is not enough for {nice(offer.name)}." if screen.offers_gems(words)
                          else f"Confirm did nothing for {nice(offer.name)}.")
         self.trying = ""

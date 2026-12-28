@@ -772,6 +772,13 @@ def test_opens_the_star_bonus(reader):
     assert reason == "Reached the attack limit." and not game.bonus
 
 
+def test_takes_the_reward_of_the_day_in_front_of_the_village(reader):
+    """Its window lets the buttons of the village through for the reader, but no tap reaches them."""
+    game = FakeGame([RICH], chest="daily")
+    bot, reason = play(game, reader, max_attacks=2)
+    assert reason == "Reached the attack limit." and game.claimed and len(game.attacked) == 2 and bot.troubles == 0
+
+
 def test_takes_the_chest_of_an_event_on_the_results_page(reader):
     game = FakeGame([RICH], chest=True)
     game.event = True
@@ -1174,3 +1181,19 @@ def test_asks_only_with_the_right_button_and_never_for_gems(capsys, castle, minu
     play(game, max_attacks=6, request_minutes=minutes, keep_picture=lambda name, image: pictures.append(name))
     assert len(game.attacked) == 6 and game.presses == presses and said in capsys.readouterr().out
     assert pictures.count("clan_problem.png") == (presses if castle in ("gems", "odd") else 0)
+
+
+def test_knows_the_messages_as_the_real_game_shows_them():
+    """What its reader found on two pictures of the game, with a letter wrong here and there."""
+    def words(*found):
+        return [Word(text, x, y, 0.05) for text, x, y in found]
+    village = ("Battle", .055, .961), ("Build", .947, .960), ("FrEe!", .957, .532)
+    window = ("X", .842, .142), ("Daily Reward!", .487, .154), ("claimed", .209, .416), ("Glaimed", .363, .711), \
+        ("Log in daily to collect rewards!", .444, .902)
+    seen = screen.classify(words(*village, *window, ("Claim", .707, .711)))
+    assert (seen.state, seen.button) == (screen.DIALOG, (.707, .711))
+    seen = screen.classify(words(*village, *window, ("Claimed", .707, .711)))
+    assert (seen.state, seen.button) == (screen.DIALOG, None) and seen.reason == screen.DAILY
+    goblin = words(("Hey Chief!", .658, .268), ("Looks like your Laboratory is busy, but you know I", .659, .363),
+                   ("can research that For ya, right? I'll just need a", .658, .395), ("few extra Gems for my time!", .658, .425))
+    assert screen.offers_gems(goblin) and screen.wants_gems_for_work(goblin) and not screen.offers_gems(words(*village, *window))

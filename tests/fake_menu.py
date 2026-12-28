@@ -25,7 +25,9 @@ class Item:
 class Menu:
     """`menu`: {page: [Item, ...]}, from top to bottom. A page that is not in it has a tab that does nothing.
     `lab`, `pets`: how many upgrades these two can start. `dark_elixir`, `ores`: what there is of them.
-    `reduced`: prices are lower for now, and the window also shows the old one."""
+    `reduced`: prices are lower for now, and the window also shows the old one.
+    `researcher`: the goblin of an event is counted in the laboratory too, or it is there and "hidden": it wants gems."""
+    researcher = False
 
     def set_up(self, menu, lab, pets, dark_elixir, ores, reduced):
         self.menu, self.lab, self.pets, self.reduced = menu, lab, pets, reduced
@@ -82,6 +84,9 @@ class Menu:
                 return
             if self.stuck:
                 return
+            if self.page == ARMY and not self.lab and self.researcher:
+                self.missing, self.asking = "goblin", None
+                return
             worker = WORKERS.get(self.page)
             if worker:
                 assert getattr(self, worker) > 0, f"nobody is free for {item.name}: the game would ask for gems"
@@ -98,6 +103,10 @@ class Menu:
             raise AssertionError("pressed the button for a hammer")
         elif not (0.12 < x < 0.88 and 0.04 < y < 0.95) or x > 0.86 and y < 0.11:
             self.asking = None
+
+    def laboratory(self):
+        """What its counter says."""
+        return {False: f"{self.lab}/1", True: f"{self.lab + 1}/2", "hidden": "1/1"}[self.researcher]
 
     def draw_menu(self, d, text, price, red_x, font, w, h):
         """The page that is open."""
@@ -136,7 +145,7 @@ class Menu:
         d.rectangle((0.73 * w, 0.895 * h, w, h), (90, 75, 65))
         for page, x in TABS.items():
             if page in WORKERS:
-                text(f"{getattr(self, WORKERS[page])}/{6 if page == VILLAGE else 1}", x * w, 0.959 * h, 18)
+                text(self.laboratory() if page == ARMY else f"{getattr(self, WORKERS[page])}/{6 if page == VILLAGE else 1}", x * w, 0.959 * h, 18)
 
     def draw_window(self, d, text, price, red_x, font, w, h):
         item = self.asking

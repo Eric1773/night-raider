@@ -263,3 +263,15 @@ def test_spends_nothing_on_upgrades_that_nobody_asked_for():
     game = FakeGame([RICH], menu=menu(), builders=5, lab=1, pets=1, dark_elixir=370_000, ores=(9_000, 900, 900), storages=(20_000_000, 20_000_000))
     play(game, max_attacks=1, walls=False)
     assert not game.started and not game.opened
+
+
+@pytest.mark.parametrize("researcher", [True, "hidden"])
+def test_never_pays_the_goblin_researcher(reader, capsys, researcher):
+    """During an event, a goblin is counted in the laboratory, and works for gems."""
+    game = FakeGame([RICH], menu=menu(), builders=1, lab=1, storages=(6_000_000, 9_000_000), dark_elixir=370_000)
+    game.researcher = researcher
+    bot, reason = play(game, reader, max_attacks=2, lab=True, walls=False)
+    assert reason == "Reached the attack limit." and names(game) == ["Bat Spell"] and not game.spent_gems and not game.missing
+    said = capsys.readouterr().out
+    assert ("Laboratory: it is busy." in said) == (researcher is True)
+    assert ("only the goblin is free for it, and it wants gems" in said) == (researcher == "hidden")
