@@ -1,7 +1,7 @@
 {
-  "version": "2.14.10",
-  "commit": "d77b65e5dbb7e574558c3bf11008ce7b079640a7",
-  "checksum": "6179e8c2624b45f1c67dbb2c67faf880defcd5072c4f460c74909ed514aeec26",
+  "version": "2.14.11",
+  "commit": "b8ffe89693802dffe9b62bbd7596b46307f6c4df",
+  "checksum": "b82c7da3e15ff9bcfde07b1537eb7dc2a85567711f89f1ecae2c99c7e273ceec",
   "libraries": 1,
-  "says": "New in 2.14.10: if the Build list is filtered in the game, the bot switches the filter off, since it hides walls and other upgrades. It also finds the boat in the Builder Base beside an empty elixir cart."
+  "says": "New in 2.14.11: the bot takes the free Daily Reward, whose window blocked upgrades. During events it no longer counts the Goblin Researcher as free, because it wants gems. It also switches off a filter in the Build list that hides walls."
 }
