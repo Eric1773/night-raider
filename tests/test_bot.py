@@ -779,6 +779,14 @@ def test_takes_the_reward_of_the_day_in_front_of_the_village(reader):
     assert reason == "Reached the attack limit." and game.claimed and len(game.attacked) == 2 and bot.troubles == 0
 
 
+@pytest.mark.parametrize("window", ["raid", "raid x"])
+def test_closes_the_results_of_the_raid_weekend(reader, window):
+    """It has a "Next" where the search for a base has one."""
+    game = FakeGame([RICH], chest=window)
+    bot, reason = play(game, reader, max_attacks=2)
+    assert reason == "Reached the attack limit." and not game.bonus and len(game.attacked) == 2 and bot.troubles == 0
+
+
 def test_takes_the_chest_of_an_event_on_the_results_page(reader):
     game = FakeGame([RICH], chest=True)
     game.event = True
@@ -1194,6 +1202,15 @@ def test_knows_the_messages_as_the_real_game_shows_them():
     assert (seen.state, seen.button) == (screen.DIALOG, (.707, .711))
     seen = screen.classify(words(*village, *window, ("Claimed", .707, .711)))
     assert (seen.state, seen.button) == (screen.DIALOG, None) and seen.reason == screen.DAILY
+    pages = ("Back", .24, .87), ("Next", .75, .87), ("Total Attacks:", .23, .67)
+    seen = screen.classify(words(("Raid Weekend Results!", .50, .09), ("You weRe Rewarded", .49, .15), *pages))
+    assert (seen.state, seen.button, seen.reason) == (screen.DIALOG, None, screen.NEWS)
+    assert screen.classify(words(*pages)).state != screen.SCOUT and screen.classify(words(pages[1])).state == screen.SCOUT
+    # Two numbers on one line make none, and the bot must not add that up.
+    column = [("+12 000", .75, .46), ("+12 000", .75, .525), ("+300", .75, .59)]
+    assert screen.winnings(words(("1 200", .45, .46), ("1 300", .45, .525), *column)) == (13_200, 13_300, 24_000, 300)
+    assert screen.winnings(words(("1 200", .45, .46), ("1 300", .45, .525), ("+300", .70, .46), *column)) is None
+    assert screen.winnings(words(("1 200", .45, .46), ("+1 300", .40, .525), ("+1 300", .45, .525), *column)) is None
     goblin = words(("Hey Chief!", .658, .268), ("Looks like your Laboratory is busy, but you know I", .659, .363),
                    ("can research that For ya, right? I'll just need a", .658, .395), ("few extra Gems for my time!", .658, .425))
     assert screen.offers_gems(goblin) and screen.wants_gems_for_work(goblin) and not screen.offers_gems(words(*village, *window))

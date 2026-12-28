@@ -40,6 +40,7 @@ SEVERAL = "upgradetheselected"      # in the question about several walls, witho
 ENDING = re.compile("wantto(end|surrender)|endthefight")        # in the question whether to end a battle, without spaces
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
 ENDS = "whether to end the battle"
+NEWS = "news of the game"         # it only tells something, like the results of the raid weekend, on several pages
 DAILY = "the reward of the day"          # its window. The back key closes it: its X is grey, and close to the way to the gem shop
 # Your own gold and elixir, up to their coin and drop, which can look like one more digit: from left to right, the middles
 # of the two lines, and half their height. Then where the last digit begins at the earliest. The open Build list moves them
@@ -261,7 +262,10 @@ def classify(words: list[Word]) -> Seen:
     # During an event, its chest comes first: the page then has "Claim Reward" in that place, and costs nothing.
     if (at := find(words, "claim reward", "claim rewards", x=(0.35, 0.65), y=(0.75, 0.95))) and not again and not about_money(words):
         return seen(RESULTS, at)
-    if (at := find(words, "next", x=(0.75, 1), y=(0.6, 0.95))) and not again:
+    if "raidweekendresults" in _together(said(words)) and not again:
+        return seen(DIALOG, reason=NEWS)
+    # Pages to look through have a "Next" in the same place, and a "Back" beside it.
+    if (at := find(words, "next", x=(0.75, 1), y=(0.6, 0.95))) and not again and not find(words, "back", y=(at[1] - 0.03, at[1] + 0.03)):
         return seen(SCOUT, at)
     okay = find(said(words), "okay", "ok", "continue")
     end = find(words, "surrender", "end battle", x=(0, 0.25), y=(0.6, 0.95))
@@ -363,7 +367,7 @@ def loot(words: list[Word]) -> tuple[int, int] | None:
     rows = _rows([replace(w, text=re.sub(r"\W*\d ?x$", "", w.text)) for w in words
                   if w.x < 0.125 and label.y < w.y < label.y + 0.16])
     most = MOST_LOOT * (EVENT if label.key.startswith("loot") else 1)
-    return (rows[0], rows[1]) if len(rows) >= 2 and max(rows[:2]) < most else None
+    return (rows[0], rows[1]) if len(rows) >= 2 and None not in rows[:2] and max(rows[:2]) < most else None
 
 
 class Won(NamedTuple):
@@ -378,7 +382,7 @@ def winnings(words: list[Word]) -> Won | None:
     """What was won, from the results screen: gold, elixir and dark elixir one below the other, and to the right of them the
     bonus in the same order."""
     got, bonus = (_rows([w for w in words if left < w.x < right and 0.42 < w.y < 0.62]) for left, _, right, _ in RESULT)
-    if len(got) < 2:
+    if len(got) < 2 or None in (*got[:3], *bonus[:3]):      # with a full storage, there can be other things on a line
         return None
     gold, elixir, dark = zip(*((rows + [0, 0, 0])[:3] for rows in (got, bonus)))
     return Won(sum(gold), sum(elixir), gold[1] + elixir[1], sum(dark) if sum(dark) < MOST_DARK else 0)

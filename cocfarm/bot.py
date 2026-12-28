@@ -297,8 +297,11 @@ class Bot:
             opening = reacts and seen.state == DIALOG       # a chest can take many taps
             if repeats and repeats % (8 if reacts else 2) == 0 and not opening:
                 self.game.switch_input()        # presses do nothing: send them another way
-            if seen.reason == screen.DAILY and (not seen.button or repeats == HANGING):
-                self.press("back")              # the reward is taken
+            if seen.reason in (screen.DAILY, screen.NEWS) and (not seen.button or repeats == HANGING):
+                if repeats % 2 and (at := screen.close_button(self.frame, seen.words)):
+                    self.tap(at)
+                else:
+                    self.press("back")          # there is nothing more to do with this window
                 self.wait(1)
                 continue
             if seen.state in (RESULTS, HOME) and repeats == HANGING:

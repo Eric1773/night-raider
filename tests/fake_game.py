@@ -39,6 +39,7 @@ class FakeGame(Menu):
     """`popup`: a message after the first battle. `deaf`: ways of sending input that do not work before one does.
     `chest`: the star bonus after the first battle, a chest to open or "window": what was in it, in front of the village.
     Or "offer": something for sale is there, and only the back key closes it. Or "daily": the reward for playing every day.
+    Or "raid": the results of the raid weekend, and "raid x": only its red X closes them.
     `blocked`: "side" (the top left takes no troops) or "all".
     `rewards`: how much loot is taken when the game offers a choice of rewards. `walls`: [price, how many] per level.
     `sale`: the window to confirm also shows the old price of the wall, crossed out: twice as much.
@@ -111,7 +112,7 @@ class FakeGame(Menu):
         self.bases, self.start_troops, self.start_spells, self.blocked, self.popup = bases, troops, spells, blocked, popup
         self.event = False                                  # its chest comes after a battle, before "Return Home"
         self.claimed = False
-        self.deaf, self.chest, self.bonus, self.rewards = deaf, 8 * (chest is True), {"window": "bonus", "offer": "offer", "daily": "daily"}.get(chest), list(rewards)
+        self.deaf, self.chest, self.bonus, self.rewards = deaf, 8 * (chest is True), {"window": "bonus", "offer": "offer", "daily": "daily", "raid": "raid", "raid x": "raid x"}.get(chest), list(rewards)
         self.offer, self.picked = False, []
         self.state, self.base, self.now, self.clouds = "builder base" if boat else "home", -1, 0.0, 0.0
         self.taps, self.attacked, self.abilities, self.zooms, self.boat, self.upper = [], [], 0, 0, boat, False
@@ -236,6 +237,7 @@ class FakeGame(Menu):
         elif s == "reward" and near(x, y, "reward"): self.state = "home"
         elif s == "bonus" and near(x, y, "claim"): self.state, self.bonus = "home", None
         elif s == "daily" and abs(x - 0.706) < 0.04 and abs(y - 0.711) < 0.04: self.bonus, self.claimed = None, True
+        elif s in ("raid", "raid x") and abs(x - 0.83) < 0.02 and abs(y - 0.09) < 0.03: self.state, self.bonus = "home", None
         elif s == "daily" and abs(x - 0.842) < 0.02 and abs(y - 0.143) < 0.03: self.state = "home"
         elif s == "results" and near(x, y, "results") and not self.hangs:
             for kind, offered, bonus in zip(self.have, self.bases[self.base % len(self.bases)], BONUS):
@@ -457,7 +459,9 @@ class FakeGame(Menu):
             self.placing = False
         elif k == "back" and self.state == "home":
             self.state = "quit"
-        elif k == "back" and self.state == "offer":
+        elif k == "back" and self.state == "raid x":
+            pass
+        elif k == "back" and self.state in ("offer", "raid"):
             self.state, self.bonus = "home", None
         elif k == "back":
             self.state, self.hangs, self.home_at, self.war = "home", False, self.now, None
@@ -539,7 +543,7 @@ class FakeGame(Menu):
         cooling = self.state == "menu" and self.now < self.lost_at + self.cooldown
         if cooling:
             text(f"Attack available in: {self.lost_at + self.cooldown - self.now:.0f}s", 164, 488, 18)
-        for name in {"popup": ["confirm"], "bonus": ["home", "claim"], "offer": ["home", "buy"], "daily": ["home"], "quit": ["confirm", "stay"], "confirm": ["battle", "confirm"], "offline": [self.behind, "offline"], "war": ["war"] if self.war != "nameless" else [],
+        for name in {"popup": ["confirm"], "bonus": ["home", "claim"], "offer": ["home", "buy"], "daily": ["home"], "raid": [], "raid x": [], "quit": ["confirm", "stay"], "confirm": ["battle", "confirm"], "offline": [self.behind, "offline"], "war": ["war"] if self.war != "nameless" else [],
                      "menu": ["ranked"] if cooling else ["ranked", "menu"], "glow": []}.get(self.state, [self.state]):
             text(*(("Claim Reward", 640, 617) if name == "results" and self.event else BUTTONS[name]))
         def price(amount, kind, x, y, size=22, coin=0, colour=(255, 255, 255), coin_size=0):
@@ -680,6 +684,11 @@ class FakeGame(Menu):
                 d.rectangle(((at - 0.04) * W, 0.742 * H, (at + 0.04) * W, 0.808 * H), (177, 177, 177) if full else (147, 200, 105))
             if self.castle == "waits":
                 text("9m 30s", 0.889 * W, 0.72 * H, 18)
+        if self.state in ("raid", "raid x"):
+            for words, x, y in (("Raid Weekend Results!", 0.5, 0.09), ("You were Rewarded", 0.49, 0.15), ("Offensive Reward:", 0.3, 0.36),
+                                ("Total Attacks:", 0.23, 0.67), ("Back", 0.24, 0.87), ("Next", 0.79, 0.87)):
+                text(words, x * W, y * H, 22)
+            red_x(0.83 * W, 0.09 * H, 31)
         if self.state == "daily":
             text("Daily Reward!", 640, 103, 36)
             text("Log in daily to collect rewards!", 640, 160, 20)
