@@ -1206,6 +1206,10 @@ def test_knows_the_messages_as_the_real_game_shows_them():
     seen = screen.classify(words(("Raid Weekend Results!", .50, .09), ("You weRe Rewarded", .49, .15), *pages))
     assert (seen.state, seen.button, seen.reason) == (screen.DIALOG, None, screen.NEWS)
     assert screen.classify(words(*pages)).state != screen.SCOUT and screen.classify(words(pages[1])).state == screen.SCOUT
+    ask = [("Notifications", .505, .268), ("X", .701, .269), ("All Builders are busy! Turn on notifications to know when one is", .502, .516),
+           ("free for your next upgrade!", .501, .547), ("Yes", .583, .672)]
+    seen = screen.classify(words(*village, *ask, ("Not NOw", .408, .674)))
+    assert (seen.state, seen.button) == (screen.DIALOG, (.408, .674)) and screen.classify(words(*village, *ask)).button is None
     # Two numbers on one line make none, and the bot must not add that up.
     column = [("+12 000", .75, .46), ("+12 000", .75, .525), ("+300", .75, .59)]
     assert screen.winnings(words(("1 200", .45, .46), ("1 300", .45, .525), *column)) == (13_200, 13_300, 24_000, 300)

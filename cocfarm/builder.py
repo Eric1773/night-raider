@@ -155,6 +155,7 @@ class Builder:
         self.here, self.battle, self.searching = False, None, None
         self.nobody = 0                                 # searches in a row without an opponent
         self.seeks = None                               # since when the page is there on which the game looks for an opponent
+        self.cleared = False                            # it has tried to close a window that it does not know there
         self.pressed, self.pressed_at = 0, 0.0          # times that it has pressed Attack! without a battle, and the last time
         self.fought = self.blank = 0                    # attacks of this visit
         self.fresh = False                              # a battle is over, and nobody has looked yet at what it has brought
@@ -292,6 +293,8 @@ class Builder:
     # --- in the Builder Base -----------------------------------------------------------------------------------------
     def stays(self) -> bool:
         """Asked when the game shows the Builder Base: the bot has something to do there. If not, it takes the boat back."""
+        if self.held and self.only:                     # without a way back to the village, which has nothing to do with it
+            raise Problem(f"I do not attack in the Builder Base any more: {self.held}", lasting=True)
         if self.bot.cfg.builder == "never" or self.held or self.bot.stranger:
             return False
         if self.only:
@@ -337,6 +340,17 @@ class Builder:
                 raise Stop(why)
             bot.log(f"{why} I go back to your village.")
             self.visiting = False
+            return True
+        if self.pressed == PRESSES and not self.cleared:
+            bot.trace("There seems to be a window that I do not know in front of the Builder Base.")
+            self._show("builder_window.png")
+            self.pressed, self.cleared = 0, True
+            at = screen.close_button(bot.frame, seen.words)
+            if at:
+                bot.tap(at)
+            else:
+                bot.press("back")                       # without a window, the game asks whether to quit, and the bot says no
+            bot.wait(1)
             return True
         if self.pressed == PRESSES:
             self.hold("I press Attack! there, but no battle begins.")
@@ -586,7 +600,7 @@ class Builder:
 
     def fight(self) -> None:
         self._show("builder_battle.png")
-        self.battle, self.pressed, self.nobody = self.battle or Fight(self), 0, 0
+        self.battle, self.pressed, self.nobody, self.cleared = self.battle or Fight(self), 0, 0, False
         self.battle.go()
 
     def result(self, seen) -> None:

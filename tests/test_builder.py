@@ -148,6 +148,24 @@ def test_closes_a_message_on_arrival():
     assert len(game.battles) == 1 and len(game.attacked) == 1
 
 
+@pytest.mark.parametrize("notice", ["bell", "red x", "odd"])
+def test_closes_a_window_in_front_of_it(reader, notice):
+    """The buttons behind it can still be read. It never turns on notifications."""
+    game = BuilderGame([RICH], notice=notice)
+    play(game, reader, builder="between", builder_attacks=1, max_attacks=1)
+    assert len(game.battles) == 1 and len(game.attacked) == 1 and not game.told_yes and not game.notice
+
+
+def test_says_why_it_ends_there_when_no_battle_begins(monkeypatch):
+    """With attacks only there, it does not look for the boat to the village."""
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True)
+    real = game.tap
+    monkeypatch.setattr(game, "tap", lambda x, y: None if game.state == "builder base" and x < 0.2 and y > 0.8 else real(x, y))
+    monkeypatch.setattr(game, "key", lambda k: None)
+    _, reason = play(game, builder="only", builder_attacks=1, max_minutes=600)
+    assert "I press Attack! there, but no battle begins." in reason and not game.battles and game.state == "builder base"
+
+
 @pytest.mark.parametrize("sees_x", [True, False])
 def test_leaves_the_page_behind_attack_without_quitting_the_game(sees_x, monkeypatch):
     if not sees_x:
@@ -231,8 +249,10 @@ def test_knows_the_button_also_when_it_says_find_a_match():
 
 def test_gives_up_when_no_battle_begins_there():
     game, pictures = BuilderGame([RICH], button="Something new"), []
+    game.may_ask = True                                     # there could be a window that it does not know
     play(game, builder="between", max_attacks=1, keep_picture=lambda name, image: pictures.append(name))
-    assert not game.battles and game.menus == 4 and len(game.attacked) == 1 and "builder_unknown.png" in pictures
+    assert not game.battles and game.menus == 8 and len(game.attacked) == 1 and "builder_unknown.png" in pictures
+    assert not game.quits and not game.may_ask
 
 
 def test_never_pays_gems_there():

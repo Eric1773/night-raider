@@ -38,7 +38,8 @@ class BuilderGame(FakeGame):
     `dark`: the cards cannot be seen. `plain`: its battles have no button at the bottom left that the bot knows.
     `drift`: how far the village is moved to the right at the start. `nowhere`: there is no boat.
     `button`: what the button on the page before the search says. `wants`: "gems" for the attack. `returns`: "Return Home" leads to the village once, not to the Builder Base.
-    `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
+    `notice`: a window in front of it that is there at first: "bell", which asks to turn on notifications, "red x" or "odd", which only
+    the back key closes. `greets`: a message on arrival. `reloads_there`: after the connection was lost, the game begins in the Builder Base again.
     `middle`: of the red area around the bases. `icons`: the button of the attack has its picture. `starts_there`: the player left the game in the Builder Base.
     `hangs_there`: so many of the first searches find nobody until they are cancelled.
     `blocks`: seconds that the page before the search shows a countdown, after a battle that was cut off. A press beside it closes it.
@@ -48,7 +49,7 @@ class BuilderGame(FakeGame):
 
     def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, small=False, strength=0.6, closed=(), day=(0, 8),
                  hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
-                 button="Find Now!", greets="", reloads_there=False, icons=False, middle=(0.5, 0.42),
+                 button="Find Now!", greets="", notice="", reloads_there=False, icons=False, middle=(0.5, 0.42),
                  night_walls=(), blocks=0, hangs_there=0, asks="question", stuck_walls=False, gold_only=(), night_builders=1, far=False, few=300_000, **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
@@ -58,6 +59,8 @@ class BuilderGame(FakeGame):
         self.closed, self.day, self.hides, self.dark, self.plain = closed, list(day), hides, dark, plain
         self.at, self.nowhere, self.wants, self.returns, self.gap = [drift, 0.0], nowhere, wants, returns, gap
         self.greets, self.reloads_there, self.greeting, self.icons = greets, reloads_there, False, icons
+        self.notice, self.told_yes = notice, False
+        self.may_ask = False                                # the back key may be pressed once without a window
         self.middle = middle                                # of the bases
         self.cart, self.cart_open, self.moved, self.cart_y = 975_000, False, False, 0   # elixir beside the ship: some for each attack
         self.night_elixir, self.most, self.most_gold = 150_000, 6_000_000, 6_000_000
@@ -151,6 +154,13 @@ class BuilderGame(FakeGame):
             self.my_turn()
             assert not near(x, y, "confirm"), "quit the game"
             self.quits = abs(x - 0.41) > 0.05 or abs(y - 0.62) > 0.04
+            return
+        if s == "builder base" and self.now >= self.clouds and self.notice:
+            self.my_turn()
+            self.told_yes |= self.notice == "bell" and abs(x - 0.583) < 0.05 and abs(y - 0.672) < 0.04
+            at = {"bell": (0.408, 0.672), "red x": (0.701, 0.269)}.get(self.notice, (9, 9))
+            if abs(x - at[0]) < 0.03 and abs(y - at[1]) < 0.03:
+                self.notice = ""
             return
         if s == "builder base" and self.now >= self.clouds and self.greeting:
             self.my_turn()
@@ -288,6 +298,14 @@ class BuilderGame(FakeGame):
             elif k == "back" and self.state == "night menu":
                 self.state, self.quits = "builder base", True
             return
+        if k == "back" and self.state == "builder base" and self.notice:
+            self.my_turn()
+            self.notice = ""
+            return
+        if k == "back" and self.state == "builder base" and self.may_ask:
+            self.my_turn()
+            self.quits, self.may_ask = True, False
+            return
         assert not (k == "back" and self.state == "builder base"), "asked the game to quit"
         super().key(k)
 
@@ -359,6 +377,17 @@ class BuilderGame(FakeGame):
                 text("Do you want to quit the game?", 640, 300)
                 text("Cancel", 0.41 * W, 0.62 * H)
                 text("Okay", 0.59 * W, 0.62 * H)
+            if self.notice:
+                d.rectangle((0.27 * W, 0.22 * H, 0.73 * W, 0.74 * H), (225, 220, 210))
+                text("Notifications" if self.notice == "bell" else "Something new", 0.505 * W, 0.268 * H)
+                if self.notice != "odd":
+                    d.rectangle((0.701 * W - 15, 0.269 * H - 15, 0.701 * W + 15, 0.269 * H + 15), (220, 25, 30))
+                    d.rectangle((0.701 * W - 11, 0.269 * H - 11, 0.701 * W + 11, 0.269 * H + 1), (215, 130, 130))
+                    text("X", 0.701 * W, 0.269 * H, 21)
+                if self.notice == "bell":
+                    text("All Builders are busy! Turn on notifications to know when one is\nfree for your next upgrade!", 0.5 * W, 0.53 * H, 16)
+                    text("Not Now", 0.408 * W, 0.674 * H, 22)
+                    text("Yes", 0.583 * W, 0.672 * H, 22)
             if self.greeting:
                 text(self.greets, 640, 300)
                 text(*BUTTONS["confirm"])

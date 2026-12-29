@@ -40,7 +40,8 @@ SEVERAL = "upgradetheselected"      # in the question about several walls, witho
 ENDING = re.compile("wantto(end|surrender)|endthefight")        # in the question whether to end a battle, without spaces
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
 ENDS = "whether to end the battle"
-NEWS = "news of the game"         # it only tells something, like the results of the raid weekend, on several pages
+NEWS = "news of the game"         # it only tells something, like the results of the raid weekend on several pages, or asks to be
+#                                 allowed to: whether to turn on notifications
 DAILY = "the reward of the day"          # its window. The back key closes it: its X is grey, and close to the way to the gem shop
 # Your own gold and elixir, up to their coin and drop, which can look like one more digit: from left to right, the middles
 # of the two lines, and half their height. Then where the last digit begins at the earliest. The open Build list moves them
@@ -262,6 +263,8 @@ def classify(words: list[Word]) -> Seen:
     # During an event, its chest comes first: the page then has "Claim Reward" in that place, and costs nothing.
     if (at := find(words, "claim reward", "claim rewards", x=(0.35, 0.65), y=(0.75, 0.95))) and not again and not about_money(words):
         return seen(RESULTS, at)
+    if "turnonnotifications" in _together(said(words)) and not again:
+        return seen(DIALOG, find(words, "not now", y=(0.55, 0.8)), NEWS)
     if "raidweekendresults" in _together(said(words)) and not again:
         return seen(DIALOG, reason=NEWS)
     # Pages to look through have a "Next" in the same place, and a "Back" beside it.
@@ -1008,6 +1011,6 @@ def close_button(image, words: list[Word]) -> tuple[float, float] | None:
     """The red X of an open window, or else of the Build list. The question about several walls has a Cancel instead."""
     if SEVERAL in _together(words):
         return find(words, "cancel")
-    places = [(w.x, w.y) for w in words if w.key == "x" and w.x > 0.6 and w.y < 0.25] + [WINDOW_X, LIST_X]
+    places = [(w.x, w.y) for w in words if w.key == "x" and w.x > 0.6 and w.y < 0.3] + [WINDOW_X, LIST_X]
     places += [NIGHT_WINDOW_X] * night_window_open(image, words)
     return next((at for at in sorted(places) if _red_x(image, *at)), None)
