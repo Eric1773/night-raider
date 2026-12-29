@@ -767,7 +767,7 @@ button.n-view { cursor: pointer; }
   <div class="wrap">
     <div class="say">
       <h1>Farms Clash of Clans on your PC while you sleep</h1>
-      <p class="lead">Night Raider is a Windows app that plays the game for you in Google Play Games. It looks for bases with a lot of loot, attacks them with your army, empties your mines and turns the loot into upgrades, on up to four accounts at once.</p>
+      <p class="lead">Night Raider is a Windows app that plays the game for you in Google Play Games. It looks for bases with a lot of loot, attacks them with your army, empties your mines and turns the loot into upgrades, on up to four accounts at once. It farms the Builder Base, too, and you can watch and control it in the browser of any other device.</p>
       <p class="actions"><a class="button" href="#install">Install it</a><a class="button line" href="#try">Try it on this page</a></p>
       <p class="note">Bots break Supercell’s rules and can cost you the account for good. <a href="#risk">Read about the risk</a> first.</p>
       <p class="note open"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0a10 10 0 0 0 0 20Z" fill="#ffc83d"/><path d="M10 0a10 10 0 0 1 0 20Z" fill="#a57bff"/></svg><span>Tickets are open 24/7 on Discord. <a href="#help">Get help</a></span></p>
@@ -789,10 +789,10 @@ button.n-view { cursor: pointer; }
     </div>
 
     <div class="window" id="app">
-      <div class="titlebar" aria-hidden="true"><svg width="16" height="16"><use href="#logo"/></svg><span>Night Raider 2.10.0</span><i></i><i></i><i></i></div>
+      <div class="titlebar" aria-hidden="true"><svg width="16" height="16"><use href="#logo"/></svg><span>Night Raider 2.15.0</span><i></i><i></i><i></i></div>
       <span class="unseen" id="status" role="status"></span>
       <div class="n-in">
-        <div class="n-side" id="n-side"><p class="n-logo"><svg aria-hidden="true"><use href="#logo"/></svg><b>Night<i>Raider</i></b><small>Version 2.10.0</small></p></div>
+        <div class="n-side" id="n-side"><p class="n-logo"><svg aria-hidden="true"><use href="#logo"/></svg><b>Night<i>Raider</i></b><small>Version 2.15.0</small></p></div>
         <div class="n-main" id="n-main"></div>
       </div>
     </div>
@@ -948,7 +948,7 @@ button.n-view { cursor: pointer; }
     <div class="get">
       <h2 id="install-title">Install it</h2>
       <div class="card">
-        <p class="file"><svg width="52" height="52" aria-hidden="true"><use href="#logo"/></svg><span><strong>Night Raider 2.10.0</strong>Setup for Windows, 5 MB. It downloads 116 MB more while it installs.</span></p>
+        <p class="file"><svg width="52" height="52" aria-hidden="true"><use href="#logo"/></svg><span><strong>Night Raider 2.15.0</strong>Setup for Windows, 5 MB. It downloads 116 MB more while it installs.</span></p>
         <div id="download"></div>
         <p class="handheld screen">To install it, open this page on your PC.</p>
         <h3>What you need</h3>
@@ -957,7 +957,7 @@ button.n-view { cursor: pointer; }
           <li>Clash of Clans in Google Play Games, with the language set to English. <a href="https://play.google.com/googleplaygames/com.supercell.clashofclans">Get the game for the PC</a></li>
           <li>An army that is ready in the game</li>
         </ul>
-        <p class="tested">Last tested with the game on December 23, 2026.</p>
+        <p class="tested">Last tested with the game on December 28, 2026.</p>
       </div>
     </div>
     <ol class="steps">
@@ -1411,7 +1411,7 @@ const World = (() => {
 /* The app, to try out: a made-up village, a small game, and a bot that plays it with the rules and the words of the real
    app. Six seconds of the game pass in one second here. */
 const Demo = (() => {
-  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.10.0";
+  const { View } = World, N = 28, SPEED = 6, WALL_PRICE = 500_000, VERSION = "2.15.0";
   const HP = { hall: 6, gold: 4.5, elixir: 4.5, mine: 2, drop: 2, cannon: 3.2, tower: 2.8, crystal: 3.2, mortar: 3, hut: 1.2, camp: 2 };
   const HITS = { cannon: 0.75, tower: 0.7, crystal: 0.95, mortar: 0.45 };
   const TROOPS = {
@@ -3286,9 +3286,9 @@ const Messages = (() => {
       ["Play Games does not pass my presses on to this window of the game. I go on here when you use another program, or after a minute without mouse and keyboard.", "The app asked Google Play Games for this window, and it did not answer. The app asks again every second."],
       ["It is the turn of this window again.", "You do not use the other window any more, so the bot goes on here, also in the middle of a battle."],
       ["This is the Builder Base. I take the boat to your village.", "The game was left in the Builder Base when the bot started, and it has nothing to do there now, so it zooms out and takes the boat to the village."],
-      ["I take the boat to the Builder Base.", "You have switched on attacks there, and the last visit is long enough ago. It comes back when the star bonus is reached, or after as many attacks as you have set."],
+      ["I take the boat to the Builder Base.", "You pressed Start on the pages of the Builder Base, but the game showed the village. So the bot takes the boat there first."],
       ["I do not attack in the Builder Base any more: your army there is not all Super P.E.K.K.As.", "Open the army there, fill every camp with one Super P.E.K.K.A, then press Stop and Start farming. To attack with any other army, switch off “Only with an army of Super P.E.K.K.As”."],
-      ["I do not attack in the Builder Base any more: I do not find the boat that goes there.", "The boat lies in the water at the lower left of the village. The bot moved the map three times and did not see its sign. It goes on in the village and tries again after the next start."],
+      ["I do not attack in the Builder Base any more: I do not find the boat that goes there.", "The boat lies in the water at the lower left of the village. The bot moved the map three times and did not see its sign. Tap on the boat yourself, then press Start again."],
       ["I do not get out of the Builder Base. Take the boat to your village, and I go on there.", "The bot did not find the boat in three tries. Tap on it yourself: it lies in the water at the upper right. The bot looks again after a few minutes."],
       ["The game window shows only black. Open it again and I go on by myself. It can stay behind other windows.", "Windows gave the app an empty picture, perhaps because the PC is locked. It goes on as soon as there is something to see."],
       ["I can see the game again.", "The window is back. The app looks at the screen and goes on from there."],
@@ -3303,9 +3303,20 @@ const Messages = (() => {
       ["Your phone says: stop after this battle.", "The battle that is on is finished first. To stop at once, write “stop now”."],
       ["Your phone says: stop now.", "It stops as if you had pressed Stop. If you did not write that, press “New link” on the page Phone: then the old link does nothing any more."],
     ]],
+    ["In the Builder Base", [
+      ["Builder Base: attack 12 over", "It says how much was destroyed, 200% at most because there are two bases, the stars, and what the attack paid. The elixir comes later, from the cart beside the ship."],
+      ["The elixir cart had 104,000 builder elixir.", "The bot empties the cart between two attacks."],
+      ["The game finds no opponent in the Builder Base. I cancel that and search again.", "The search of the game hangs now and then. The bot cancels it and starts a new one, as often as it takes."],
+      ["Nothing is being destroyed any more, ending the battle in the Builder Base.", "The army is gone or stuck, so waiting for the timer would bring nothing. You set how long the bot waits, on the page Attack of the Builder Base."],
+    ]],
+    ["From your browser", [
+      ["From your browser: start.", "Somebody pressed Start on the page that the app opens for your other devices, see its page Web."],
+      ["From your browser: stop after this battle.", "The battle that is on is finished first."],
+      ["From your browser: stop now.", "It stops as if you had pressed Stop. If that was not you, press “New key” on the page Web: then the old link does nothing any more."],
+    ]],
     ["New versions", [
-      ["2.10.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
-      ["2.10.1 did not work here, so 2.10.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
+      ["2.15.0 is installed.", "The app has changed to this version and opened itself again. The accounts that farmed before go on for the rest of their time."],
+      ["2.15.1 did not work here, so 2.15.0 is back.", "The new version did not open within three minutes, so the app has put the old one back and goes on with it. It does not try that version by itself again. The button on the page App still does."],
     ]],
     ["When it stops", [
       ["Stopped by you.", "You pressed Stop or F8."],
@@ -3355,7 +3366,7 @@ const Copy = (() => {
 
   /* --- the settings, each with its title and its field, as in the app ----------------------------------------------- */
   const STANDARD = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
-    end_when_idle_seconds: 25, end_early: true, collect: true, request_minutes: 0, builder: "never", builder_attacks: 6, builder_hours: 6, builder_bonus: true, builder_pekka: true, order: "heroes lab buildings walls pets", first: "", heroes: false, lab: false, buildings: false, walls: true,
+    end_when_idle_seconds: 25, end_early: true, collect: true, request_minutes: 0, builder_pekka: true, builder_deploy: "circle", builder_ability: true, builder_fast: true, builder_cart: true, builder_walls: false, builder_walls_keep: 0, builder_minutes: 0, builder_attacks: 0, builder_full: true, order: "heroes lab buildings walls pets", first: "", heroes: false, lab: false, buildings: false, walls: true,
     pets: false, equipment: false, builders_free: 1, last_builder: false, stop_walls: false, rest_full: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
     max_minutes: 60, resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, daily: false, daily_at: 1320, daily_stop: false, daily_until: 420, reports: true };
   const number = (title, step, high, more = {}) => ({ kind: "number", title, step, high, low: 0, zero: "", suffix: "", ...more });
@@ -3375,11 +3386,16 @@ const Copy = (() => {
       request_minutes: number("Ask the clan for troops, at most every", 10, 600, { zero: "Never", suffix: " min", short: "Ask the clan for troops every" }),
     },
     "Builder Base": {
-      builder: choice("Attack in the Builder Base", [["never", "Never"], ["between", "Now and then"], ["only", "Only there"]]),
-      builder_attacks: number("Attacks in one visit, at most", 1, 1000, { zero: "No limit", short: "Attacks there in one visit" }),
-      builder_hours: number("Hours from one visit to the next", 1, 48, { zero: "Always", short: "Hours between two visits" }),
-      builder_bonus: flag("Come back when the star bonus is reached", "Back when the star bonus is reached"),
       builder_pekka: flag("Only with an army of Super P.E.K.K.As", "Only with Super P.E.K.K.As"),
+      builder_deploy: choice("Drop troops on", [["circle", "All around"], ["one_side", "One side"]]),
+      builder_ability: flag("Use the hero's ability each time it is ready", "Use the hero's ability"),
+      builder_fast: flag("Play on at 4x speed as soon as the game offers it", "Play on at 4x speed"),
+      builder_cart: flag("Empty the elixir cart beside the ship", "Empty the elixir cart"),
+      builder_walls: flag("Upgrade walls, the cheapest ones first", "Walls"),
+      builder_walls_keep: number("Walls leave at least this much gold and elixir", 100_000, 100_000_000, { zero: "Nothing", short: "Walls leave gold and elixir" }),
+      builder_minutes: number("Stop after", 15, 10_000, { zero: "No limit", suffix: " min" }),
+      builder_attacks: number("Or after so many attacks", 1, 1000, { zero: "No limit", short: "Stop after so many attacks" }),
+      builder_full: flag("Stop when both storages are full"),
     },
     Upgrades: {
       heroes: flag("Heroes"), lab: flag("Laboratory"), buildings: flag("Buildings", "Buildings, never the Town Hall"), walls: flag("Walls"), pets: flag("Pets"),
@@ -3572,7 +3588,7 @@ const Copy = (() => {
   const under = (title, control) => make("label", { className: "n-field" }, make("span", { textContent: title }), control);
 
   /* --- the window --------------------------------------------------------------------------------------------------------- */
-  const PAGES = ["Control", "All settings", "History", "Lifetime", "Reports", "Phone", "App"], TABS = ["Live", "Attack", "Upgrades", "Builder Base", "Time"];
+  const PAGES = ["Control", "All settings", "History", "Lifetime", "Reports", "Phone", "Web", "App"], TABS = ["Live", "Attack", "Upgrades", "Builder Base", "Time"];
   const $ = id => document.getElementById(id);
   let page = "Control", tab = "Live", told = () => {}, folder = () => {};      // `page`: one of PAGES, or an account
   const ways = make("nav", { ariaLabel: "Pages of the app" }), main = $("n-main");
@@ -3601,7 +3617,7 @@ const Copy = (() => {
   };
   const build = () => {
     shows.clear(); heard.clear();
-    const [name, parts] = page instanceof Account ? ["village", VILLAGE(page)] : [page.toLowerCase().replace(" ", "-"), { Control: CONTROL, "All settings": EVERY, History: HISTORY, Lifetime: LIFETIME, Reports: REPORTS, Phone: PHONE, App: APP }[page]()];
+    const [name, parts] = page instanceof Account ? ["village", VILLAGE(page)] : [page.toLowerCase().replace(" ", "-"), { Control: CONTROL, "All settings": EVERY, History: HISTORY, Lifetime: LIFETIME, Reports: REPORTS, Phone: PHONE, Web: WEB, App: APP }[page]()];
     main.className = `n-main n-${name}`;
     main.replaceChildren(...parts.children);
     told = parts.tell || (() => {});
@@ -3781,11 +3797,11 @@ const Copy = (() => {
       plate("g", heading("Walls"), picked("walls_with", "Pay for them with"), of("walls_keep", "Leave at least this much gold and elixir"), says("It waits until it can buy four at once, which saves time. 100,000 gold always stay, whatever is set here: the game takes some for each search."))))];
     }
     if (tab === "Builder Base") parts = [make("div", { className: "n-both" },
-      make("div", {}, plate(CYAN, heading("Attack in the Builder Base"), picked("builder", "When"), says("Now and then: the bot takes the boat between two attacks in the village, and comes back."),
-        pair(of("builder_attacks", "Attacks in one visit"), of("builder_hours", "Hours to the next visit")), turn("builder_bonus"))),
-      make("div", {}, plate("m", heading("Army"), says("The bot uses the army that is loaded there, and drops all of it on one side with the hero behind it."), turn("builder_pekka"),
-          says("With any other army it finishes the battle that has begun, starts no new one and tells you.")),
-        plate("", heading("This run"), says("In this copy the pretend village has no boat, so the accounts stay where they are."))))];
+      make("div", {}, plate(CYAN, heading("In the battle"), says("In the app, the Builder Base has a dashboard with colors of its own, and Start there attacks there. In this copy, the pretend village has no boat, so the accounts stay where they are."),
+        picked("builder_deploy", "Drop troops on"), turn("builder_ability"), turn("builder_fast"), turn("builder_pekka")),
+        plate("", heading("Between attacks"), turn("builder_cart"))),
+      make("div", {}, plate("g", heading("Walls"), turn("builder_walls"), of("builder_walls_keep", "Leave at least this much gold and elixir")),
+        plate("", heading("One run"), pair(of("builder_minutes", "Stop after"), of("builder_attacks", "Or after so many attacks")), turn("builder_full"))))];
     if (tab === "Time") parts = [make("div", { className: "n-both" },
       make("div", {}, plate(CYAN, heading("One run"), pair(of("max_minutes", "Stop after"), of("max_attacks", "Or after so many attacks")), says("You can type 6h, or 6h 30m."), turn("stop_walls")),
         plate("", heading("Every day"), make("div", { className: "n-daily" }, turn("daily", "Start at"), of("daily_at"), turn("daily_stop", "Stop at"), of("daily_until")), says("The app and the game must be open then. The app keeps the PC awake."))),
@@ -3978,6 +3994,14 @@ const Copy = (() => {
       make("div", {}, plate("m", heading("Try it here"), says("On this page nothing is sent anywhere: the made-up accounts do what you write."), talk, make("div", { className: "n-press" }, ...PRESSED.map(([text, word]) => button(text, () => write(word)))), form)))] };
   };
 
+  /* The browser of other devices (online.py, anywhere.py): this copy has nothing to open there. */
+  const WEB = () => ({ children: [head("Web", "Your accounts in the browser of any other device."), make("div", { className: "n-both" },
+    make("div", {}, plate(CYAN, heading("Night Raider in the browser"), make("ol", { className: "n-steps" }, ...["Turn it on in the app, and scan the code that it shows with your other device, or send yourself the link.",
+      "That browser remembers it. Close the page and come back whenever you like.", "The link changes when the PC starts again. Then take the new one from here."].map(text => make("li", { textContent: text }))), says("In this copy nothing is turned on: there is no PC behind it."))),
+    make("div", {}, plate("m", heading("What you can do there"), make("dl", { className: "n-words" }, ...[["See", "The game as it looks now, the numbers, the storages and the log."], ["Start", "Farm in the home village or in the Builder Base."], ["Stop", "At once, or after the battle that is on."],
+      ["Set", "Every setting of each account."], ["Update", "Install the newest version between two battles."]].flatMap(([word, means]) => [make("dt", { textContent: word }), make("dd", { textContent: means })]))),
+      plate("", heading("Who else can see it"), says("Whoever has the link can do all of the above. Do not post it anywhere. Without the key in the link, the page shows nothing. After “New key”, the old link does nothing any more."))))] });
+
   /* New versions (about.py, update.py): this page has always the newest one. */
   const NEWEST = `${VERSION} is the newest version.`;
   let versions = `This is version ${VERSION}. A new one comes straight from the public source code of the app.`, byItself = false;
@@ -4033,13 +4057,13 @@ const Copy = (() => {
 <script>
 {
   /* The address of the setup file. While it is empty, the button says that the link is not there yet. */
-  const DOWNLOAD = "NightRaider-2.10.0-Web-Setup.exe";
+  const DOWNLOAD = "NightRaider-2.15.0-Web-Setup.exe";
   /* The invitation to the Discord server. While it is empty, the page says that the server opens soon. */
   const DISCORD = "";
   /* The public place of the source code. While it is empty, the page does not call the app open source. */
   const SOURCE = "https://github.com/Eric1773/night-raider";
   /* The setup file itself: its name and its SHA-256, so that visitors can check what they got. */
-  const SETUP = "NightRaider-2.10.0-Web-Setup.exe", SHA256 = "93C03FA5FBD2378D39A75BFD58C25E92FC90924148529C9A530F91B9A98A2DD0";
+  const SETUP = "NightRaider-2.15.0-Web-Setup.exe", SHA256 = "329CEADAA1D481D726B2E2E4681FFA9CD1BFD3C82260746612FD682A757D668A";
 
   const $ = id => document.getElementById(id), fmt = Demo.fmt, { make } = Copy;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -4053,10 +4077,10 @@ const Copy = (() => {
     ["home", "It puts the loot into the village", "Back home it starts the upgrades that it can pay for: heroes, laboratory, buildings and walls, in the order you choose. Once an hour it also empties the mines, collectors and drills. Then it starts again.", "A village where coins rise from the mines and a wall changes its colour piece by piece"],
   ];
   const CARES = [
-    ["guard", "In the attack", "A small base with a storage of each kind and its loot as two numbers", ["Uses the army that is loaded in the game, with heroes, siege machine and spells", "Takes gold or elixir when the game offers a reward in the middle of a battle", "Opens the star bonus", "Counts what each attack brought, the bonus included"]],
+    ["guard", "In the attack", "A small base with a storage of each kind and its loot as two numbers", ["Uses the army that is loaded in the game, with heroes, siege machine and spells", "Takes gold or elixir when the game offers a reward in the middle of a battle", "Opens the star bonus", "Farms the Builder Base, too: both halves of a battle, the elixir cart and the walls"]],
     ["village", "In the village", "Mines with rising coins and a wall that is partly upgraded", ["Empties mines, collectors and drills once an hour", "Upgrades heroes, laboratory, buildings and walls in your order, and leaves as many builders free as you want", "Always keeps as much in the storages as you want", "Never spends gems and presses nothing in a message about money"]],
     ["through", "Through the night", "A phone shows the village while the monitor counts down the seconds", ["Loads the game again when the connection is lost", "Waits for forced breaks and maintenance to end", "Gives way when you open the game on your phone, and goes on later if you want that", "Tries again after a problem and keeps the PC awake while it farms"]],
-    ["hands", "In your hands", "A large F8 key", ["F8 stops it from anywhere, your mouse stays free", "Starts and stops from your phone, and tells you there how it is going", "Stops after a number of attacks, after a time, at full storages or when no wall is left", "Sends reports into your own Discord server, if you want them", "Shows what every hour, day and run brought, and all of it together since the first one"]],
+    ["hands", "In your hands", "A large F8 key", ["F8 stops it from anywhere, your mouse stays free", "Shows the live game in the browser of any other device, with start, stop and all settings", "Stops after a number of attacks, after a time, at full storages or when no wall is left", "Sends reports into your own Discord server, if you want them", "Shows what every hour, day and run brought, and all of it together since the first one"]],
   ];
   const OPTIONS = [
     ["Which bases", [
@@ -4083,6 +4107,14 @@ const Copy = (() => {
       ["Pay for walls with", "Either one", "Gold, elixir, or whichever is enough."],
       ["Walls leave at least this much gold and elixir", "100,000", "It is there for the other upgrades. 100,000 gold always stay, because the game takes some for each search."],
     ]],
+    ["In the Builder Base", [
+      ["Drop troops on", "All around", "On both bases, or on one side."],
+      ["Use the hero's ability each time it is ready", "On", "As soon as it has loaded again."],
+      ["Play on at 4x speed as soon as the game offers it", "On", "The game shows that button about a minute after the last troop."],
+      ["Empty the elixir cart beside the ship", "On", "Between two attacks. Most of the elixir there comes from it."],
+      ["Upgrade walls, the cheapest ones first", "Off", "With gold, elixir, or whichever is enough. The Builder Hall is never touched."],
+      ["Stop after", "No limit", "Its own times and limits, apart from those of the village."],
+    ]],
     ["Starting, stopping and going on", [
       ["Start and stop every day at", "Off", "Two times of day for each account. The app and the game must be open then, and the app keeps the PC awake. If you set both, “Stop after” does not count between them."],
       ["Stop after", "1 h", "You can type 6h, or 6h 30m. 0 means no limit. A battle that has begun is finished first."],
@@ -4104,8 +4136,9 @@ const Copy = (() => {
     ["Is the file safe?", "Nobody has checked and signed it, so Windows cannot tell you, and you have to trust the one who gave it to you. You can look for yourself: the app is written in Python, all of its code is public, and after the installation it is also in the folder %LOCALAPPDATA%\\Programs\\NightRaider\\app\\cocfarm as text. The setup file gets the libraries that it uses from the official server of the Python packages and compares each of them with a fixed checksum."],
     ["Which army should I use?", "One that needs no steering. The app drops everything within seconds and then only follows with spells and hero abilities. It was tested with ten electro dragons, four balloons, the Grand Warden and six spells."],
     ["How much loot should I ask for?", "That depends on the bases you meet. On one real night the bot attacked from one million gold or elixir on. One million of both would have brought a little more, and 400,000 clearly less.| Open your own log on this page, and it works this out for your bases."],
-    ["Does it play ranked battles, clan wars or the Builder Base?", "No ranked battles and no clan wars. The Builder Base is new in 2.10 and off until you switch it on: the bot takes the boat there now and then, attacks with your army of Super P.E.K.K.As and comes back when the star bonus is reached. It was tested with a pretend game only, so watch the first visit."],
-    ["Can I control it from my phone?", "Yes, from anywhere, if you turn it on on the page Phone of the app. The app then shows a code that you scan with your phone. It opens a page of ntfy.sh, a free service that passes on short messages, without an account. There you write “status”, “start”, “stop” or “stop 2”, or press a button, and the app answers. Its page Phone in the copy above lets you try that.| Whoever has your link can do the same, so keep it to yourself. The app makes a new one whenever you want. Nothing else can be done through it, apart from installing the newest version: no settings, no upgrades."],
+    ["Does it play ranked battles, clan wars or the Builder Base?", "No ranked battles and no clan wars. The Builder Base, yes: it has pages and a dashboard of its own in the app. Press Start there, and the bot attacks with the army that is loaded, all around both bases, empties the elixir cart between two attacks and upgrades walls, if you want that. It has farmed there for whole nights with Super P.E.K.K.As, and for a few hours with Sneaky Archers."],
+    ["Can I use it on another device?", "Yes. The bot and the game stay on your PC, and you open Night Raider in the browser of your phone, tablet or laptop. Turn that on on the page Web of the app and scan the code, or copy the link. You see the game as it looks now, the numbers, the storages and the log of each account, you start and stop them, and you change every setting.| The way there goes through a free tunnel of Cloudflare. For that, the app gets the program cloudflared from GitHub once, 56 MB, and compares its checksum. Whoever has your link can do all of this, so do not post it anywhere. “New key” locks out every device that has the old one. The link changes when the PC starts again."],
+    ["Can I control it with short messages?", "Yes, if you turn it on on the page Phone of the app. The app then shows a code that you scan with your phone. It opens a page of ntfy.sh, a free service that passes on short messages, without an account. There you write “status”, “start”, “stop” or “stop 2”, or press a button, and the app answers. Its page Phone in the copy above lets you try that.| Whoever has your link can do the same, so keep it to yourself. The app makes a new one whenever you want. Nothing else can be done through it, apart from installing the newest version: no settings, no upgrades."],
     ["Can it start and stop by itself?", "Yes, every day at the times that you choose for each account on its page Time. If you set both times, it farms from the one to the other, and “Stop after” only counts for what you start during the rest of the day. Before it stops, it finishes the battle that is on. Leave the app and the game open. The app keeps the PC from going to sleep until then, and it tells you on Discord if it could not start, provided that you set up the reports."],
     ["Do I lose trophies, my league or my shield?", "No. Supercell writes about normal battles that nobody can lose trophies in them, that there is no limit to them, and that attacking does not shorten a shield. Trophies and leagues belong to the ranked battles, which the app leaves alone.", "https://supercell.com/en/games/clashofclans/blog/release-notes/get-ready-for-ranked-update", "Supercell’s notes"],
     ["Does it start upgrades?", "Yes, if you want that. Between two attacks it puts the loot into heroes, laboratory, buildings, walls and pets, in the order that you choose for each account on its page Upgrades, and ores into the equipment that your heroes wear. You can also name the ones to start with, such as Archer or Army Camp. One builder always stays free, or as many as you set. It never touches the Town Hall and never spends gems. A hero does not fight while it is being upgraded, so it starts two of them at a time at most. Troops cost nothing in the game, and it uses the army that you have loaded."],
@@ -4113,13 +4146,17 @@ const Copy = (() => {
     ["Can it farm with several accounts?", "Yes, with up to four at the same time. Google Play Games can open the game in several windows, each with another Google account. The control page of the app shows them side by side, with what each one is doing and what it has brought, and starts and stops them together or one by one. Every account has all of its settings to itself. The app never switches the account in a window. When you do, it goes on there with the settings that you made for that account, and on one that is new to it, it takes the standard settings and spends no loot until you have pressed Start again.| Each account that a bot plays can be banned."],
     ["What if the game gets an update?", "The app reads the words on the screen, so it does not mind new pictures. If a button gets a new name, the app may no longer know that screen. Then it tries again a few times, stops, and keeps a picture of the screen, and it needs a new version."],
     ["How large must the game window be?", "Large enough that you can read the loot of a base in it. The app skips bases whose loot it cannot read. After five of them in a row it attacks anyway and tells you that a larger window can help."],
-    ["What does it store, and does it send anything?", "It keeps your settings, the names and levels of your accounts, a log, a table of your attacks and a few pictures of the game in the folder %APPDATA%\\NightRaider on your PC. It sends nothing anywhere, unless you want reports or control it from your phone. For the reports you make a webhook in your own Discord server and paste its address into the app. Then the app writes the numbers of the run into that channel, and what happened last. There are no pictures and no names from the game in it. What it answers to your phone goes through ntfy.sh, with the names of your accounts as the app shows them. When it looks for a new version, it gets a small file from GitHub and says nothing about you."],
+    ["What does it store, and does it send anything?", "It keeps your settings, the names and levels of your accounts, a log, a table of your attacks and a few pictures of the game in the folder %APPDATA%\\NightRaider on your PC. It sends nothing anywhere, unless you want reports, control it from your phone or open it to your other devices. For the reports you make a webhook in your own Discord server and paste its address into the app. Then the app writes the numbers of the run into that channel, and what happened last. There are no pictures and no names from the game in it. What it answers to your phone goes through ntfy.sh, with the names of your accounts as the app shows them. What your other devices show goes through Cloudflare, pictures of the game included. When it looks for a new version, it gets a small file from GitHub and says nothing about you."],
     ["How do I update it?", "Press “Look for a new version” on the page App. If there is one, the app takes its code from the public repository, compares its checksum, and installs it once the battles that are on are over. Then your accounts go on farming, with the settings that they have. If the new version does not start, the old one comes back. You can also let the app do all of that by itself.| Up to version 2.1 there is no such button: close the app and run the new setup file. It downloads only what changed."],
     ["How do I remove it?", "Uninstall Night Raider in the Windows settings under Apps. If you also want the log and your settings gone, delete the folder %APPDATA%\\NightRaider."],
   ];
   const FIVE = ["Version of Night Raider: ", "What I wanted to do: ", "What the app said last: ", "Size and shape of the game window: ", "Since when it happens: "].join("\n");
   const CHANGES = [
-    ["2.10", "Can attack in the Builder Base: now and then between two attacks in the village, or only there. It wants an army of Super P.E.K.K.As, plays both halves of a battle, uses their ability and that of the hero, and comes back when the star bonus is reached. Can also ask your clan for troops before a battle. Both are off until you switch them on, and were tested with a pretend game only so far."],
+    ["2.15", "Your accounts in the browser of any other device: the game as it looks now, the numbers, the storages, the log, start, stop and all settings. Turn it on on the new page Web, and scan the code or copy the link. It is off until then, and only your link opens it."],
+    ["2.14", "In the Builder Base, small troops such as archers land one by one all around the base, and the hero uses its ability each time it has loaded. The bot cancels a search that finds nobody, waits when a battle was cut off, and buys walls with both kinds of loot. Closes the results of the Raid Weekend, answers “Not now” when the game asks to turn on notifications, takes the free Daily Reward and the free chest of an event, and leaves the Goblin Researcher alone, who wants gems. Switches off a filter in the Build list, which can hide all walls. Goes on after a battle with full storages, where it could stop before."],
+    ["2.13", "The Builder Base has pages of its own for attacks, upgrades and times, like the village, and Start attacks in the base that you look at. The bot can upgrade the walls there, the cheapest ones first, and empties the elixir cart beside the ship."],
+    ["2.12", "A dashboard with colors of its own for the Builder Base: storages, stars, and what each attack has destroyed. The troops land all around both bases there, and the battle goes on at 4x speed once the game offers it."],
+    ["2.10", "Can attack in the Builder Base: now and then between two attacks in the village, or only there. It wants an army of Super P.E.K.K.As, plays both halves of a battle, uses their ability and that of the hero, and comes back when the star bonus is reached. Can also ask your clan for troops before a battle. Both are off until you switch them on."],
     ["2.9.2", "Remembers for each account that its walls are done. With “Stop when no wall is left”, the next start needs one look at the list and ends again before the first battle, unless there are new walls. Before, the daily start farmed on until all storages were full."],
     ["2.9.1", "With all around, the troops land on other places in every battle, still on every side of the base."],
     ["2.9", "“Small window” shows only the big numbers of all accounts, which you can read from far away or on your phone in a stream of your screen. It finds the free quarter beside your games by itself. The control page says when an account is to start by itself, but its game is not open, and the bot still starts if you open it within an hour. A new account can take all settings of another one with one click. Buys several walls at once also when the sign of a building stands right beside the question of the game."],
