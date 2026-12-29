@@ -125,7 +125,7 @@ class Remote(QWidget):
         self.show_code.setText("Hide the code" if shown else "Show the code")
         self.code.setVisible(shown)
         if shown:
-            squares = phone.code(self.app.channel)
+            squares = phone.code(phone.address(self.app.channel))
             high, wide = squares.shape
             image = QImage(squares.tobytes(), wide, high, wide, QImage.Format.Format_Grayscale8)
             self.code.setPixmap(QPixmap.fromImage(image.scaled(wide * SQUARE, high * SQUARE)))

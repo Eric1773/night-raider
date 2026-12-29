@@ -39,10 +39,10 @@ def address(channel: str) -> str:
     return f"{SERVER}/{channel}"
 
 
-def code(channel: str):
-    """The address as a QR code: a gray picture with one pixel for each square."""
+def code(address: str):
+    """An address as a QR code: a gray picture with one pixel for each square."""
     import cv2
-    return cv2.QRCodeEncoder.create().encode(address(channel))
+    return cv2.QRCodeEncoder.create().encode(address)
 
 
 # --- what a message means ------------------------------------------------------------------------------------------

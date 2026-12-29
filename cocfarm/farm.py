@@ -236,6 +236,10 @@ class Farm:
             return IDLE
         return ENDS if self.mode == "stopping" or self.session.last_one else WAITS if bot and bot.resting else LIVE
 
+    def light_name(self) -> str:
+        """The same in a word, for the page in the browser."""
+        return {IDLE: "idle", LIVE: "live", WAITS: "waits", ENDS: "ends"}[self.light()]
+
     @property
     def seconds(self) -> float:
         """How long this run has gone on, or the last one had."""

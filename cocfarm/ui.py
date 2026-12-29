@@ -10,7 +10,7 @@ from PySide6.QtGui import QDesktopServices, QFont, QIcon, QLinearGradient, QPain
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMainWindow,
                                QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import NAME, VERSION, history, phone, reports, story, update
+from . import NAME, VERSION, anywhere, history, phone, reports, story, update
 from .about import About
 from .accounts import Account
 from .board import Board, free_quarter
@@ -23,6 +23,7 @@ from .fields import SETTINGS, OnOff
 from .forge import dye
 from .look import (CYAN, DIM, FORGE, HOME, INK, LILAC, MAGENTA, MUTED, STYLE, VIOLET, Backdrop, Button, ByKey, Light, Panel, clear, colour,
                    cut, dress, label, load_fonts, rule, titles)
+from .online import Online
 from .past import Life, Past, head
 from .plots import short
 from .remote import Remote
@@ -31,8 +32,10 @@ from .village import TABS, Village
 
 ICON = Path(__file__).with_name("icon.ico")
 CONTROL, EVERY, HISTORY, LIFETIME = "Control", "All settings", "History", "Lifetime"
-REPORTS, PHONE, APP = "Reports", "Phone", "App"
+REPORTS, PHONE, WEB, APP = "Reports", "Phone", "Web", "App"
 CLOSING = 5             # seconds at most until the app is closed: the last report may still be on its way
+AGAIN = 10                                      # seconds until the next try, if another program has the port of the page Web
+AWAY = 1                                        # seconds from one picture to the next for a browser somewhere else
 PICTURES = 10                                   # of the game in a second, of all accounts together
 MOST = 4                                        # accounts at once
 SETTLED = 3000                                  # milliseconds until it is clear that a new version works
@@ -147,6 +150,7 @@ class Window(QMainWindow):
         self.app, self.windows, self.searched = app or App(), windows, 0.0
         self.updater = updater or update.Updater(DATA / "update")
         self.asked, self.going = [], {}                 # those that stop for a new version, and those that go on after it
+        self.changing = False                           # it closes for a new version
         self.dues, self.late = {}, ""                   # when accounts are to start whose game is not open, and what was said then
         self.setWindowTitle(f"{NAME} {VERSION}")
         self.setWindowIcon(QIcon(str(ICON)))
@@ -166,7 +170,9 @@ class Window(QMainWindow):
         self.pages, self.choice = QStackedWidget(), QButtonGroup(self)
         self.control, self.table, self.past, self.life = Control(self.farms), Table(self.farms), Past(), Life()
         self.remote, self.phone, self.about = Remote(self.app), None, About(self.app, self.updater)
-        for page in (self.control, self.table, self.past, self.life, self._reports_page(), self.remote, self.about):
+        self.online, self.server, self.tunnel, self.away, self.opened = Online(self.app), None, None, "", 0.0
+        self.desk = anywhere.Desk(self.farms, self._changed, self._new_version, lambda: self.updater.says)
+        for page in (self.control, self.table, self.past, self.life, self._reports_page(), self.remote, self.online, self.about):
             self.pages.addWidget(page)
         self.whole = self._side(), QWidget()
         inside = QVBoxLayout(self.whole[1])
@@ -180,6 +186,7 @@ class Window(QMainWindow):
         self.farm = Farm(session, cfg, self._address)
         self._add(self.farm)
         self._listen()
+        self._open_up()
         if problem:
             session.log(problem)
         self.go(CONTROL)
@@ -201,7 +208,7 @@ class Window(QMainWindow):
         box.addWidget(Logo())
         self.accounts_box = QVBoxLayout()
         self.accounts_box.setSpacing(2)
-        for text in (CONTROL, EVERY, None, HISTORY, LIFETIME, REPORTS, PHONE, APP):
+        for text in (CONTROL, EVERY, None, HISTORY, LIFETIME, REPORTS, PHONE, WEB, APP):
             if text:
                 self.ways[text] = Way(text)
                 self.choice.addButton(self.ways[text])
@@ -228,7 +235,7 @@ class Window(QMainWindow):
 
     def _connect(self) -> None:
         pages = {CONTROL: self.control, EVERY: self.table, HISTORY: self.past, LIFETIME: self.life,
-                 REPORTS: self.reports_page, PHONE: self.remote, APP: self.about}
+                 REPORTS: self.reports_page, PHONE: self.remote, WEB: self.online, APP: self.about}
         for name, page in pages.items():
             self.ways[name].toggled.connect(lambda on, page=page: on and self._show(page))
         self.control.opened.connect(self.go)
@@ -238,6 +245,7 @@ class Window(QMainWindow):
             picker.connect(self._again)
         self.life.changed.connect(self._goal_changed)
         self.remote.changed.connect(lambda: (self.save(), self._listen()))
+        self.online.changed.connect(lambda: (self.save(), self._open_up()))
         self.about.changed.connect(self.save)
         self.about.folder.connect(self.open_folder)
         self.about.forget.connect(lambda account: self.farms[0].session.accounts.forget(account))
@@ -367,12 +375,15 @@ class Window(QMainWindow):
             way.light.show_state(farm.light())
         for text in self.phone.heard() if self.phone else ():
             self.phone.say(phone.obey(text, self.farms, self._new_version, self._report))
+        if self.server:
+            self.server.work()
+        elif self.away and time.monotonic() - self.opened > AGAIN:
+            self._open_up()
         self._go_on()
         self._renew()
         if self.app.small:
             self.board.refresh(self.history.runs)
-            for farm in self.farms:
-                farm.session.watch(False)
+            self._show_pictures()
             return
         page = self.pages.currentWidget()
         if page is self.control:
@@ -383,6 +394,8 @@ class Window(QMainWindow):
             page.refresh()
         elif page is self.remote:
             page.show_state(self.phone)
+        elif page is self.online:
+            page.show_state(self.tunnel.address if self.tunnel else "", self.away or (self.tunnel.state if self.tunnel else ""))
         elif page is self.about:
             self.about.show_versions()
             self.about.show_accounts(self._known(), lambda account: bool(self._farm_of(account)))
@@ -401,14 +414,14 @@ class Window(QMainWindow):
             paint_title(self, builder)
 
     def _show_pictures(self) -> None:
-        """The windows of the game as they look now, while somebody can see them here."""
-        if self.app.small:
-            return
-        page, looking = self.pages.currentWidget(), self.isVisible() and not self.isMinimized()
+        """The windows of the game as they look now, while somebody can see them here or in their browser."""
+        page, looking = self.pages.currentWidget(), self.isVisible() and not self.isMinimized() and not self.app.small
         shown = [farm for farm in self.farms if looking and (page is self.control or page is self.villages[farm]
                                                              and page.tabs.get() == TABS[0])]
         for farm in self.farms:
-            farm.session.watch(farm in shown, len(shown) / PICTURES)
+            farm.session.watch(farm in shown or self.desk.watches(farm), len(shown) / PICTURES if farm in shown else AWAY)
+        if self.app.small:
+            return
         if page is self.control:
             page.show_pictures()
         elif isinstance(page, Village):
@@ -558,8 +571,8 @@ class Window(QMainWindow):
 
     # --- new versions ------------------------------------------------------------------------------------------
     def _new_version(self) -> str:
-        """The player asks for it with their phone, which also gets to know what has come out of it."""
-        self.updater.look(install=True, tell=self.phone.say)
+        """The player asks for it from somewhere else. Their phone also gets to know what has come out of it."""
+        self.updater.look(install=True, tell=lambda says: self.phone and self.phone.say(says))
         return self.updater.says
 
     def _report(self) -> str:
@@ -584,6 +597,7 @@ class Window(QMainWindow):
         going = {farm.account.number: farm.spent for farm in self.asked if farm.account and farm.session.reason == ENOUGH}
         self.asked = []
         if self.updater.change(going):
+            self.changing = True                        # the address for the browser stays
             self.close()
         else:
             self.going = going
@@ -625,6 +639,28 @@ class Window(QMainWindow):
             self.phone.end()
         self.phone = phone.Phone(self.app.channel) if self.app.phone_on and self.app.channel else None
         self.remote.show_state(self.phone)
+
+    def _open_up(self) -> None:
+        """To the browser of other devices, if the player wants that."""
+        if self.server and self.app.web_on and self.app.web_key:
+            self.server.key = self.app.web_key          # nothing else is new
+            return
+        self._shut()
+        self.opened = time.monotonic()
+        if self.app.web_on and self.app.web_key:
+            try:
+                self.server = anywhere.Server(self.app.web_key, self.desk)
+                self.tunnel = anywhere.Tunnel(DATA / "web")
+            except OSError as problem:                  # another program has this port
+                self.away = f"It does not work here: {problem}."
+
+    def _shut(self) -> None:
+        self.away = ""
+        if self.tunnel:
+            self.tunnel.leave() if self.changing else self.tunnel.end()
+        if self.server:
+            self.server.end()
+        self.server = self.tunnel = None
 
     def save(self) -> None:
         """What belongs to the app. The settings of an account are saved whenever one changes."""
@@ -707,6 +743,7 @@ class Window(QMainWindow):
             farm.session.finish(max(0, end - time.monotonic()))
         if self.phone:
             self.phone.end()
+        self._shut()
         event.accept()
 
 

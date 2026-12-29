@@ -34,6 +34,9 @@ It changes nothing in the files of the game and never asks for a password.
   yourself can end after a number of attacks, after a time, at full storages or when no wall is left. Or it takes a break while
   your storages are full, and goes on when a builder can work on something new. It loads the game again when the connection is
   lost.
+- It opens in the browser of any other device, if you want that: scan a code, and there are the game as it looks now, the
+  numbers, the log, start and stop, and all settings. The way there goes through a free tunnel of Cloudflare, and only the
+  link with its long key opens the page.
 - It listens to your phone, if you want that: scan a code, and then write “status”, “report”, “start” or “stop 2” from
   anywhere. The messages go through [ntfy.sh](https://ntfy.sh), in a channel with a long random name that only you know.
 - It installs new versions from inside the app, if you want that: it takes the code from here, compares its checksum, waits
@@ -81,6 +84,8 @@ Python 3.13 with PySide6, OpenCV and RapidOCR.
 - `cocfarm/reports.py`: one message with the numbers of a run in a Discord channel, kept up to date, through a webhook
   that the player makes there. Nothing is sent without its address. `phone.py`: what the player writes on their phone, and
   the answers. `web.py`: sends and receives with what Windows has for that.
+- `cocfarm/anywhere.py`: the page for the browser of other devices (`page.html`), who gets in, and the tunnel that leads there.
+  `online.py`: its page in the app.
 - `cocfarm/update.py`: finds a new version and gets its code. `swap.py`: puts it in the place of the old one while the app is
   closed.
 - `website/`: the website. `python3 website/build.py [address of the site] [address of the setup file]` puts it into one file.

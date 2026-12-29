@@ -36,7 +36,7 @@ def test_the_name_of_the_channel_cannot_be_guessed():
 
 def test_the_code_leads_to_the_channel():
     import cv2
-    squares = phone.code(CHANNEL)
+    squares = phone.code(phone.address(CHANNEL))
     picture = cv2.resize(squares, None, fx=5, fy=5, interpolation=cv2.INTER_NEAREST)
     assert cv2.QRCodeDetector().detectAndDecode(picture)[0] == f"https://ntfy.sh/{CHANNEL}"
 

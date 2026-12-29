@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05030B">
+<title>Night Raider</title>
+<link rel="icon" href="/icon.ico">
+<style>
+@font-face { font-family: Oxanium; font-weight: 500; src: url(/Medium.ttf); }
+@font-face { font-family: Oxanium; font-weight: 600; src: url(/SemiBold.ttf); }
+@font-face { font-family: Oxanium; font-weight: 700; src: url(/Bold.ttf); }
+:root { --deep: #05030B; --night: #0D0819; --field: #0A0615; --line: #2B2050; --edge: #3A2C6B; --ink: #F0EBFF; --muted: #A79CCB;
+  --violet: #8B5CF6; --lilac: #B9A2FF; --live: #2CE6FF; --from: #6D35F0; --to: #9A4DF5; --glow: #6D28FF; --gold: #FFC940;
+  --elixir: #FF7BEA; --waits: #FFB547; --ends: #FF4470; --idle: #8A7EB9; color-scheme: dark; }
+.forge { --deep: #0B0806; --night: #17110C; --field: #120D09; --line: #443019; --edge: #6A4524; --ink: #FFF2E2; --muted: #CDB294;
+  --violet: #C9692A; --lilac: #F2AC6E; --live: #FF8C1A; --from: #C2410C; --to: #E06A12; --glow: #FF6A00; --waits: #FFE08A; --idle: #AB8F72; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { background: #05030B; }
+body { font: 15px/1.45 system-ui, "Segoe UI", sans-serif; color: var(--ink); background:
+  radial-gradient(900px 420px at 85% -120px, color-mix(in srgb, var(--glow) 26%, transparent), transparent), var(--deep);
+  min-height: 100vh; min-height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+h1, h2, .o, button, .n { font-family: Oxanium, "Segoe UI", sans-serif; }
+.tag { font: 600 12px/1.3 Oxanium, sans-serif; letter-spacing: 1.2px; color: var(--muted); }
+header { display: flex; align-items: center; gap: 12px; padding: 14px 16px 10px; max-width: 1280px; margin: auto; }
+header h1 { font-size: 18px; letter-spacing: 2px; line-height: 1.1; }
+header h1 span { color: var(--lilac); }
+header small { color: var(--muted); font: 500 12px Oxanium, sans-serif; }
+#link { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; gap: 7px; align-items: center; text-align: right; }
+.light { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }
+.light.live { background: var(--live); box-shadow: 0 0 10px var(--live); }
+.light.waits { background: var(--waits); box-shadow: 0 0 10px var(--waits); }
+.light.ends { background: var(--ends); box-shadow: 0 0 10px var(--ends); }
+main { max-width: 1280px; margin: auto; padding: 4px 16px 40px; display: grid; gap: 14px; }
+#accounts { display: grid; gap: 8px; }
+.account { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 12px; align-items: center; text-align: left; width: 100%;
+  padding: 11px 14px; background: var(--night); border: 1px solid var(--line); border-radius: 8px; }
+.account b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.account .light { grid-row: span 2; }
+.account small { font: 13px system-ui, "Segoe UI", sans-serif; color: var(--muted); grid-column: 2; }
+.account i { font: 500 13px Oxanium, sans-serif; color: var(--lilac); }
+.account[aria-pressed=true] { border-color: var(--live); background: linear-gradient(90deg, color-mix(in srgb, var(--violet) 30%, var(--night)), var(--night)); }
+#all { display: flex; gap: 8px; }
+.card { background: var(--night); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+#one { display: grid; gap: 14px; min-width: 0; }
+.top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.top > div:first-child { flex: 1 1 220px; min-width: 0; }
+.top h2 { font-size: 22px; letter-spacing: 1px; line-height: 1.2; overflow-wrap: anywhere; }
+.top p { color: var(--muted); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.b { border: 1px solid var(--edge); background: var(--field); border-radius: 6px; padding: 11px 16px; font-weight: 600; font-size: 15px; min-height: 44px; }
+.b:hover { border-color: var(--lilac); }
+.b.main { background: linear-gradient(90deg, var(--from), var(--to)); border-color: transparent; color: #FFF; }
+.b.stop { background: #A3123A; border-color: transparent; color: #FFF; }
+.b.home { --from: #6D35F0; --to: #9A4DF5; } .b.builder { --from: #C2410C; --to: #D55F0C; }
+.b:disabled { opacity: .5; cursor: default; }
+.picture { position: relative; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+.picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.picture span { position: absolute; left: 10px; bottom: 10px; background: rgb(5 3 11 / .8); padding: 3px 9px; border-radius: 4px; font-size: 13px; }
+.picture p { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--muted); }
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 14px 16px; }
+.numbers .n { font-size: 21px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.gold { color: var(--gold); } .elixir { color: var(--elixir); } .live-ink { color: var(--live); }
+.meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 6px 0; }
+.meter i { display: block; height: 100%; background: var(--live); border-radius: 3px; }
+.meter.g i { background: var(--gold); } .meter.e i { background: var(--elixir); }
+.vaults { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 24px; }
+.vaults .n { font-size: 24px; font-weight: 700; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.quiet { color: var(--muted); font-size: 14px; }
+.raids { display: flex; align-items: flex-end; gap: 2px; height: 92px; margin-top: 10px; border-bottom: 1px solid var(--edge);
+  background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+.raids i { flex: 1 1 0; max-width: 22px; min-width: 2px; background: var(--violet); border-radius: 3px 3px 0 0; }
+.raids i.full { background: var(--gold); }
+#news { list-style: none; padding: 0; max-height: 330px; overflow: auto; font-size: 14px; margin-top: 8px; }
+#news li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#news li:first-child { border: 0; }
+#news time { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+details { border-top: 1px solid var(--line); }
+details:first-of-type { border: 0; }
+summary { cursor: pointer; padding: 13px 0; font: 600 16px Oxanium, sans-serif; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 2px 32px; padding-bottom: 12px; }
+.field { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; padding: 4px 0; }
+.field.wide { flex-direction: column; align-items: stretch; gap: 6px; }
+.field > label, .field > span { flex: 1; }
+.field input[type=text], .field input[type=time], .field select { background: var(--field); border: 1px solid var(--edge); border-radius: 6px;
+  padding: 9px 11px; width: 138px; font: 500 16px Oxanium, sans-serif; min-height: 44px; }
+.field.wide input[type=text] { width: 100%; }
+.field input[type=checkbox] { appearance: none; width: 48px; height: 28px; border-radius: 14px; background: var(--edge); position: relative; flex: none; cursor: pointer; }
+.field input[type=checkbox]::after { content: ""; position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #FFF; left: 3px; top: 3px; transition: left .12s; }
+.field input[type=checkbox]:checked { background: var(--to); }
+.field input[type=checkbox]:checked::after { left: 23px; }
+.order { list-style: none; padding: 0; display: grid; gap: 6px; }
+.order li { display: flex; align-items: center; gap: 8px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 4px 4px 12px; }
+.order li span { flex: 1; }
+.order button { width: 44px; height: 40px; border: 1px solid var(--edge); border-radius: 5px; background: none; font-size: 16px; }
+.order button:disabled { opacity: .35; }
+#says { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
+  background: #241A45; border: 1px solid #5D45AB; border-radius: 8px; padding: 11px 16px; box-shadow: 0 8px 30px #000; }
+#door { max-width: 520px; margin: 12vh auto 0; padding: 0 16px; }
+#door .card { display: grid; gap: 12px; padding: 22px; }
+#door input { width: 100%; background: var(--field); border: 1px solid var(--edge); border-radius: 6px; padding: 11px; font-size: 16px; }
+@media (min-width: 1200px) { .numbers { grid-template-columns: repeat(8, auto); justify-content: space-between; } }
+@media (min-width: 960px) {
+  main { grid-template-columns: 290px minmax(0, 1fr); align-items: start; }
+  #side { position: sticky; top: 14px; display: grid; gap: 14px; }
+  .two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; }
+  .two > .card:last-child { display: flex; flex-direction: column; min-height: 0; }
+  .two #news { flex: 1 1 0; max-height: none; min-height: 200px; }
+}
+@media (max-width: 959px) { .two { display: grid; gap: 14px; } #side { display: grid; gap: 10px; } }
+@media (max-width: 520px) { .buttons { width: 100%; } .buttons .b { flex: 1 1 auto; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>NIGHT <span>RAIDER</span></h1><small id="version"></small></div>
+  <div id="link" role="status"><span id="link-says">Connecting</span><span class="light" id="link-light"></span></div>
+</header>
+<section id="door" hidden><div class="card">
+  <h2>Open your link</h2>
+  <p id="door-says">This page belongs to one PC. Copy the whole link from Night Raider there, page Web, and paste it here.</p>
+  <label class="tag" for="door-link">LINK</label><input id="door-link" type="password" autocomplete="off">
+  <button class="b main" id="door-open">Open</button>
+</div></section>
+<main id="main" hidden>
+  <div id="side">
+    <div id="accounts" aria-label="Accounts"></div>
+    <div id="all"><button class="b" id="start-all">Start all</button><button class="b" id="stop-all">Stop all after battle</button></div>
+  </div>
+  <div id="one">
+    <div class="top">
+      <div><h2 id="name"></h2><p id="status"></p></div>
+      <div class="buttons">
+        <button class="b main home" data-does="start" data-base="home">Start home village</button>
+        <button class="b main builder" data-does="start" data-base="builder">Start Builder Base</button>
+        <button class="b" data-does="stop">Stop after battle</button>
+        <button class="b" data-does="go on">Don't stop, go on</button>
+        <button class="b stop" data-does="stop now">Stop now</button>
+      </div>
+    </div>
+    <div class="card" id="numbers-card"><div class="numbers" id="numbers"></div>
+      <div id="time"><div class="meter" id="meter"><i></i></div><p class="quiet" id="ends"></p></div>
+      <p class="quiet" id="walls"></p></div>
+    <div class="card vaults" id="vaults"></div>
+    <div class="two">
+      <div class="picture"><img id="game" alt="The game now" hidden><p id="game-none">Waiting for the picture</p></div>
+      <div class="card"><h2 class="tag">ACTIVITY</h2><ol id="news"></ol></div>
+    </div>
+    <div class="card" id="raids-card"><div class="row"><h2 class="tag">DESTROYED IN EACH ATTACK</h2><span class="quiet" id="raids-says"></span></div>
+      <div class="raids" id="raids" role="img"></div><p class="quiet" style="margin-top:6px">Full height is 200%, both bases. The line is 100%.</p></div>
+    <div class="card"><h2 class="tag">SETTINGS OF THIS ACCOUNT</h2>
+      <p class="quiet" style="margin:4px 0 6px">A change counts at once, also while the bot is farming.</p><div id="settings"></div></div>
+    <div class="card row" id="news-version" style="align-items:center;flex-wrap:wrap"><span id="new" class="quiet"></span><button class="b" id="update">Look for a new version</button></div>
+  </div>
+</main>
+<div id="says" role="alert" hidden></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), KEY = "night-raider-key";
+let key = "", chosen = null, one = null, busy = false, silent = 0, shownPicture = null, hush = null, editing = false;
+
+function keyOf(text) { const found = /(?:^|#)([A-Za-z0-9_-]{32})$/.exec(text.trim()); return found ? found[1] : ""; }
+function keep(value) { try { value ? localStorage.setItem(KEY, value) : localStorage.removeItem(KEY); } catch { } }
+function kept() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } }
+function make(tag, name, text) { const made = document.createElement(tag); if (name) made.className = name; if (text !== undefined) made.textContent = text; return made; }
+function put(node, text) { if (node.textContent !== text) node.textContent = text; }
+const whole = value => Math.round(value || 0).toLocaleString("en-US");
+function short(value) {
+  value = value || 0;
+  return value >= 1e9 ? (value / 1e9).toFixed(2) + "B" : value >= 1e6 ? (value / 1e6).toFixed(value >= 1e8 ? 0 : 1) + "M" : value >= 1e4 ? Math.round(value / 1e3) + "K" : whole(value);
+}
+function span(seconds) { const m = Math.max(0, Math.round(seconds / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; }
+
+class Problem extends Error { constructor(text, status) { super(text); this.status = status; } }
+async function ask(question) {
+  let answer;
+  try {
+    answer = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json", "X-Key": key },
+      body: JSON.stringify(question), signal: AbortSignal.timeout(15000) });
+  } catch { throw new Problem("Your PC does not answer. I keep trying.", 0); }
+  if ((answer.headers.get("Content-Type") || "").startsWith("image")) return answer.blob();
+  let told;
+  try { told = await answer.json(); } catch { throw new Problem("Your PC does not answer. I keep trying.", 0); }
+  if (!answer.ok) throw new Problem(told.problem || "That did not work.", answer.status);
+  return told;
+}
+function say(text) { $("says").textContent = text; $("says").hidden = false; clearTimeout(hush); hush = setTimeout(() => $("says").hidden = true, 6000); }
+
+// --- in and out
+function door(text) { $("main").hidden = true; $("door").hidden = false; if (text) $("door-says").textContent = text; linked("", "Not connected"); }
+function linked(light, text) { $("link-light").className = "light " + light; put($("link-says"), text); }
+function enter(value) { key = value; keep(value); $("door").hidden = true; begin(); }
+$("door-open").addEventListener("click", () => { const found = keyOf($("door-link").value); found ? enter(found) : say("This is not a whole link. It ends with # and 32 letters and digits."); });
+$("door-link").addEventListener("keydown", event => { if (event.key === "Enter") $("door-open").click(); });
+
+// --- what is asked again and again
+let looking = null;
+async function look() {
+  clearTimeout(looking);
+  if (!key) return;
+  if (!document.hidden && !busy) {
+    try { show(await ask({ does: "look", number: chosen })); } catch (problem) { lost(problem); }
+  }
+  looking = setTimeout(look, silent > 3 ? 6000 : 2000);
+}
+function lost(problem) {
+  if (problem.status === 401) { key = ""; keep(""); door("This link does not work any more. Copy the new one from Night Raider on your PC, page Web, and paste it here."); return; }
+  if (problem.status) { say(problem.message); chosen = null; return; }
+  silent += 1;
+  linked("ends", problem.message);
+}
+async function picture() {
+  if (key && one && !document.hidden && $("main").hidden === false) {
+    const number = one.number, from = Date.now();
+    try {
+      const blob = await ask({ does: "picture", number });
+      if (one.number === number) {
+        const url = URL.createObjectURL(blob);
+        $("game").src = url; $("game").hidden = false; $("game-none").hidden = true;
+        if (shownPicture) URL.revokeObjectURL(shownPicture);
+        shownPicture = url;
+      }
+    } catch (problem) { if (problem.status === 409) { $("game").hidden = true; $("game-none").hidden = false; put($("game-none"), problem.message); } }
+    return setTimeout(picture, Math.max(400, 1500 - (Date.now() - from)));
+  }
+  setTimeout(picture, 1000);
+}
+async function press(question) {
+  if (busy) return;
+  busy = true; buttons();
+  try { show(await ask({ number: chosen, whose: one && one.whose, ...question })); } catch (problem) { lost(problem); }
+  finally { busy = false; buttons(); }
+}
+
+// --- what is shown
+function show(told) {
+  silent = 0;
+  linked("live", "Connected to your PC");
+  $("main").hidden = false;
+  put($("version"), "VERSION " + told.version);
+  const other = !one || one.number !== told.one.number || one.whose !== told.one.whose;
+  one = told.one; chosen = one.number;
+  document.body.classList.toggle("forge", one.there);
+  document.querySelector("meta[name=theme-color]").content = one.there ? "#0B0806" : "#05030B";
+  accounts(told.accounts);
+  put($("name"), one.name);
+  put($("status"), [one.level && one.level[0].toUpperCase() + one.level.slice(1), one.says].filter(Boolean).join(" \u00b7 "));
+  buttons(); numbers(); vaults(); raids(); news(other);
+  put($("new"), told.new || "Night Raider " + told.version);
+  if (other) { $("game").hidden = true; $("game-none").hidden = false; put($("game-none"), "Waiting for the picture"); }
+  settings(other);
+}
+function accounts(list) {
+  const box = $("accounts");
+  while (box.children.length > list.length) box.lastChild.remove();
+  list.forEach((account, n) => {
+    let line = box.children[n];
+    if (!line) {
+      line = make("button", "account");
+      line.append(make("span", "light"), make("b"), make("i"), make("small"));
+      line.addEventListener("click", () => { chosen = Number(line.dataset.number); look(); });
+      box.append(line);
+    }
+    line.dataset.number = account.number;
+    line.setAttribute("aria-pressed", account.number === chosen);
+    line.children[0].className = "light " + account.light;
+    put(line.children[1], account.name); put(line.children[2], account.level.replace("level ", "Lv ")); put(line.children[3], account.says + ". " + account.did + ".");
+  });
+  $("all").hidden = list.length < 2;
+  $("start-all").disabled = busy || !list.some(a => a.mode === "idle");
+  $("stop-all").disabled = busy || !list.some(a => a.mode === "running" && !a.last_one);
+}
+function buttons() {
+  if (!one) return;
+  const idle = one.mode === "idle", running = one.mode === "running";
+  for (const b of document.querySelectorAll("[data-does]")) {
+    const does = b.dataset.does;
+    b.hidden = !(does === "start" ? idle : does === "stop" ? running && !one.last_one : does === "go on" ? running && one.last_one : !idle);
+    b.disabled = busy || does === "stop now" && one.mode === "stopping";
+  }
+}
+function figures(box, rows) {
+  const names = rows.map(row => row[0]).join();
+  if (box.dataset.names !== names) {
+    box.dataset.names = names;
+    box.replaceChildren(...rows.map(([name, , ink]) => { const cell = make("div"); cell.append(make("div", "tag", name), make("div", "n " + (ink || ""))); return cell; }));
+  }
+  rows.forEach(([, value], n) => put(box.children[n].lastChild, value));
+}
+function numbers() {
+  const h = one.home, f = one.forge;
+  figures($("numbers"), one.there ? [["GOLD", short(f.gold), "gold"], ["ELIXIR", short(f.elixir), "elixir"], ["DESTROYED", f.attacks ? Math.round(f.percent) + "%" : "\u2013", "live-ink"],
+    ["ATTACKS", whole(f.attacks)], ["BOTH BASES", whole(f.perfect)], ["WALLS", whole(f.walls)], ["GOLD AN HOUR", short(f.an_hour)], ["RUNNING", span(one.seconds)]]
+    : [["GOLD", short(h.gold), "gold"], ["ELIXIR", short(h.elixir), "elixir"], ["DARK ELIXIR", short(h.dark)], ["AN HOUR", short(h.an_hour), "live-ink"],
+    ["ATTACKS", whole(h.attacks)], ["WALLS", whole(h.walls_built)], ["SKIPPED", whole(h.skipped)], ["RUNNING", span(one.seconds)]]);
+  $("meter").hidden = !one.ends;
+  if (one.ends) $("meter").firstChild.style.width = Math.round(one.ends[0] * 100) + "%";
+  const jobs = one.jobs.length ? "Builders: " + one.jobs.map(([name, left]) => `${name} ${span(left)}`).join(", ") : "";
+  put($("ends"), one.comes || (one.mode === "idle" ? one.period && "The last run: " + one.period : "No time limit"));
+  put($("walls"), [one.walls, one.nights, jobs].filter(Boolean).join(" \u00b7 "));
+}
+function vaults() {
+  const box = $("vaults"), f = one.forge;
+  box.hidden = !one.there || f.stored.every(x => x === null);
+  if (box.hidden) return;
+  if (!box.children.length) for (const [name, ink, kind] of [["GOLD IN THE STORAGES", "gold", "g"], ["ELIXIR IN THE STORAGES", "elixir", "e"]]) {
+    const cell = make("div"), row = make("div", "row"), meter = make("div", "meter " + kind);
+    row.append(make("span", "n " + ink), make("span", "o")); meter.append(make("i"));
+    cell.append(make("div", "tag", name), row, meter, make("p", "quiet")); box.append(cell);
+  }
+  [0, 1].forEach(n => {
+    const [, row, meter, says] = box.children[n].children, filled = f.filled[n];
+    put(row.children[0], f.stored[n] === null ? "\u2013" : whole(f.stored[n])); put(row.children[1], filled === null ? "" : Math.min(100, Math.round(filled * 100)) + "%");
+    meter.firstChild.style.width = Math.min(100, (filled || 0) * 100) + "%"; put(says, f.to_go[n]);
+  });
+}
+function raids() {
+  const list = one.forge.raids.filter(r => r[1] !== null), sign = JSON.stringify(list);
+  $("raids-card").hidden = !one.there || !list.length;
+  if ($("raids").dataset.sign === sign) return;
+  $("raids").dataset.sign = sign;
+  $("raids").replaceChildren(...list.map(([at, percent, stars, gold]) => {
+    const bar = make("i", percent >= 200 ? "full" : ""); bar.style.height = Math.max(2, percent / 2) + "%";
+    bar.title = `${new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}: ${percent}%, ${stars === null ? "" : stars + " stars, "}${whole(gold)} gold`;
+    return bar;
+  }));
+  put($("raids-says"), `the last ${list.length}`);
+  $("raids").setAttribute("aria-label", `The last ${list.length} attacks: ${list.map(r => r[1] + "%").join(", ")}`);
+}
+function news(other) {
+  const list = one.news.slice().reverse(), sign = JSON.stringify(list[0] || "") + list.length;
+  if (!other && $("news").dataset.sign === sign) return;
+  $("news").dataset.sign = sign;
+  $("news").replaceChildren(...(list.length ? list : [["", "Nothing has happened yet."]]).map(([at, text]) => { const line = make("li"); line.append(make("time", "", at), make("span", "", text)); return line; }));
+}
+
+// --- settings
+let groups = null;
+const fields = {};
+function read(text, setting) {
+  text = text.toLowerCase().replace(/[\s,']/g, "");
+  let found;
+  if (setting.suffix === " min") {
+    found = /^(?:(\d+(?:\.\d+)?)h)?(?:(\d+)(?:m|min)?)?$/.exec(text);
+    return found && text ? Math.round(Number(found[1] || 0) * 60 + Number(found[2] || 0)) : null;
+  }
+  const suffix = setting.suffix.trim();
+  if (suffix && text.endsWith(suffix)) text = text.slice(0, -suffix.length);
+  found = /^(\d+(?:\.\d+)?)(k|m)?$/.exec(text);
+  return found ? Math.round(Number(found[1]) * ({ k: 1e3, m: 1e6 }[found[2]] || 1)) : null;
+}
+function written(value, setting) {
+  if (setting.kind !== "number") return value;
+  if (!value && setting.zero) return setting.zero;
+  if (setting.suffix !== " min" || value < 60) return whole(value) + setting.suffix;
+  return `${Math.floor(value / 60)} h` + (value % 60 ? ` ${value % 60} min` : "");
+}
+const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+async function settings(other) {
+  if (!groups) {
+    groups = [];
+    try { groups = (await ask({ does: "settings" })).groups; } catch { groups = null; return; }
+    build();
+  }
+  for (const [name, field] of Object.entries(fields)) if (other || document.activeElement !== field.at) field.put(one.settings[name]);
+  for (const box of $("settings").children) box.hidden = box.dataset.name === (one.there ? "Attack" : "Builder Base") || box.dataset.name === "Upgrades" && one.there;
+}
+function change(setting, value) { press({ does: "set", name: setting.name, value }); }
+function build() {
+  $("settings").replaceChildren(...groups.map(group => {
+    const box = make("details"), inside = make("div", "fields");
+    box.dataset.name = group.name;
+    box.append(make("summary", "", group.name), inside);
+    inside.append(...group.settings.map(field));
+    return box;
+  }));
+}
+function field(setting) {
+  const box = make("div", "field"), title = make("label", "", setting.title), id = "f-" + setting.name;
+  let at, put;
+  title.htmlFor = id;
+  if (setting.kind === "switch") {
+    at = make("input"); at.type = "checkbox"; at.setAttribute("role", "switch");
+    put = value => at.checked = value;
+    at.addEventListener("change", () => change(setting, at.checked));
+  } else if (setting.kind === "choice") {
+    at = make("select"); at.append(...setting.options.map(([value, text]) => { const o = make("option", "", text); o.value = value; return o; }));
+    put = value => at.value = value;
+    at.addEventListener("change", () => change(setting, at.value));
+  } else if (setting.kind === "time") {
+    at = make("input"); at.type = "time";
+    put = value => at.value = clock(value);
+    at.addEventListener("blur", () => { const [h, m] = at.value.split(":").map(Number); if (at.value && h * 60 + m !== one.settings[setting.name]) change(setting, h * 60 + m); });
+  } else if (setting.kind === "order") {
+    box.className = "field wide"; at = make("ol", "order");
+    put = value => {
+      const names = value.split(" ");
+      if (at.dataset.value === value) return;
+      at.dataset.value = value;
+      at.replaceChildren(...names.map((name, n) => {
+        const line = make("li"), text = Object.fromEntries(setting.options)[name];
+        line.append(make("span", "", `${n + 1}. ${text}`), ...[["\u2191", n - 1, "up"], ["\u2193", n + 1, "down"]].map(([sign, to, way]) => {
+          const b = make("button", "", sign); b.disabled = to < 0 || to >= names.length; b.setAttribute("aria-label", `${text} ${way}`);
+          b.addEventListener("click", () => { const now = names.slice(); [now[n], now[to]] = [now[to], now[n]]; change(setting, now.join(" ")); });
+          return b;
+        }));
+        return line;
+      }));
+    };
+  } else {
+    at = make("input"); at.type = "text"; at.autocomplete = "off";
+    if (setting.kind === "names") { box.className = "field wide"; at.placeholder = setting.zero; }
+    put = value => at.value = written(value, setting);
+    at.addEventListener("focus", () => at.select());
+    at.addEventListener("keydown", event => { if (event.key === "Enter") at.blur(); });
+    at.addEventListener("blur", () => {
+      const before = one.settings[setting.name];
+      if (setting.kind === "names") { if (at.value.trim() !== before) change(setting, at.value); return; }
+      if (at.value === written(before, setting)) return;
+      const value = at.value.trim().toLowerCase() === setting.zero.toLowerCase() && setting.zero ? 0 : read(at.value, setting);
+      if (value === null || value < setting.low || value > setting.high) {
+        say(value === null ? `\u201c${at.value}\u201d is not a number.` : `${setting.title}: from ${whole(setting.low)} to ${whole(setting.high)}.`);
+        put(before); return;
+      }
+      change(setting, value);
+    });
+  }
+  if (setting.kind === "order") { box.append(make("span", "", setting.title), at); } else { at.id = id; box.append(title, at); }
+  fields[setting.name] = { at, put };
+  return box;
+}
+
+// --- buttons
+for (const b of document.querySelectorAll("[data-does]")) b.addEventListener("click", () => press({ does: b.dataset.does, base: b.dataset.base }));
+$("start-all").addEventListener("click", () => press({ does: "start all" }));
+$("stop-all").addEventListener("click", () => press({ does: "stop all" }));
+$("update").addEventListener("click", async () => { try { say((await ask({ does: "update" })).says); look(); } catch (problem) { lost(problem); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) look(); });
+
+let begun = false;
+function begin() { look(); if (!begun) { begun = true; picture(); } }
+function arrive() {
+  const found = keyOf(location.hash);
+  if (found) { history.replaceState(null, "", location.pathname); enter(found); return; }
+  key = kept();
+  key ? begin() : door();
+}
+window.addEventListener("hashchange", arrive);
+arrive();
+</script>
+</body>
+</html>

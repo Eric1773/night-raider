@@ -6,7 +6,7 @@ import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import NAME, phone, reports
+from . import NAME, anywhere, phone, reports
 
 DATA = Path(os.environ.get("APPDATA") or Path.home() / ".config") / NAME.replace(" ", "")
 BEFORE = DATA.with_name("ClashFarmBot")            # up to version 1.6 the app was called Clash Farm Bot
@@ -164,10 +164,13 @@ class App:
     small_place: list = field(default_factory=list)         # of the window then
     phone_on: bool = False             # listen to what the player writes on their phone
     channel: str = ""                  # the name of the channel for that, which only they should know
+    web_on: bool = False               # show the accounts in the browser of other devices, see anywhere.py
+    web_key: str = ""                  # opens that page, so only the player should know it
     updates: bool = False              # look for new versions, and install them between two battles
 
     def __post_init__(self):
         self.discord, self.channel = reports.clean(self.discord), phone.clean(self.channel)
+        self.web_key = anywhere.clean(self.web_key)
 
     @classmethod
     def load(cls, path=APP, before=PATH) -> tuple["App", dict]:

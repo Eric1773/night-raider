@@ -1,5 +1,7 @@
+import http.client
 import json
 import os
+import threading
 import time
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -12,7 +14,7 @@ from PySide6.QtCore import QRect, Qt, QTime
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from cocfarm import config, farm, fields, history, look, phone, plots, remote, session, ui, update, web
+from cocfarm import anywhere, config, farm, fields, history, look, online, phone, plots, remote, session, ui, update, web
 from cocfarm.accounts import Accounts
 from cocfarm.board import free_quarter
 from cocfarm.config import App, Config
@@ -1144,7 +1146,7 @@ def test_the_phone_of_the_player(several, folder, service):
     until(several, lambda: page.state.text() == "Listening.")
     assert page.code.pixmap().isNull() and page.show_code.text() == "Show the code"
     page.show_code.click()                                  # only then can somebody see it who looks at the screen
-    assert page.code.pixmap().width() == phone.code(channel).shape[1] * remote.SQUARE
+    assert page.code.pixmap().width() == phone.code(phone.address(channel)).shape[1] * remote.SQUARE
 
     service.add(channel, "status")
     until(several, lambda: service.answers(1, 0))
@@ -1163,6 +1165,130 @@ def test_the_phone_of_the_player(several, folder, service):
     assert old.over.is_set() and several.app.channel != channel == old.channel and several.phone.channel == several.app.channel
     page.on.click()
     assert several.phone is None and several.app.channel and not App.load(folder / "app.json")[0].phone_on
+
+
+class Way:
+    """The connection to the internet, without one."""
+    made = []
+
+    def __init__(self, folder):
+        self.address, self.state, self.ended = "https://night-raid.trycloudflare.com", "Connected.", ""
+        self.made.append(self)
+
+    def leave(self):
+        self.ended = "goes on"
+
+    def end(self):
+        self.ended = "ended"
+
+
+@pytest.fixture
+def abroad(several, monkeypatch):
+    """Another device, whose browser has the page open."""
+    monkeypatch.setattr(anywhere, "PORT", 0)
+    monkeypatch.setattr(anywhere, "Tunnel", Way)
+    monkeypatch.setattr(anywhere.Server.__init__, "__defaults__", (0,))
+    several.go(ui.WEB)
+    several.online.on.click()
+
+    def ask(**question):
+        """(the status, the answer)"""
+        def job():
+            line = http.client.HTTPConnection("127.0.0.1", several.server.port, timeout=10)
+            line.request("POST", "/ask", json.dumps(question), {"X-Key": several.app.web_key})
+            reply = line.getresponse()
+            body = reply.read()
+            got.append((reply.status, json.loads(body) if reply.getheader("Content-Type") == "application/json" else body))
+            line.close()
+        got, worker = [], threading.Thread(target=job)
+        worker.start()
+        until(several, lambda: got)
+        return got[0]
+    several.ask = ask
+    return several
+
+
+def test_the_page_web(several, abroad, folder):
+    page = several.online
+    several.refresh()
+    link = page.link
+    assert link == f"https://night-raid.trycloudflare.com/#{several.app.web_key}" and App.load(folder / "app.json")[0].web_on
+    assert page.state.text() == "Connected." and page.code.pixmap().isNull()
+    page.show_code.click()
+    assert page.code.pixmap().width() == phone.code(link).shape[1] * remote.SQUARE
+    page.copy.click()
+    assert QApplication.clipboard().text() == link
+    [new] = [button for button in page.findChildren(QPushButton) if button.text() == "New key"]
+    server, way = several.server, several.tunnel
+    new.click()
+    several.refresh()
+    assert page.link != link and several.server is server and server.key == several.app.web_key and several.tunnel is way
+    page.on.click()
+    assert several.server is several.tunnel is None and way.ended == "ended" and not App.load(folder / "app.json")[0].web_on
+    several.refresh()
+    assert page.state.text() == online.OFF and not page.link and not page.steps.isVisibleTo(page)
+
+
+def test_an_account_from_another_device(abroad):
+    first, second = abroad.farms
+    status, told = abroad.ask(does="look")
+    assert status == 200 and [one["number"] for one in told["accounts"]] == [1, 2] and told["one"]["name"] == "Night Raider"
+    me = {"number": 1, "whose": told["one"]["whose"]}
+    assert abroad.ask(does="set", name="min_gold", value=750_000, **me)[1]["one"]["settings"]["min_gold"] == 750_000
+    assert first.cfg.min_gold == 750_000 != second.cfg.min_gold and abroad.villages[first].fields["min_gold"].value() == 750_000
+    assert abroad.ask(does="set", name="min_gold", value=-5, **me) == (409, {
+        "problem": "\u201cGold, at least\u201d cannot be set to that."})
+    status, told = abroad.ask(does="start", number=1, whose=77)         # somebody has opened another account there
+    assert status == 409 and told["problem"] == anywhere.OTHER and first.mode == "idle"
+
+    assert abroad.ask(does="start", base="home", **me)[0] == 200
+    until(abroad, farming(abroad, first))
+    assert second.mode == "idle" and first.cfg.builder == "never"
+    status, picture = abroad.ask(does="picture", **me)
+    assert status == 200 and picture.startswith(b"\xff\xd8")
+    assert abroad.ask(does="stop", **me)[1]["one"]["last_one"] and first.session.last_one
+    assert not abroad.ask(**{"does": "go on"}, **me)[1]["one"]["last_one"]
+    assert abroad.ask(**{"does": "stop now"}, **me)[0] == 200
+    until(abroad, lambda: not first.session.busy)
+    news = [line[1] for line in abroad.ask(does="look", number=1)[1]["one"]["news"]]
+    assert "From your browser: start." in news and "From your browser: stop now." in news
+
+
+def test_a_picture_for_a_browser_while_the_small_window_is_open(abroad):
+    first = abroad.farms[0]
+    abroad.change_size(True)
+    assert not first.session._watched
+    abroad.ask(does="picture", number=1)
+    abroad.refresh()
+    assert first.session._watched and not abroad.farms[1].session._watched
+    abroad.desk.looked[1] -= anywhere.WATCHED
+    abroad.refresh()
+    assert not first.session._watched
+
+
+def test_the_address_stays_when_a_new_version_comes(abroad):
+    way = abroad.tunnel
+    abroad.changing = True
+    abroad.close()
+    assert way.ended == "goes on" and abroad.server is None
+
+
+def test_another_program_has_the_port(several, monkeypatch):
+    def taken(*_):
+        raise OSError("[WinError 10048]")
+    monkeypatch.setattr(anywhere, "Server", taken)
+    several.go(ui.WEB)
+    several.online.on.click()
+    several.refresh()
+    assert several.online.state.text() == "It does not work here: [WinError 10048]."
+    monkeypatch.setattr(anywhere, "Server", lambda *_: SimpleNamespace(work=lambda: None, end=lambda: None))
+    monkeypatch.setattr(anywhere, "Tunnel", Way)
+    several.refresh()
+    assert several.server is None
+    several.opened -= ui.AGAIN
+    several.refresh()
+    several.refresh()
+    assert several.online.state.text() == "Connected."                  # that one is gone
 
 
 # --- new versions ------------------------------------------------------------------------------------------------------

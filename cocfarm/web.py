@@ -17,7 +17,8 @@ AGENT = f"{NAME.replace(' ', '')}/{VERSION}"
 TIMEOUT = 20                                # seconds to connect, to send and to receive
 SILENCE = 120                               # seconds without a new line until a connection counts as lost
 HTTP, STATUS_AS_NUMBER = 3, 19 | 0x20000000
-QUIET = 0x80000000 | 0x04000000 | 0x00200000 | 0x00080000 | 0x00000200      # no cache, redirects, cookies or windows
+QUIET = 0x80000000 | 0x04000000 | 0x00080000 | 0x00000200       # no cache, cookies or windows
+STAY = 0x00200000                           # no redirects
 SECURE = 0x00800000
 TIMEOUTS = 2, 5, 6                          # the options of WinINet for connecting, sending and receiving
 
@@ -44,10 +45,11 @@ def lines(address: str) -> Iterator[str]:
             yield from (line.decode("utf-8", "replace") for line in whole if line.strip())
 
 
-def get(address: str, most: int) -> bytes:
-    """A file of no more than so many bytes. An OSError says why there is none."""
+def get(address: str, most: int, follow: bool = False) -> bytes:
+    """A file of no more than so many bytes. An OSError says why there is none. `follow`: the server may send me on to another
+    one, which is only fine for a file whose checksum I know."""
     whole = bytearray()
-    with _open("GET", address, None, TIMEOUT) as (status, pieces):
+    with _open("GET", address, None, TIMEOUT, follow) as (status, pieces):
         if status != 200:
             raise OSError(f"the server answered with {status}")
         for piece in pieces:
@@ -58,10 +60,10 @@ def get(address: str, most: int) -> bytes:
 
 
 @contextmanager
-def _open(method, address, body, timeout):
+def _open(method, address, body, timeout, follow=False):
     """(the status, what comes piece by piece)"""
     if sys.platform == "win32":
-        with _windows(method, address, body, timeout) as reply:
+        with _windows(method, address, body, timeout, follow) as reply:
             yield reply
         return
     ask = urllib.request.Request(address, body, {"Content-Type": "application/json", "User-Agent": AGENT}, method=method)
@@ -77,7 +79,7 @@ def _open(method, address, body, timeout):
 
 
 @contextmanager
-def _windows(method, address, body, timeout):
+def _windows(method, address, body, timeout, follow):
     parts, handles = urlsplit(address), []
     secure = parts.scheme == "https"
     net = ctypes.WinDLL("wininet", use_last_error=True)
@@ -106,7 +108,7 @@ def _windows(method, address, body, timeout):
         port = parts.port or (443 if secure else 80)
         handles.append(sure(net.InternetConnectW(handles[0], parts.hostname, port, None, None, HTTP, 0, None)))
         path = parts.path + "?" * bool(parts.query) + parts.query
-        handles.append(sure(net.HttpOpenRequestW(handles[1], method, path, None, None, None, QUIET | SECURE * secure, None)))
+        handles.append(sure(net.HttpOpenRequestW(handles[1], method, path, None, None, None, QUIET | SECURE * secure | STAY * (not follow), None)))
         kind = "Content-Type: application/json\r\n"
         sure(net.HttpSendRequestW(handles[2], kind, len(kind), body, len(body or b"")))
         status, size = number(), number(4)
