@@ -1,7 +1,7 @@
 {
-  "version": "2.14.12",
-  "commit": "5dee0447bea067eee122020390ea5700b6ca10a5",
-  "checksum": "945f23205d1bff8f8fd4770321b091258aa3f5e80b34b922cc1c3e72f894bc0b",
+  "version": "2.14.13",
+  "commit": "e567f11a0cf89a41e9b645345c4e41ee03c9fe13",
+  "checksum": "66f5eaa3013ca6e1f07659a9cfed72ee09e0224ab79efc31a2892b1d44258077",
   "libraries": 1,
-  "says": "New in 2.14.12: the bot closes the Raid Weekend results, which stopped it before, and no longer stops after a battle with full storages. It takes the free Daily Reward, leaves the Goblin Researcher alone, and switches off a filter in the Build list that hides walls."
+  "says": "New in 2.14.13: the bot answers Not now when the game asks to turn on notifications, and closes unknown windows in front of the Builder Base. It also closes the Raid Weekend results, no longer stops after a battle with full storages, takes the free Daily Reward, leaves the Goblin Researcher alone, and switches off a filter in the Build list that hides walls."
 }
