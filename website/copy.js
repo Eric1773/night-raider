@@ -14,7 +14,7 @@ const Copy = (() => {
 
   /* --- the settings, each with its title and its field, as in the app ----------------------------------------------- */
   const STANDARD = { min_gold: 400_000, min_elixir: 400_000, loot_rule: "either", max_skips: 60, deploy: "loot_side", spells: true, hero_ability_seconds: 12,
-    end_when_idle_seconds: 25, end_early: true, collect: true, request_minutes: 0, builder: "never", builder_attacks: 6, builder_hours: 6, builder_bonus: true, builder_pekka: true, order: "heroes lab buildings walls pets", first: "", heroes: false, lab: false, buildings: false, walls: true,
+    end_when_idle_seconds: 25, end_early: true, collect: true, request_minutes: 0, builder_pekka: true, builder_deploy: "circle", builder_ability: true, builder_fast: true, builder_cart: true, builder_walls: false, builder_walls_keep: 0, builder_minutes: 0, builder_attacks: 0, builder_full: true, order: "heroes lab buildings walls pets", first: "", heroes: false, lab: false, buildings: false, walls: true,
     pets: false, equipment: false, builders_free: 1, last_builder: false, stop_walls: false, rest_full: false, heroes_at_once: 2, upgrades_keep: 0, dark_keep: 0, walls_with: "either", walls_keep: 100_000, max_attacks: 20,
     max_minutes: 60, resume_minutes: 0, keep_trying: true, stop_at_gold: 0, stop_at_elixir: 0, daily: false, daily_at: 1320, daily_stop: false, daily_until: 420, reports: true };
   const number = (title, step, high, more = {}) => ({ kind: "number", title, step, high, low: 0, zero: "", suffix: "", ...more });
@@ -34,11 +34,16 @@ const Copy = (() => {
       request_minutes: number("Ask the clan for troops, at most every", 10, 600, { zero: "Never", suffix: " min", short: "Ask the clan for troops every" }),
     },
     "Builder Base": {
-      builder: choice("Attack in the Builder Base", [["never", "Never"], ["between", "Now and then"], ["only", "Only there"]]),
-      builder_attacks: number("Attacks in one visit, at most", 1, 1000, { zero: "No limit", short: "Attacks there in one visit" }),
-      builder_hours: number("Hours from one visit to the next", 1, 48, { zero: "Always", short: "Hours between two visits" }),
-      builder_bonus: flag("Come back when the star bonus is reached", "Back when the star bonus is reached"),
       builder_pekka: flag("Only with an army of Super P.E.K.K.As", "Only with Super P.E.K.K.As"),
+      builder_deploy: choice("Drop troops on", [["circle", "All around"], ["one_side", "One side"]]),
+      builder_ability: flag("Use the hero's ability each time it is ready", "Use the hero's ability"),
+      builder_fast: flag("Play on at 4x speed as soon as the game offers it", "Play on at 4x speed"),
+      builder_cart: flag("Empty the elixir cart beside the ship", "Empty the elixir cart"),
+      builder_walls: flag("Upgrade walls, the cheapest ones first", "Walls"),
+      builder_walls_keep: number("Walls leave at least this much gold and elixir", 100_000, 100_000_000, { zero: "Nothing", short: "Walls leave gold and elixir" }),
+      builder_minutes: number("Stop after", 15, 10_000, { zero: "No limit", suffix: " min" }),
+      builder_attacks: number("Or after so many attacks", 1, 1000, { zero: "No limit", short: "Stop after so many attacks" }),
+      builder_full: flag("Stop when both storages are full"),
     },
     Upgrades: {
       heroes: flag("Heroes"), lab: flag("Laboratory"), buildings: flag("Buildings", "Buildings, never the Town Hall"), walls: flag("Walls"), pets: flag("Pets"),
@@ -231,7 +236,7 @@ const Copy = (() => {
   const under = (title, control) => make("label", { className: "n-field" }, make("span", { textContent: title }), control);
 
   /* --- the window --------------------------------------------------------------------------------------------------------- */
-  const PAGES = ["Control", "All settings", "History", "Lifetime", "Reports", "Phone", "App"], TABS = ["Live", "Attack", "Upgrades", "Builder Base", "Time"];
+  const PAGES = ["Control", "All settings", "History", "Lifetime", "Reports", "Phone", "Web", "App"], TABS = ["Live", "Attack", "Upgrades", "Builder Base", "Time"];
   const $ = id => document.getElementById(id);
   let page = "Control", tab = "Live", told = () => {}, folder = () => {};      // `page`: one of PAGES, or an account
   const ways = make("nav", { ariaLabel: "Pages of the app" }), main = $("n-main");
@@ -260,7 +265,7 @@ const Copy = (() => {
   };
   const build = () => {
     shows.clear(); heard.clear();
-    const [name, parts] = page instanceof Account ? ["village", VILLAGE(page)] : [page.toLowerCase().replace(" ", "-"), { Control: CONTROL, "All settings": EVERY, History: HISTORY, Lifetime: LIFETIME, Reports: REPORTS, Phone: PHONE, App: APP }[page]()];
+    const [name, parts] = page instanceof Account ? ["village", VILLAGE(page)] : [page.toLowerCase().replace(" ", "-"), { Control: CONTROL, "All settings": EVERY, History: HISTORY, Lifetime: LIFETIME, Reports: REPORTS, Phone: PHONE, Web: WEB, App: APP }[page]()];
     main.className = `n-main n-${name}`;
     main.replaceChildren(...parts.children);
     told = parts.tell || (() => {});
@@ -440,11 +445,11 @@ const Copy = (() => {
       plate("g", heading("Walls"), picked("walls_with", "Pay for them with"), of("walls_keep", "Leave at least this much gold and elixir"), says("It waits until it can buy four at once, which saves time. 100,000 gold always stay, whatever is set here: the game takes some for each search."))))];
     }
     if (tab === "Builder Base") parts = [make("div", { className: "n-both" },
-      make("div", {}, plate(CYAN, heading("Attack in the Builder Base"), picked("builder", "When"), says("Now and then: the bot takes the boat between two attacks in the village, and comes back."),
-        pair(of("builder_attacks", "Attacks in one visit"), of("builder_hours", "Hours to the next visit")), turn("builder_bonus"))),
-      make("div", {}, plate("m", heading("Army"), says("The bot uses the army that is loaded there, and drops all of it on one side with the hero behind it."), turn("builder_pekka"),
-          says("With any other army it finishes the battle that has begun, starts no new one and tells you.")),
-        plate("", heading("This run"), says("In this copy the pretend village has no boat, so the accounts stay where they are."))))];
+      make("div", {}, plate(CYAN, heading("In the battle"), says("In the app, the Builder Base has a dashboard with colors of its own, and Start there attacks there. In this copy, the pretend village has no boat, so the accounts stay where they are."),
+        picked("builder_deploy", "Drop troops on"), turn("builder_ability"), turn("builder_fast"), turn("builder_pekka")),
+        plate("", heading("Between attacks"), turn("builder_cart"))),
+      make("div", {}, plate("g", heading("Walls"), turn("builder_walls"), of("builder_walls_keep", "Leave at least this much gold and elixir")),
+        plate("", heading("One run"), pair(of("builder_minutes", "Stop after"), of("builder_attacks", "Or after so many attacks")), turn("builder_full"))))];
     if (tab === "Time") parts = [make("div", { className: "n-both" },
       make("div", {}, plate(CYAN, heading("One run"), pair(of("max_minutes", "Stop after"), of("max_attacks", "Or after so many attacks")), says("You can type 6h, or 6h 30m."), turn("stop_walls")),
         plate("", heading("Every day"), make("div", { className: "n-daily" }, turn("daily", "Start at"), of("daily_at"), turn("daily_stop", "Stop at"), of("daily_until")), says("The app and the game must be open then. The app keeps the PC awake."))),
@@ -636,6 +641,14 @@ const Copy = (() => {
         plate("", heading("Who else can see it"), says("Whoever has your link can read the messages and write all of the above, but nothing else: no settings and no upgrades. After “New link”, the old one does nothing any more."))),
       make("div", {}, plate("m", heading("Try it here"), says("On this page nothing is sent anywhere: the made-up accounts do what you write."), talk, make("div", { className: "n-press" }, ...PRESSED.map(([text, word]) => button(text, () => write(word)))), form)))] };
   };
+
+  /* The browser of other devices (online.py, anywhere.py): this copy has nothing to open there. */
+  const WEB = () => ({ children: [head("Web", "Your accounts in the browser of any other device."), make("div", { className: "n-both" },
+    make("div", {}, plate(CYAN, heading("Night Raider in the browser"), make("ol", { className: "n-steps" }, ...["Turn it on in the app, and scan the code that it shows with your other device, or send yourself the link.",
+      "That browser remembers it. Close the page and come back whenever you like.", "The link changes when the PC starts again. Then take the new one from here."].map(text => make("li", { textContent: text }))), says("In this copy nothing is turned on: there is no PC behind it."))),
+    make("div", {}, plate("m", heading("What you can do there"), make("dl", { className: "n-words" }, ...[["See", "The game as it looks now, the numbers, the storages and the log."], ["Start", "Farm in the home village or in the Builder Base."], ["Stop", "At once, or after the battle that is on."],
+      ["Set", "Every setting of each account."], ["Update", "Install the newest version between two battles."]].flatMap(([word, means]) => [make("dt", { textContent: word }), make("dd", { textContent: means })]))),
+      plate("", heading("Who else can see it"), says("Whoever has the link can do all of the above. Do not post it anywhere. Without the key in the link, the page shows nothing. After “New key”, the old link does nothing any more."))))] });
 
   /* New versions (about.py, update.py): this page has always the newest one. */
   const NEWEST = `${VERSION} is the newest version.`;
