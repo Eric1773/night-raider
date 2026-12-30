@@ -1,7 +1,7 @@
 {
-  "version": "2.15.0",
-  "commit": "22d9f1749f1a229268021132b2b58bd56b62982f",
-  "checksum": "2a2977402f734c057a3cd2f9bfc146c2acfdd8e5b03e40a0a638e2c89992c5f3",
+  "version": "2.17.0",
+  "commit": "8d8cee823b68390dde7a4a9715f6d85f70052242",
+  "checksum": "b6a0f60fbad5b533b53d2e6f26c0f0dd44ab43d0c6728b77e7f95c7fdb201b76",
   "libraries": 1,
-  "says": "New in 2.15.0: Your accounts in the browser of any other device: the game as it looks now, the numbers, the log, start, stop and all settings. See the new page Web."
+  "says": "New in 2.17.0: a week's schedule for all accounts, accounts that play by themselves and come back for each upgrade, upgrades of buildings and the Star Laboratory in the Builder Base, and 20 settings instead of 55."
 }
