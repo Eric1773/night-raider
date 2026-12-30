@@ -16,9 +16,11 @@ import time
 
 import cv2
 
-from . import screen
+from . import schedule, screen
 from .battle import ZOOM
+from .comeback import UNDER_WAY
 from .marks import HIGH
+from .night_upgrades import NightUpgrades
 from .screen import BATTLE, BUILDER_BASE, BUILDER_MENU, HOME, MENU, UNKNOWN
 from .stop import Problem, Stop
 from .walls import KINDS, NightWalls
@@ -140,6 +142,7 @@ class Builder:
         self.best = [(0, None), (0, None)]              # for each: how full it was at the best look, and what it can hold
         self.pier, self.kept, self.misled = None, False, False       # a piece of the map, whether it is from this run, and useless
         self.walls = NightWalls(bot)
+        self.upgrades = NightUpgrades(bot, self)
         self.here = False                               # the game shows the Builder Base, or a page or a battle that belongs to it
         self.forget()
 
@@ -149,6 +152,7 @@ class Builder:
         self.held = ""                                  # why it does not go there any more in this run
         self.slips = self.useless = 0                   # attacks in a row that have destroyed nothing
         self.walls.forget()
+        self.upgrades.forget()
         self._arrive()
 
     def _arrive(self) -> None:
@@ -329,11 +333,15 @@ class Builder:
             return True
         if self.walled != self.fought:                  # after each battle, and with what the cart has brought
             self.walled = self.fought
-            if self._walls():
+            if self._spend():
                 return True
         if stars is None and not self.only and cfg.builder_bonus and self.blank < BLANK:
             self.blank += 1
             bot.wait(1)
+            return True
+        if bot.notes.saving and min(self.full) >= FULL:
+            bot.rest_for_upgrade()
+            self.walled, self.cart_at = -1, self.fought
             return True
         if why := self._enough(stars):
             if self.only:
@@ -364,7 +372,12 @@ class Builder:
     def _enough(self, stars) -> str:
         """Why it does not attack there again now, if that is so."""
         cfg = self.bot.cfg
-        if cfg.builder_full and min(self.full) >= FULL:
+        if self.bot.notes.visit is not None:            # it goes when nothing more can begin, and not before
+            if self.bot.notes.over(self.upgrades):
+                self.bot.notes.leave(schedule.BUILDER, self.upgrades, self.stored)
+                return UNDER_WAY
+            return ""
+        if cfg.builder_full and min(self.full) >= FULL and (self.walls.finished or not cfg.builder_walls):
             return "Both storages of the Builder Base are full."
         goals = cfg.builder_stop_gold, cfg.builder_stop_elixir
         if any(goals) and all(much is not None and much >= goal for much, goal in zip(self.stored, goals)):
@@ -388,15 +401,17 @@ class Builder:
         """What this storage can hold, by the best look at its bar."""
         return self.best[KINDS.index(kind)][1]
 
-    def _walls(self) -> bool:
-        """Turn the loot into walls. True if it did anything there."""
-        if not self.bot.cfg.builder_walls:
+    def _spend(self) -> bool:
+        """Turn the loot into upgrades and walls. True if it did anything there."""
+        cfg = self.bot.cfg
+        if not (cfg.builder_walls or cfg.builder_lab or cfg.builder_buildings):
             return False
         built, stored = self.walls.built, screen.read_storages(self.bot.reader, self.bot.frame)
-        did = bool(self.walls.visit(stored and stored[:2], last_look=True))
-        if self.walls.built > built:
-            self.full = [0 if kind in self.walls.paid else times for kind, times in zip(KINDS, self.full)]     # there is room again
-        return did
+        self.upgrades.paid.clear()
+        did = bool(self.upgrades.visit(stored and stored[:2], last_look=True))
+        paid = self.upgrades.paid | (self.walls.paid if self.walls.built > built else set())
+        self.full = [0 if kind in paid else times for kind, times in zip(KINDS, self.full)]     # there is room again
+        return self.bot.notes.write(schedule.BUILDER, self.upgrades, self.stored) or did
 
     def _cart(self) -> None:
         """The elixir for the attacks lies in a cart beside the ship. It costs nothing to collect it."""

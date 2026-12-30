@@ -265,6 +265,12 @@ class Dashboard(QWidget):
         self.stats["stars"].setToolTip("What an attack brings on average. Six are the most.")
         self.stats["perfect"].setToolTip("Attacks that have destroyed both bases")
         numbers.box.addLayout(line)
+        self.held = label("", "", True)
+        self.held.hide()
+        numbers.box.addWidget(self.held)
+        self.upgrades = label("", "caption", True)
+        self.upgrades.hide()
+        numbers.box.addWidget(self.upgrades)
         numbers.box.addWidget(label("EACH ATTACK", "tag"))
         self.raids = Raids()
         numbers.box.addWidget(self.raids)
@@ -282,6 +288,10 @@ class Dashboard(QWidget):
         self.lower.addWidget(self.list, 2)
         box.addLayout(self.lower, 1000)
 
+    def show_held(self, text: str) -> None:
+        self.held.setText(text)
+        self.held.setVisible(bool(text))
+
     def refresh(self, now: dict) -> None:
         """`now`: Farm.forge()"""
         for vault, stored, filled, text in zip(self.vaults, now["stored"], now["filled"], now["to_go"]):
@@ -293,6 +303,8 @@ class Dashboard(QWidget):
                            ("time", clock(now["seconds"]))):
             self.stats[name].setText(text)
         self.raids.show_raids(now["raids"])
+        self.upgrades.setText(now["upgrades"])
+        self.upgrades.setVisible(bool(now["upgrades"]))
 
 
 def dye(widget: QWidget, builder: bool, painted: bool = False) -> None:

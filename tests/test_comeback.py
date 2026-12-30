@@ -1,0 +1,195 @@
+"""An account that plays by itself: when it comes back, and what it does then."""
+import json
+import time
+from dataclasses import replace
+
+import pytest
+
+from cocfarm import comeback, planner, schedule
+from cocfarm.accounts import Accounts
+from cocfarm.comeback import UNDER_WAY, Visit
+from cocfarm.config import Config
+from cocfarm.farm import Farm
+from cocfarm.schedule import BUILDER, HOME, Pace
+from tests.fake_builder import BuilderGame
+from tests.fake_game import FakeGame
+from tests.fake_menu import ARMY, VILLAGE, Item
+from tests.playing import RICH, play
+
+HOUR, NOW = 3600, 1_800_000_000
+ALONE = dict(auto=True, lab=True, buildings=True)
+
+
+def note(jobs, stored=(0, 0), most=(0, 0), at=NOW, problem=False):
+    return {"at": at, "jobs": jobs, "stored": list(stored), "most": list(most), "problem": problem}
+
+
+def test_comes_back_before_the_next_upgrade_is_done():
+    cfg = Config(auto=True, lab=True, buildings=True, builder_lab=True)
+    notes = {HOME: note([("Cannon", NOW + 10 * HOUR), ("Yeti", NOW + 30 * HOUR)]), BUILDER: note([("Bomber", NOW + 5 * HOUR)])}
+    made = comeback.visits(notes, cfg, {}, NOW)
+    assert made == [Visit(NOW + 4 * HOUR, NOW + 5 * HOUR, BUILDER, "Bomber"), Visit(NOW + 9 * HOUR, NOW + 10 * HOUR, HOME, "Cannon"),
+                    Visit(NOW + 29 * HOUR, NOW + 30 * HOUR, HOME, "Yeti")]
+    assert [one.base for one in comeback.visits(notes, replace(cfg, builder_lab=False), {}, NOW)] == [HOME, HOME]
+    assert comeback.visits({}, cfg, {}, NOW) == [Visit(NOW, 0, HOME, ""), Visit(NOW, 0, BUILDER, "")]        # it looks at once
+    assert comeback.visits({HOME: note([])}, Config(lab=True), {}, NOW)[0].start == NOW + 24 * HOUR
+    assert comeback.visits({HOME: note([], problem=True)}, Config(lab=True), {}, NOW)[0].start == NOW + 3 * HOUR
+
+
+def test_the_time_it_takes_to_fill_the_storages():
+    filled = lambda missing, loot: comeback.lead(note([], (10_000_000 - missing, 10_000_000), (10_000_000, 10_000_000)), Pace(loot)) / 60
+    assert filled(5_000_000, 5_000_000) == pytest.approx(69) and filled(10_000_000, 5_000_000) == pytest.approx(138)
+    assert filled(0, 5_000_000) == 30 and filled(10_000_000, 1_000_000) == 180          # never less, never more
+    assert comeback.lead(note([], (0, 0), (9, 9)), None) == HOUR                        # nobody knows how fast it farms
+
+
+def test_remembers_it_for_the_next_run(tmp_path):
+    accounts = Accounts(tmp_path / "accounts.json")
+    account = accounts.meet((50, "n-one"))
+    accounts.note(account, HOME, comeback.written(None, {"Yeti": NOW + 9.0, "Cannon": NOW + 5.0}, (5, 7), NOW))
+    accounts.note(account, HOME, comeback.written(account.notes[HOME], {"Yeti": NOW + 9.0}, (6, 2), NOW + 1))
+    known = Accounts(tmp_path / "accounts.json").all[0]
+    assert known.notes == {HOME: note([("Yeti", NOW + 9.0)], (6, 2), (6, 7), NOW + 1)}
+    saved = json.loads((tmp_path / "accounts.json").read_text())
+    saved[0]["notes"] = {HOME: {"at": "never"}, BUILDER: 5}
+    (tmp_path / "accounts.json").write_text(json.dumps(saved))
+    assert Accounts(tmp_path / "accounts.json").all[0].notes == {}
+
+
+def alone(monkeypatch, game, visit, **settings):
+    """A run that has come back for an upgrade, with the clock of the pretend game."""
+    monkeypatch.setattr(time, "time", lambda: NOW + game.now)
+    accounts = Accounts()
+    bot, reason = play(game, accounts=accounts, visit=visit, max_minutes=20, builder_minutes=20, **{**ALONE, **settings})
+    return bot, reason, accounts.all[0].notes
+
+
+def menu():
+    return {VILLAGE: [Item("Archer Tower", busy=True, locked=True, takes=2 * HOUR), Item("Cannon", {"gold": 1_600_000}), Item("Bomb", {"gold": 900_000}),
+                      Item("Wall x 30", {"gold": 200_000})],
+            ARMY: [Item("Yeti", busy=True, locked=True, takes=9 * HOUR)]}
+
+
+def test_starts_what_can_begin_and_leaves(monkeypatch, capsys):
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=2, lab=0, storages=(2_000_000, 500_000), walls=[[200_000, 30]])
+    bot, reason, notes = alone(monkeypatch, game, 0, walls=True)
+    assert reason == UNDER_WAY and [name for name, _ in game.started] == ["Cannon"] and not game.attacked
+    assert game.builders == 1
+    jobs = dict(notes[HOME]["jobs"])
+    assert jobs["Archer Tower"] == pytest.approx(NOW + 2 * HOUR, abs=200) and jobs["Yeti"] == pytest.approx(NOW + 9 * HOUR, abs=200)
+    assert "Cannon" in jobs and notes[HOME]["most"][0] >= 300_000
+
+
+def test_fills_the_storages_until_the_upgrade_is_done(monkeypatch, capsys):
+    those = menu()
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=those, builders=1, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]], most=3_000_000)
+    those[VILLAGE][0].takes = HOUR
+    bot, reason, notes = alone(monkeypatch, game, NOW + HOUR, walls=True)
+    out = capsys.readouterr().out
+    assert reason == UNDER_WAY and game.attacked and [name for name, _ in game.started] == ["Cannon"]
+    assert "Both storages are full, ready for the next upgrade." in out
+    assert "wall" not in out[:out.index("Started the upgrade of Cannon")].replace("Walls", "").lower()      # nothing for walls before that
+
+
+def test_goes_on_while_the_schedule_says_so(monkeypatch):
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=1, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]])
+    bot, reason, _ = alone(monkeypatch, game, 0, max_attacks=3, plan=((schedule.WEEK, 0, 0, HOME),))
+    assert reason == "Reached the attack limit." and len(game.attacked) == 3
+
+
+@pytest.mark.parametrize("wait", [0, HOUR])
+def test_the_same_in_the_builder_base(monkeypatch, wait, capsys):
+    there = {VILLAGE: [Item("Archer Tower", busy=True, locked=True, takes=wait or 5 * HOUR), Item("Crusher", {"gold": 450_000})],
+             ARMY: [Item("Bomber", busy=True, locked=True, takes=8 * HOUR)]}
+    game = BuilderGame([RICH], players=[(50, "n-one")], day=(8, 8), hides=True, icons=True, night_menu=there, night_builders=1 if wait else 2)
+    game.most, game.most_gold = 1_300_000, 700_000
+    bot, reason, notes = alone(monkeypatch, game, wait and NOW + wait, builder="only", builder_buildings=True, builder_lab=True, builder_cart=True)
+    out = capsys.readouterr().out
+    assert reason == UNDER_WAY and [name for name, _ in game.hall.started] == ["Crusher"]
+    assert set(dict(notes[BUILDER]["jobs"])) >= {"Bomber", "Crusher"} and HOME not in notes
+    assert ("I wait until" in out) == bool(wait)
+
+
+# --- the app ----------------------------------------------------------------------------------------------------------
+class Quiet:
+    """A session that only notes when it is started."""
+    def __init__(self, accounts):
+        self.accounts, self.busy, self.bot, self.number, self.title = accounts, False, None, 1, ""
+        self.mode, self.until, self.address, self.reason, self.started, self.ended = "idle", None, "", "", 0.0, 0.0
+        self.runs, self.said, self.lines, self.last_one = [], [], [], False
+
+    def start(self, cfg, on_time, spent, visit):
+        self.runs.append((cfg.builder, visit))
+        self.busy, self.mode, self.started = True, "running", time.time()
+
+    def log(self, message):
+        self.said.append(message)
+
+    def over(self, reason, problem=False):
+        self.busy, self.mode, self.reason, self.bot = False, "idle", reason, type("Bot", (), {"problem": problem, "account": None})()
+
+
+@pytest.fixture
+def farm(monkeypatch):
+    clock = [NOW]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    accounts.keep(account, Config())
+    made = Farm(Quiet(accounts), Config())
+    made.clock = clock
+    return made
+
+
+def test_the_app_starts_it_for_each_upgrade(farm):
+    farm.on_time()
+    assert not farm.session.runs and farm.next_start() is None
+    farm.use(auto=True)
+    assert all(getattr(farm.cfg, name) for name in comeback.ALL_OF_IT)      # it does all there is to do
+    farm.use(pets=False)
+    assert farm.cfg.auto and not farm.cfg.pets                              # but for what the player switches off again
+    farm.on_time()
+    assert not farm.session.runs                                            # a moment later, so that nobody is surprised
+    farm.clock[0] += 61
+    farm.on_time()
+    assert farm.session.runs == [("never", 0)]
+    farm.session.accounts.note(farm.account, HOME, note([("Cannon", farm.clock[0] + 10 * HOUR)]))
+    farm.session.over(UNDER_WAY)
+    farm.on_time()
+    farm.clock[0] += 61
+    farm.on_time()
+    assert farm.session.runs[1:] == [("only", 0)]                           # then the Builder Base
+    farm.session.accounts.note(farm.account, BUILDER, note([("Crusher", farm.clock[0] + 30 * HOUR)]))
+    farm.session.over(UNDER_WAY)
+    farm.on_time()
+    assert "Cannon is done" in farm.session.said[-1] and "I come back" in farm.session.said[-1]
+    assert farm.next_start() == (NOW + 61 + 9 * HOUR, HOME) and farm.comes().startswith("Next run")
+    farm.clock[0] = NOW + 61 + 9 * HOUR - 5
+    farm.on_time()
+    assert len(farm.session.runs) == 2
+    farm.clock[0] += 10
+    farm.on_time()
+    assert farm.session.runs[2:] == [("never", NOW + 61 + 10 * HOUR)]
+
+
+@pytest.mark.parametrize("reason, problem, hours", [("Stopped by you.", False, 1), ("I do not recognise this screen, so I stopped.", True, 3)])
+def test_does_not_come_back_at_once_after_a_stop(farm, reason, problem, hours):
+    farm.use(auto=True, **dict.fromkeys(("builder_lab", "builder_buildings"), False))
+    farm.clock[0] += 61
+    farm.on_time()
+    farm.session.over(reason, problem)
+    farm.on_time()
+    assert farm.next_start()[0] == farm.clock[0] + hours * HOUR
+
+
+def test_the_schedule_comes_first(farm):
+    farm.use(auto=True, plan=((schedule.WEEK, 0, 0, BUILDER),))
+    farm.clock[0] += 61
+    assert not farm.come_back(farm.clock[0])
+
+
+def test_the_week_shows_when_it_comes_back(farm):
+    week = schedule.monday(NOW)
+    one = Visit(week + 30 * HOUR, week + 31 * HOUR, HOME, "Cannon")
+    bar, = schedule.bars([], 1, (), week, week + HOUR, [one, Visit(NOW, 0, BUILDER, "")])
+    assert (bar.day, bar.left, bar.what, bar.played) == (1, 0.25, "Cannon", False) and "Cannon is done" in planner.about(bar)

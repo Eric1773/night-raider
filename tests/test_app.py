@@ -14,7 +14,7 @@ from PySide6.QtCore import QRect, Qt, QTime
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from cocfarm import anywhere, config, farm, fields, history, look, online, phone, plots, remote, session, ui, update, web
+from cocfarm import anywhere, config, farm, fields, history, look, online, phone, plots, remote, schedule, session, ui, update, web
 from cocfarm.accounts import Accounts
 from cocfarm.board import free_quarter
 from cocfarm.config import App, Config
@@ -105,6 +105,9 @@ def rows(table):
     return [[table.item(row, column).text() for column in range(table.columnCount())] for row in range(table.rowCount())]
 
 
+NIGHTLY = ("0123456", 22 * 60, 7 * 60, "home"),
+
+
 # --- one account -------------------------------------------------------------------------------------------------------
 def test_start_and_new_settings_count_at_once(window, folder):
     village = window.village
@@ -113,10 +116,10 @@ def test_start_and_new_settings_count_at_once(window, folder):
     until(window, lambda: window.game.taps > 0)
     assert saved(folder).min_gold == 750_000 and village.start.text() == "Stop"
     put(village.fields["min_gold"], 1_250_000)
-    village.fields["spells"].click()
-    village.fields["loot_rule"].buttons()[1].click()
+    village.fields["heroes"].click()
+    village.fields["deploy"].buttons()[0].click()
     cfg = window.farm.session.bot.cfg
-    assert (cfg.min_gold, cfg.spells, cfg.loot_rule) == (1_250_000, False, "both") and saved(folder) == cfg == window.farm.cfg
+    assert (cfg.min_gold, cfg.min_elixir, cfg.heroes, cfg.deploy) == (1_250_000, 1_250_000, True, "all_sides") and saved(folder) == cfg == window.farm.cfg
     village.start.click()
     until(window, lambda: not window.farm.session.busy)
     assert village.start.text() == "Start farming" and "Stopped by you." in village.activity.toPlainText()
@@ -146,19 +149,20 @@ def test_starts_by_itself_at_its_time(window, folder, monkeypatch):
     village = window.village
     window.farm.session.accounts.meet((42, "Night Raider"))
     window.refresh()
-    assert window.farm.due is None and village.plans[False].isHidden()
-    village.fields["daily"].click()
+    times, comes = village.plans[False]
+    assert window.farm.due is None and times.text() == "This account plays only when you press Start." and comes.isHidden()
+    window.farm.use(plan=NIGHTLY)
     window.refresh()
-    assert village.plans[False].text() == "Next run: Dec 23, 10:00 PM. Leave the app and the game open."
-    village.fields["daily_at"].setTime(QTime(21, 0))
-    village.fields["daily_at"].editingFinished.emit()   # that is over for today
+    assert times.text() == "Every day, 10:00 PM to 7:00 AM, Home village"
+    assert comes.text() == "Next run at 10:00 PM, in your home village. Leave the app and the game open."
+    window.farm.use(plan=((schedule.WEEK, 21 * 60, 7 * 60, "home"),))       # that is over for today
     window.refresh()
-    assert village.plans[False].text().startswith("Next run: Dec 24, 9:00 PM.") and not window.farm.session.busy
-    assert saved(folder).daily_at == 21 * 60
+    assert comes.text().startswith("Next run tomorrow at 9:00 PM") and not window.farm.session.busy
+    assert saved(folder).plan == ((schedule.WEEK, 21 * 60, 7 * 60, "home"),)
     clock[0] += day                                     # half past nine: the PC was asleep for a while
     until(window, lambda: window.game.taps > 0)
     assert "It is time, so I start by myself." in village.activity.toPlainText()
-    assert village.plans[False].text().endswith("Next run on Dec 25, 9:00 PM.")
+    assert comes.text().endswith("Next run tomorrow at 9:00 PM, in your home village.")
     clock[0] += day                                     # it still farms: nothing new begins
     window.refresh()
     village.start.click()
@@ -166,29 +170,40 @@ def test_starts_by_itself_at_its_time(window, folder, monkeypatch):
     clock[0] += day + 3600                              # too late for that day
     window.refresh()
     assert village.activity.toPlainText().count("I start by myself") == 1
-    assert village.plans[False].text().startswith("Next run: Dec 27, 9:00 PM.")
+    assert comes.text().startswith("Next run tomorrow at 9:00 PM") and window.farm.due == time.mktime((2026, 12, 27, 21, 0, 0, 0, 0, -1))
 
 
 def test_stops_by_itself_at_its_time(window, monkeypatch):
     clock, real, began = [time.mktime((2026, 12, 23, 23, 30, 0, 0, 0, -1))], time.time, time.time()
     monkeypatch.setattr(farm.time, "time", lambda: clock[0] + real() - began)
     village = window.village
-    village.fields["daily_stop"].click()
-    window.refresh()
-    assert village.plans[False].text() == "If it is farming then, it stops after the battle that is on."
     village.start.click()
     until(window, lambda: window.farm.session.mode == "running")
-    assert village.plans[False].text() == "Stops on Dec 24, 12:30 AM, after the battle that is on."      # after an hour
-    village.fields["daily"].click()
+    window.farm.use(plan=NIGHTLY)
     window.refresh()
-    assert village.plans[False].text() == "Stops on Dec 24, 7:00 AM, after the battle that is on. Next run on Dec 24, 10:00 PM."
+    assert village.plans[False][1].text() == ("This run stops on Dec 24, 7:00 AM, after the battle that is on. "
+                                              "Next run tomorrow at 10:00 PM, in your home village.")
     clock[0] += 7.6 * 3600
     until(window, lambda: not window.farm.session.busy)
     assert "It is time to stop, as you have set. Attacks: 0." in village.activity.toPlainText()
-    put(village.fields["max_minutes"], 480)             # an hour less than from the start to the stop
-    window.refresh()
-    assert village.plans[False].text() == ("Next run: Dec 24, 10:00 PM to Dec 25, 7:00 AM. Leave the app and the game open. "
-                                   "The time limit does not end it earlier.")
+
+
+def test_goes_to_the_other_base_when_it_is_time_for_it(window, monkeypatch):
+    clock, real, began = [time.mktime((2026, 12, 23, 21, 59, 58, 0, 0, -1))], time.time, time.time()
+    monkeypatch.setattr(farm.time, "time", lambda: clock[0] + real() - began)
+    one, said = window.farm, window.village.activity.toPlainText
+    one.use(plan=((schedule.WEEK, 22 * 60, 90, "builder"), (schedule.WEEK, 90, 180, "home")), max_minutes=0)
+    one.start()
+    until(window, lambda: one.session.mode == "running")
+    first = one.session.bot
+    clock[0] += 5
+    until(window, lambda: one.session.bot not in (first, None) and one.session.mode == "running")
+    assert "It is time for the Builder Base. I go there after this battle." in said() and one.cfg.builder == "only" and one.there
+    second = one.session.bot
+    assert one.session.until == one.due == time.mktime((2026, 12, 24, 1, 30, 0, 0, 0, -1))
+    clock[0] += 3.5 * 3600                              # then it is time for the village
+    until(window, lambda: one.session.bot not in (second, None) and one.session.mode == "running")
+    assert one.cfg.builder == "never" and one.session.until == time.mktime((2026, 12, 24, 3, 0, 0, 0, 0, -1))
 
 
 def test_a_run_from_the_afternoon_goes_on_as_the_daily_one(window, monkeypatch):
@@ -196,18 +211,16 @@ def test_a_run_from_the_afternoon_goes_on_as_the_daily_one(window, monkeypatch):
     monkeypatch.setattr(farm.time, "time", lambda: clock[0] + real() - began)
     one, said = window.farm, window.village.activity.toPlainText
     left = lambda: round(one.ends()[1] / 60)
-    one.use(daily=True, max_attacks=50, max_minutes=620)
+    one.use(plan=NIGHTLY, max_attacks=50, max_minutes=620)
     one.start(spent=(40, 600 * 60))                     # since half past eleven in the morning
     until(window, lambda: window.game.taps > 0)
     assert left() == 20                                 # that is before ten o'clock
     one.use(max_minutes=720)
-    assert left() == 30 + 720                           # at ten, its limits count anew
-    one.use(daily_stop=True)
-    assert left() == 30 + 9 * 60                        # until seven in the morning
+    assert left() == 30 + 9 * 60                        # at ten, its limits count anew, and it goes on until seven in the morning
     first = one.session.bot
     first.attacks = 3
     clock[0] += 1801
-    until(window, lambda: "It is time for the daily run, so I farm on." in said())
+    until(window, lambda: "It is time by your schedule, so I farm on." in said())
     assert one.session.bot is first and one.spent[0] == 0 and first.clock() - first.started + first.spent[1] < 60
     assert one.due == time.mktime((2026, 12, 24, 22, 0, 0, 0, 0, -1))
     first.attacks = 5
@@ -217,7 +230,7 @@ def test_a_run_from_the_afternoon_goes_on_as_the_daily_one(window, monkeypatch):
     taps = window.game.taps
     until(window, lambda: window.game.taps > taps)
     assert left() == 9 * 60 and one.session.busy
-    one.use(daily_stop=False, max_minutes=720)
+    one.use(plan=((schedule.WEEK, 22 * 60, 22 * 60, "home"),), max_minutes=720)
     clock[0] += 86400 - 1                               # a day later, the player wants it to stop after its battle
     first.enough = True
     until(window, lambda: one.session.bot not in (first, None))
@@ -253,10 +266,10 @@ def test_says_which_limits_would_bring_more(window, folder):
     window.refresh()
     window.refresh()
     assert village.advice.text().startswith("By the last 60 bases, this brings about ") and not village.better.isHidden()
-    assert village.better.text() == "Set both to 350,000"
+    assert village.better.text() == "Set it to 350,000"
     village.better.click()
     window.refresh()
-    assert village.fields["min_gold"].value() == village.fields["min_elixir"].value() == 350_000 and village.better.isHidden()
+    assert village.fields["min_gold"].value() == window.farm.cfg.min_elixir == 350_000 and village.better.isHidden()
     assert "It fits well." in village.advice.text() and saved(folder).min_gold == 350_000
 
 
@@ -274,14 +287,14 @@ def test_each_account_has_its_own_settings(window, folder, monkeypatch):
     switch("42", "Night Raider")
     assert keep.value() == 300_000 and saved(folder).walls_keep == 300_000
     put(keep, 0)
-    village.fields["daily"].click()
+    window.farm.use(plan=NIGHTLY)
     switch("187", "Some<b>body")                        # new: it begins with the standard settings, not with those of another
-    assert keep.value() == Config().walls_keep == 100_000 and not village.fields["daily"].isChecked()
+    assert keep.value() == Config().walls_keep == 100_000 and not window.farm.cfg.plan
     assert village.title.text() == "SOME<B>BODY" and village.status.text().startswith("Level 187")
     put(keep, 18_000_000)
     switch("42", "Night Raider")
-    assert keep.value() == 0 and village.fields["daily"].isChecked()
-    village.fields["daily"].click()
+    assert keep.value() == 0 and window.farm.cfg.plan == NIGHTLY
+    window.farm.use(plan=NIGHTLY)
     village.start.click()                               # opened while the bot farms: it changes the settings too
     until(window, lambda: window.game.taps > 0)
     monkeypatch.setattr(HomeReader, "player", ("187", "Some<b>body"))
@@ -363,7 +376,7 @@ def test_reports_in_discord(window, folder, monkeypatch):
     assert sent[-1][:2] == ("PATCH", "/messages/7")             # no new message: the player stopped it, and knows
     many = len(sent)
     window.report_switches[window.farm].click()                 # not this account any more
-    assert not window.farm.cfg.reports and not window.village.fields["reports"].isChecked() and window.farm.session.address == ""
+    assert not window.farm.cfg.reports and window.farm.session.address == ""
     window.village.start.click()
     until(window, lambda: window.game.taps > 1)
     window.village.start.click()
@@ -384,7 +397,8 @@ def test_what_comes_along_from_older_versions(app, folder):
     assert kept.discord == WEBHOOK and old["min_gold"] == 900_000 and "discord" not in old
     made = session.Session(lambda find: (StillGame(), lambda: False), HomeReader)
     window = Window(made, made.accounts.bring_along(old), kept)
-    assert window.farm.name == "Night Raider" and window.farm.cfg == Config(min_gold=1_000_000, walls_keep=5, daily=True, daily_at=600)
+    assert window.farm.name == "Night Raider" and window.farm.cfg == Config(
+        min_gold=1_000_000, min_elixir=1_000_000, walls_keep=5, plan=((schedule.WEEK, 600, 660, "home"),))     # its hour is over
     assert made.accounts.settings(made.accounts.all[1]) is None
     window.close()
     assert App.load(folder / "app.json", folder / "config.json") == (kept, {})      # only once
@@ -404,6 +418,26 @@ def test_the_settings_of_the_old_name_come_along(tmp_path):
     (old / "config.json").write_text('{"min_gold": 1}')
     config.bring_along(old, new)                                # only once
     assert App.load(new / "app.json", new / "config.json")[1] == {"min_gold": 900_000} and (old / "log.txt").exists()
+
+
+def test_fewer_settings_go_on_as_before():
+    """Up to 2.15, there were three times as many."""
+    simple = config.simple
+    assert simple(Config()) == Config()
+    mine = Config(min_gold=1_000_000, min_elixir=1_000_000, deploy="all_sides", max_minutes=0, resume_minutes=1, walls_keep=18_000_000,
+                  heroes=True, equipment=True, plan=((schedule.WEEK, 960, 570, "home"),), stop_walls=True, builder_minutes=0,
+                  builder_stop_walls=True, goal=5e9, reports=False)
+    assert simple(mine) == mine
+    assert simple(Config(builder="only", daily=True, daily_stop=True, daily_at=1320, daily_until=90)).plan == ((schedule.WEEK, 1320, 90, "builder"),)
+    odd = simple(Config(min_gold=600_000, min_elixir=300_000, loot_rule="both", deploy="one_side", spells=False, max_attacks=20, max_skips=5,
+                        order="walls heroes lab buildings pets", first="archer", resume_minutes=30, request_minutes=60, stop_at_gold=5,
+                        builder_stop_gold=7, builder_stop_elixir=9, keep_trying=False))
+    assert odd == Config(min_gold=600_000, min_elixir=600_000, resume_minutes=1, request_minutes=config.ASK, builder_stop_gold=9,
+                         builder_stop_elixir=9)
+    there = simple(Config(builder="only", max_minutes=60, builder_minutes=0, stop_walls=True, builder_walls=True, builder_walls_keep=5))
+    assert there == Config(builder="only", max_minutes=0, builder_minutes=0, builder_walls=True, builder_walls_keep=5)
+    late = simple(Config(daily=True, daily_at=22 * 60, max_minutes=600))
+    assert late.plan == ((schedule.WEEK, 22 * 60, 8 * 60, "home"),) and not late.daily and config.simple(late) == late
 
 
 # --- the fields --------------------------------------------------------------------------------------------------------
@@ -433,39 +467,9 @@ def test_a_field_takes_only_what_it_understands(window):
     assert window.farm.cfg.max_minutes == 365 and window.farm.cfg.min_gold == 0
 
 
-def test_the_player_says_what_comes_first(window):
-    village = window.village
-    order, places = village.fields["order"], village.fields["order"].rows
-    assert window.farm.cfg.order == "heroes lab buildings walls pets" and not places["heroes"][2][0].isEnabled()
-    village.fields["heroes"].click()
-    places["walls"][2][0].click()                       # one up
-    places["pets"][2][0].click()
-    places["heroes"][2][1].click()                      # one down
-    cfg = window.farm.cfg
-    assert cfg.order == order.get() == "lab heroes walls pets buildings" and cfg.heroes and not cfg.lab
-    assert not places["lab"][2][0].isEnabled() and not places["buildings"][2][1].isEnabled()
-
-
 # --- what all runs have brought ----------------------------------------------------------------------------------------
 def line(hours_ago, text):
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - hours_ago * 3600)) + f"  {text}\n"
-
-
-def test_the_player_says_which_upgrades_come_first(several, folder):
-    one, two = several.farms
-    page = several.villages[one].fields["first"]
-    page.setText(" Archer,, army camp , ")
-    page.editingFinished.emit()
-    assert one.cfg.first == "Archer, army camp" == page.text() == saved(folder, one.account.number).first and two.cfg.first == ""
-    several.go(ui.EVERY)
-    table = several.table
-    assert table.cells[one, "first"].text() == "Archer, army camp" and table.all["first"].text() == ""
-    assert table.all["first"].placeholderText() == fields.MIXED
-    table.all["first"].editingFinished.emit()               # the player only went through it
-    assert (one.cfg.first, two.cfg.first) == ("Archer, army camp", "")
-    table.all["first"].setText("rage spell")
-    table.all["first"].editingFinished.emit()
-    assert one.cfg.first == two.cfg.first == "rage spell" == page.text()
 
 
 def test_the_history_page(window, folder):
@@ -612,16 +616,15 @@ def test_amounts_and_the_grid_of_the_chart(app):
 
 def test_lists_the_upgrades_so_far(window, folder):
     village = window.village
-    village.open_tab("Upgrades")
     window.refresh()
-    assert village.upgraded.isHidden() and not village.none_yet.isHidden()
+    assert village.did.isHidden()
     (folder / "log.txt").write_text(
         "2026-12-20 22:00:00  Started, version 1.11.0.\n"
         "2026-12-20 22:20:00  Upgraded the equipment Fire Heart for 840 shiny ore and 100 glowy ore.\n"
         + line(0, "Started the upgrade of Archer Queen for 112,000 dark elixir."), encoding="utf-8")
     window.refresh()
     last, first = rows(village.upgraded)
-    assert first == ["Dec 20", "Fire Heart", "840 shiny ore and 100 glowy ore"] and village.none_yet.isHidden()
+    assert first == ["Dec 20", "Fire Heart", "840 shiny ore and 100 glowy ore"] and not village.did.isHidden()
     assert last[0].endswith("M") and last[1:] == ["Archer Queen", "112,000 dark elixir"]
 
 
@@ -707,10 +710,10 @@ def test_each_window_of_the_game_has_its_own_settings_start_and_stop(several, fo
     one.start.click()
     until(several, farming(several, first))
     put(one.fields["min_gold"], 750_000)
-    one.fields["daily"].click()                             # nothing of this is for the other one
+    first.use(plan=NIGHTLY)                                 # nothing of this is for the other one
     assert [farm.session.bot.cfg.min_gold for farm in several.farms] == [750_000, 2_000_000]
-    assert first.cfg.daily and not second.cfg.daily and first.due and not second.due and not two.fields["daily"].isChecked()
-    assert [saved(folder, n).daily for n in (first.account.number, second.account.number)] == [True, False]
+    assert first.cfg.plan and not second.cfg.plan and first.due and not second.due
+    assert [saved(folder, n).plan for n in (first.account.number, second.account.number)] == [NIGHTLY, ()]
     one.start.click()
     until(several, lambda: not first.session.busy)
     assert second.session.busy and second.session.mode == "running" and "Stopped by you" not in two.activity.toPlainText()
@@ -728,8 +731,8 @@ def test_each_window_of_the_game_has_its_own_settings_start_and_stop(several, fo
 def test_each_window_has_the_right_account_from_the_start(several):
     """Seen: until the first look at the game, both windows had the name and the settings of the account that was used last."""
     first, second = several.farms
-    first.use(min_gold=1)
-    second.use(min_gold=2)
+    first.use(min_gold=1, min_elixir=1)
+    second.use(min_gold=2, min_elixir=2)
     second.session.accounts.meet((187, "Somebody"))         # the last one that was used
 
     def not_yet(find):
@@ -750,7 +753,7 @@ def test_four_accounts_at_once(several, folder):
     assert control.start.text() == "Start all" and control.stop.isHidden() and control.frame.isHidden()     # no room for the list
     assert {farm.name for farm in farms} == {"Night Raider", "Somebody", "Luna", "Storm"}
     for n, farm in enumerate(farms):
-        farm.use(min_gold=100_000 * (n + 1))
+        farm.use(min_gold=100_000 * (n + 1), min_elixir=100_000 * (n + 1))
     control.start.click()
     until(several, lambda: all(farming(several, farm)() for farm in farms))
     assert [farm.session.bot.cfg.min_gold for farm in farms] == [100_000, 200_000, 300_000, 400_000]
@@ -787,38 +790,37 @@ def test_four_accounts_at_once(several, folder):
 def test_one_table_with_all_settings(several, folder):
     first, second = several.farms
     table = several.table
+    assert not several.ways[ui.EVERY].isHidden()
     several.go(ui.EVERY)
     several.refresh()
     cell = lambda farm, name: table.cells[farm, name]
-    first.use(min_gold=1_000_000, spells=False, deploy="all_sides")
-    second.use(min_gold=500_000)
+    first.use(min_gold=1_000_000, min_elixir=1_000_000, heroes=True, deploy="all_sides", resume_minutes=1)
+    second.use(min_gold=500_000, min_elixir=500_000)
     several.refresh()
     assert (cell(first, "min_gold").text(), cell(second, "min_gold").text(), table.all["min_gold"].text()) == ("1,000,000", "500,000", "")
-    assert table.all["min_gold"].placeholderText() == "mixed" and table.all["spells"].mixed and table.all["min_elixir"].text() == "400,000"
+    assert table.all["min_gold"].placeholderText() == "mixed" and table.all["heroes"].mixed and table.all["walls_keep"].text() == "100,000"
     assert table.all["deploy"].currentIndex() == -1 and cell(first, "deploy").currentText() == "All around"
-    put(cell(first, "min_elixir"), 700_000)                 # only this one
-    assert (first.cfg.min_elixir, second.cfg.min_elixir) == (700_000, 400_000) and table.all["min_elixir"].get() is None
-    table.all["spells"].click()                             # for both, on purpose
-    assert first.cfg.spells and second.cfg.spells and not table.all["spells"].mixed and cell(first, "spells").isChecked()
+    assert cell(first, "resume_minutes").isChecked() and not cell(second, "resume_minutes").isChecked()
+    put(cell(first, "walls_keep"), 700_000)                 # only this one
+    assert (first.cfg.walls_keep, second.cfg.walls_keep) == (700_000, 100_000) and table.all["walls_keep"].get() is None
+    table.all["heroes"].click()                             # for both, on purpose
+    assert first.cfg.heroes and second.cfg.heroes and not table.all["heroes"].mixed and cell(second, "heroes").isChecked()
     put(table.all["min_gold"], 800_000)
-    assert first.cfg.min_gold == second.cfg.min_gold == 800_000 and saved(folder, second.account.number).min_gold == 800_000
+    assert first.cfg.min_elixir == second.cfg.min_gold == 800_000 and saved(folder, second.account.number).min_elixir == 800_000
     assert several.villages[second].fields["min_gold"].value() == 800_000
     table.all["deploy"].setCurrentIndex(1)
     table.all["deploy"].activated.emit(1)
-    assert first.cfg.deploy == second.cfg.deploy == "one_side"
-    first.use(walls_keep=5_000_000, order="walls heroes lab buildings pets", goal=9e9, daily=True)
+    assert first.cfg.deploy == second.cfg.deploy == "loot_side"
+    first.use(walls_keep=5_000_000, goal=9e9, plan=NIGHTLY)
     several.refresh()
-    assert cell(first, "order").text() == "Walls" and cell(second, "order").text() == "Heroes"
     names = table.head.findChildren(ui.Button)
     assert [button.text() for button in names] == [first.name, second.name]
     copy, standard = names[0].menu_of.actions()
     assert copy.text() == f"Copy these settings to {second.title}"
     copy.trigger()
-    assert second.cfg.walls_keep == 5_000_000 and second.cfg.order == first.cfg.order and second.cfg.daily and second.cfg.goal == 0
+    assert second.cfg.walls_keep == 5_000_000 and second.cfg.plan and second.cfg.goal == 0
     standard.trigger()                                      # it has not changed the other one
     assert first.cfg == Config(goal=9e9) and second.cfg.walls_keep == 5_000_000
-    cell(second, "order").click()                           # that is changed on the page of the account
-    assert several.farm is second and several.village.tabs.get() == "Upgrades"
     several.grab()
 
 
@@ -895,8 +897,8 @@ def test_each_account_starts_and_stops_at_its_own_time(several, monkeypatch):
     monkeypatch.setattr(farm.time, "time", lambda: clock[0] + real() - began)
     first, second = several.farms
     texts = lambda one: several.villages[one].activity.toPlainText()
-    first.use(daily=True, daily_stop=True, max_minutes=0)
-    second.use(daily=True, daily_at=23 * 60, daily_stop=True, daily_until=8 * 60, max_minutes=0)
+    first.use(plan=NIGHTLY, max_minutes=0)
+    second.use(plan=((schedule.WEEK, 23 * 60, 8 * 60, "home"),), max_minutes=0)
     clock[0] += 5
     until(several, farming(several, first))
     assert not second.session.busy
@@ -934,7 +936,7 @@ def test_shows_the_game_live(several):
     until(several, lambda: several.farms and shown(several.farm) is None)
     GameIn.open[2] = "Clash of Clans"
     until(several, lambda: several.go(several.farm) or shown(several.farm) == 2)
-    several.village.open_tab("Attack")                      # nobody sees it there
+    several.village.open_tab("Settings")                      # nobody sees it there
     until(several, lambda: not any(farm.session._watcher and farm.session._watcher.is_alive() for farm in several.farms))
     several.village.open_tab("Live")
     until(several, lambda: shown(several.farm) == 2)
@@ -1072,7 +1074,8 @@ def test_a_small_window_with_big_numbers(several, folder, monkeypatch):
 
 def test_an_account_that_is_to_start_while_its_game_is_closed(several, folder, monkeypatch):
     second = several.farms[1]
-    second.use(daily=True)
+    minute = time.localtime().tm_hour * 60 + time.localtime().tm_min
+    second.use(plan=((schedule.WEEK, (minute + 60) % 1440, (minute + 180) % 1440, "home"),))
     account, due = second.account, second.due
     waiting = several.control.waiting
     several.refresh()
@@ -1081,7 +1084,9 @@ def test_an_account_that_is_to_start_while_its_game_is_closed(several, folder, m
     until(several, lambda: len(several.farms) == 1)
     several.refresh()
     assert waiting.text() == f"{account.name} is to start at {time_of(due)}. Its game has to be open then."
-    several.dues[account.number] = time.time() - 60             # that was a minute ago
+    begin = time.localtime(time.time() - 120)                   # that was two minutes ago
+    several._keep_plan(account.number, ((schedule.WEEK, begin.tm_hour * 60 + begin.tm_min, (minute + 180) % 1440, "home"),))
+    several.dues[account.number] = time.mktime((*begin[:5], 0, 0, 0, -1))
     several.refresh()
     several.refresh()
     assert (folder / "log.txt").read_text("utf-8").count("but its game is not open") == 1 and "Open it until" in waiting.text() and several.late == waiting.text()
@@ -1093,18 +1098,80 @@ def test_an_account_that_is_to_start_while_its_game_is_closed(several, folder, m
     until(several, lambda: not several.farms[1].session.busy)
 
 
+def test_the_page_with_the_schedule(several, folder, monkeypatch):
+    first, second = several.farms
+    page, one, two = several.planner, first.account.number, second.account.number
+    several.go(ui.PLAN)
+    several.refresh()
+    assert rows(page.table)[0][1] == "No time set" and page.editor.isHidden()
+    page.add.click()
+    editor = page.editor
+    assert editor.block() == (schedule.WEEK, 1320, 120, "home") and not editor.isHidden() and page.coming.isHidden()
+    editor.whose.setCurrentIndex(editor.whose.findData(two))
+    editor.base.put("builder")
+    for button in editor.days.buttons[5:]:
+        button.click()
+    editor.end.put(90)
+    editor.tell()
+    assert editor.long.text() == "3 h 30 min each time, until the next day."
+    editor.keep.click()
+    assert second.cfg.plan == (("01234", 1320, 90, "builder"),) == saved(folder, two).plan and not first.cfg.plan and editor.isHidden()
+    several.refresh()
+    line = next(cells for cells in rows(page.table) if cells[0] == second.name)
+    assert line[1].endswith("Builder Base") and line[2] == "17.5" and second.due
+    # the same through the picture of the week: a press on a bar opens it, one beside it begins a new time there
+    page.turn(1)
+    assert "next week" in page.which.text() and len(page.week.bars[two]) == 10
+    n, bar = [one.key for one in page.week.players].index(two), page.week.bars[two][0]
+    press = lambda area: QTest.mouseClick(page.week, Qt.MouseButton.LeftButton, pos=area.center().toPoint())
+    page.week.resize(700, 500)
+    page.week.grab()
+    press(page.week._area(n, bar))
+    assert editor.old == (two, second.cfg.plan[0]) and not editor.remove.isHidden()
+    press(page.week._area(n, bar._replace(left=0.5, right=0.52)))
+    assert editor.old is None and editor.block() == ("0", 720, 960, "never" != second.cfg.builder and "builder" or "home")
+    editor.start.put(1330)
+    editor.keep.click()
+    assert "would play at two times at once" in editor.wrong.text() and len(second.cfg.plan) == 1
+    # an account whose game is not open has a schedule, too
+    monkeypatch.setattr(GameIn, "open", {1: GameIn.open[1]})
+    until(several, lambda: len(several.farms) == 1)
+    page.pick((two, page.week.bars[two][0].start))
+    editor.remove.click()
+    assert saved(folder, two).plan == () and saved(folder, two).walls is False
+
+
+def test_the_schedule_in_the_browser(several, folder):
+    first, second = several.farms
+    desk, one = several.desk, first.account.number
+    made = desk({"does": "plan", "ahead": 1, "key": one, "old": None, "block": ["0123456", 600, 660, "home"]})
+    assert first.cfg.plan == ((schedule.WEEK, 600, 660, "home"),) and "next week" in made["which"] and made["today"] < 0
+    mine = next(account for account in made["accounts"] if account["key"] == one)
+    assert len(mine["bars"]) == 7 and mine["plan"] == [["0123456", 600, 660, "home", "Every day, 10:00 AM to 11:00 AM, Home village"]]
+    json.dumps(made)
+    again = json.loads(json.dumps(mine["bars"][0]))[6]
+    desk({"does": "plan", "ahead": 0, "key": one, "old": [one, *again], "block": ["0", 600, 720, "builder"]})
+    assert first.cfg.plan == (("0", 600, 720, "builder"),)
+    for wrong in ({"block": ["0", 650, 700, "home"], "key": one}, {"block": ["0", 5, 9, "moon"], "key": one}, {"block": ["0", 5, 9, "home"], "key": 77},
+                  {"block": 5, "key": one}, {}, {"block": ["0", 5, 9, "home"], "key": one, "ahead": 99}, {"old": [one], "key": one}):
+        with pytest.raises(anywhere.Refused):
+            desk({"does": "plan", "ahead": 0, **wrong})
+    desk({"does": "plan", "ahead": 0, "old": [one, "0", 600, 720, "builder"], "block": None})
+    assert first.cfg.plan == ()
+
+
 def test_a_new_account_takes_the_settings_of_another(several):
     first, second = several.farms
     first.copy_from(Config(min_gold=900_000, deploy="all_sides", max_attacks=0))
     second.copy_from(Config())
     page = several.villages[second]
-    several.go(second, "Attack")
+    several.go(second, "Settings")
     several.refresh()
     assert [name for name, _ in second.models()] == [first.name] and not page.offer.isHidden() and not first.models()
     several.go(ui.CONTROL)
     several.refresh()
     assert several.control.cards[second].walls.text().startswith("New here.")
-    several.go(second, "Attack")
+    several.go(second, "Settings")
     next(button for button in page.offer.findChildren(QPushButton) if button.text() == first.name).click()
     assert (second.cfg.min_gold, second.cfg.deploy, second.cfg.max_attacks) == (900_000, "all_sides", 0)
     several.refresh()
@@ -1237,7 +1304,7 @@ def test_an_account_from_another_device(abroad):
     assert abroad.ask(does="set", name="min_gold", value=750_000, **me)[1]["one"]["settings"]["min_gold"] == 750_000
     assert first.cfg.min_gold == 750_000 != second.cfg.min_gold and abroad.villages[first].fields["min_gold"].value() == 750_000
     assert abroad.ask(does="set", name="min_gold", value=-5, **me) == (409, {
-        "problem": "\u201cGold, at least\u201d cannot be set to that."})
+        "problem": "\u201cAttack a base with this much gold or elixir\u201d cannot be set to that."})
     status, told = abroad.ask(does="start", number=1, whose=77)         # somebody has opened another account there
     assert status == 409 and told["problem"] == anywhere.OTHER and first.mode == "idle"
 
@@ -1431,12 +1498,12 @@ def test_the_builder_base_has_its_own_colours_and_dashboard(several, folder):
     page.bases.home.click()
     several.refresh()
     assert several.root.look is look.HOME and page.pages.currentWidget() is page.leaves[False, "Live"]
-    page.open_tab("Attack", builder=True)
+    page.open_tab("Settings", builder=True)
     several.refresh()
-    assert several.root.look is look.FORGE and page.pages.currentWidget() is page.leaves[True, "Attack"]
+    assert several.root.look is look.FORGE and page.pages.currentWidget() is page.leaves[True, "Settings"]
     first.use(builder="never")                              # while the player sets something, the page does not jump away
     several.refresh()
-    assert page.pages.currentWidget() is page.leaves[True, "Attack"] and not first.there
+    assert page.pages.currentWidget() is page.leaves[True, "Settings"] and not first.there
     second.use(builder="only")
     first.use(builder="only")
     several.go(ui.CONTROL)
@@ -1449,22 +1516,21 @@ def test_start_farms_in_the_base_that_is_shown(several, folder):
     several.go(first)
     page, begun = several.villages[first], []
     first.start = lambda *_: begun.append(first.cfg.builder)
-    page.open_tab("Time", builder=True)
+    page.open_tab("Settings", builder=True)
     page.start.click()
     assert begun == ["only"] and first.there and second.cfg.builder == "never"
-    page.open_tab("Time", builder=False)
+    page.open_tab("Settings", builder=False)
     page.start.click()
     assert begun == ["only", "never"] and not first.there
-    # both bases show the daily plan of the account, and the same field on the other page goes along
+    # both bases show the schedule of the account, and the same field on the other page goes along
     there = {name: one for name, one in page.shared if one is not page.fields[name]}
-    there["daily"].click()
-    assert first.cfg.daily and page.fields["daily"].isChecked()
-    page.fields["daily"].click()
-    assert not first.cfg.daily and not there["daily"].isChecked()
-    page.fields["daily"].click()
+    there["stop_walls"].click()
+    assert first.cfg.stop_walls and page.fields["stop_walls"].isChecked()
+    page.fields["stop_walls"].click()
+    assert not first.cfg.stop_walls and not there["stop_walls"].isChecked()
+    first.use(plan=NIGHTLY)
     several.refresh()
-    assert page.plans[True].text().endswith("It starts in your home village, where you last pressed Start.")
-    assert "It starts in" not in page.plans[False].text()
+    assert page.plans[True][0].text() == page.plans[False][0].text() == "Every day, 10:00 PM to 7:00 AM, Home village"
     # each base has its own time limit
     first.use(builder="only", max_minutes=60, builder_minutes=120)
     assert first.cfg.longest == 120 and Config(max_minutes=60, builder_minutes=120).longest == 60

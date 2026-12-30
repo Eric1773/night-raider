@@ -132,15 +132,17 @@ def test_does_nothing_that_the_page_has_given_up(monkeypatch):
 # --- settings ---------------------------------------------------------------------------------------------------------
 def test_every_setting_goes_through_as_it_is():
     plain = Config()
-    for name in SETTINGS:
-        assert right(name, getattr(plain, name)) == getattr(plain, name)
+    for name, one in SETTINGS.items():
+        assert right(name, one.of(plain))[name] == getattr(plain, name)
+    assert right("min_gold", 700_000) == {"min_gold": 700_000, "min_elixir": 700_000}
+    assert right("resume_minutes", True) == {"resume_minutes": 1} and right("resume_minutes", False) == {"resume_minutes": 0}
     json.dumps(anywhere.settings())
 
 
 @pytest.mark.parametrize("name, value", [
     ("min_gold", -1), ("min_gold", 10 ** 9), ("min_gold", "5"), ("min_gold", True), ("min_gold", None), ("min_gold", float("nan")),
-    ("walls", 1), ("deploy", "nowhere"), ("daily_at", 1440), ("daily_at", 2.5e9), ("order", "walls"), ("order", "walls " * 5),
-    ("first", "x" * 501), ("first", 5), ("builder", "only"), ("goal", 5), ("discord", "x"), (None, 1), ("__class__", 1)])
+    ("walls", 1), ("deploy", "nowhere"), ("plan", []), ("daily", True), ("order", "walls"), ("spells", True),
+    ("deploy", "one_side"), ("resume_minutes", 5), ("builder", "only"), ("goal", 5), ("discord", "x"), (None, 1), ("__class__", 1)])
 def test_refuses_what_no_field_would_take(name, value):
     with pytest.raises(Refused):
         right(name, value)

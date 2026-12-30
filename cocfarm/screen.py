@@ -878,16 +878,34 @@ def night_window_open(image, words: list[Word]) -> bool:
 def night_wall_window(image, words: list[Word], price: int, kind: str) -> tuple[float, float] | None:
     """Where to pay, if this is the window to upgrade walls in the Builder Base for exactly this price in its gold or elixir.
     Its only button is green and has no word on it, just the price with a coin or a drop behind it."""
-    if not night_window_open(image, words) or "gem" in " ".join(w.key for w in words) \
-            or not any(w.key.startswith("wall") and w.x < 0.45 and 0.17 < w.y < 0.3 for w in words):
+    if not any(w.key.startswith("wall") and w.x < 0.45 and 0.17 < w.y < 0.3 for w in words):
+        return None
+    pays = night_payment(image, words)
+    return pays[2] if pays and pays[:2] == (price, kind) else None
+
+
+def night_payment(image, words: list[Word]) -> tuple[int, str, tuple[float, float]] | None:
+    """(price, kind of loot, where to pay) in that window, whatever it is about."""
+    if not night_window_open(image, words) or "gem" in " ".join(w.key for w in words):
         return None
     costs = _prices([w for w in words if 0.4 < w.x < 0.6 and 0.77 < w.y < 0.86])
-    if len(costs) != 1 or _number(costs[0].text) != price:
+    if len(costs) != 1:
         return None
     cost = costs[0]
     end = cost.x + cost.w / 2 + 0.003
     green = share(image, (cost.x - cost.w / 2, cost.y - 0.03, end, cost.y + 0.03), (35, 62), saturation=90, value=120) > 0.3
-    return (cost.x + 0.015, cost.y) if green and _money(image, end, end + 0.05, cost.y) == kind else None
+    kind = _money(image, end, end + 0.05, cost.y)
+    return (_number(cost.text), kind, (cost.x + 0.015, cost.y)) if green and kind else None
+
+
+def night_subject(words: list[Word]) -> tuple[str, int] | None:
+    """What that window is about, by the name at its top left, and the level that it would have."""
+    level = re.search(r"upgradetolevel(\d+)", _together([w for w in words if 0.3 < w.x < 0.7 and 0.08 < w.y < 0.19]))
+    names = [w for w in words if w.x < 0.45 and 0.17 < w.y < 0.3 and sum(c.isalpha() for c in w.text) > 2]
+    if not level or not names:
+        return None
+    top = min(w.y for w in names)
+    return " ".join(w.key for w in sorted(names, key=lambda w: w.x) if w.y < top + 0.02), int(level[1])
 
 
 def _red_x(image, x: float, y: float) -> bool:

@@ -7,7 +7,8 @@ import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .config import DAILY, Config, put, understood
+from . import comeback
+from .config import DAILY, Config, put, simple, understood
 from .screen import MOST_LEVEL, alike, another_player
 
 
@@ -20,6 +21,10 @@ class Account:
     also: list = field(default_factory=list)        # other numbers that it had by mistake: they are in the log
     window: str = ""            # who plays in the window of the game in which it was last open
     last_wall: int = 0          # what its last walls cost, once none was left to upgrade. 0: there are some, or nobody knows
+    notes: dict = field(default_factory=dict)       # by base, when the upgrades are done that are under way: see comeback.py
+
+    def __post_init__(self):
+        self.notes = comeback.understood(self.notes)
 
     def is_another(self, player) -> bool:
         return another_player((self.level, self.name), player)
@@ -93,7 +98,7 @@ class Accounts:
         """The settings of this account, or None if it has none yet. A setting that is new since its last run is as in a new
         installation, not as it is for another account. One that this version does not know is left out."""
         try:
-            return Config(**understood(Config, account.settings))
+            return simple(Config(**understood(Config, account.settings)))
         except (TypeError, ValueError):
             return None                             # none, or one with a mistake
 
@@ -110,6 +115,12 @@ class Accounts:
                 account.last_wall = price
                 self._save()
 
+    def note(self, account: Account, base: str, note: dict) -> None:
+        """What is under way in this base."""
+        with self.lock:
+            account.notes = {**account.notes, base: note}
+            self._save()
+
     def bring_along(self, before: dict) -> Config:
         """Up to version 1.12, all accounts had the same times of the day, which are in `before`, with all settings of the
         account shown last. Returns the settings for a window whose account is not known yet."""
@@ -121,7 +132,7 @@ class Accounts:
             if times:
                 self._save()
         try:
-            return Config() if any(account.settings for account in self.all) else Config(**before)
+            return Config() if any(account.settings for account in self.all) else simple(Config(**before))
         except (TypeError, ValueError):
             return Config()                         # with a mistake: the standard settings
 

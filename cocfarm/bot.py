@@ -2,12 +2,13 @@
 import time
 from dataclasses import replace
 
-from . import screen
+from . import schedule, screen
 from .accounts import Accounts
 from .battle import Armies, Battle
 from .builder import Builder
 from .buildlist import BuildList
 from .clan import Clan
+from .comeback import UNDER_WAY, Notes
 from .config import Config
 from .dates import time_of
 from .marks import Marks
@@ -54,7 +55,7 @@ class Bot:
     def __init__(self, game, reader, cfg, log=print, should_stop=lambda: False, clock=time.monotonic,
                  sleep=time.sleep, trace=lambda message: None, keep_picture=lambda name, image: None,
                  keep_record=lambda row: None, call=lambda message: None, accounts=None, time_is_up=lambda: False, spent=(0, 0),
-                 marks=None):
+                 marks=None, visit=None):
         self.game, self.reader, self.cfg, self.log = game, reader, cfg, log
         self.accounts, self.marks = accounts or Accounts(), marks or Marks()
         self.account = None             # whose village it is
@@ -86,6 +87,7 @@ class Bot:
         self.list = BuildList(self)
         self.walls, self.upgrades, self.looks = Walls(self), Upgrades(self), VILLAGE_LOOKS
         self.clan, self.builder = Clan(self), Builder(self)
+        self.notes = Notes(self, visit)
         self.uncollected, self.collected = True, [0, 0]     # gold and elixir from the mines and collectors
         self.collected_at = float("-inf")
         self.armies, self.battle = Armies(), None       # the battle that it has begun, until it is over
@@ -356,6 +358,10 @@ class Bot:
                     continue
                 if reason := self.over():
                     raise Stop(reason)
+                if self.notes.saving and self.upgrades.all_full:
+                    self.rest_for_upgrade()
+                    self.looks, self.uncollected, last_state, known_at = VILLAGE_LOOKS, True, None, self.clock()
+                    continue
                 if self.cfg.rest_full and self.upgrades.nothing_to_gain:
                     self._take_a_break()
                     last_state, known_at = None, self.clock()
@@ -440,6 +446,18 @@ class Bot:
             self.rested, self.break_began = self.idle, None
         self.looks, self.uncollected, self.lost = VILLAGE_LOOKS, True, 0
 
+    def rest_for_upgrade(self) -> None:
+        """Both storages are full, and the upgrade is not done yet for which it has filled them."""
+        until = self.notes.visit + 60
+        back = time_of(until)
+        self.log(f"Both storages are full, ready for the next upgrade. I wait until {back}, when a builder is free again.")
+        self.break_began = self.clock()
+        try:
+            self.rest(max(0, until - time.time()) / 60, f"Waits until {back}, storages full")
+        finally:
+            self.rested, self.break_began = self.idle, None
+        self.lost = 0
+
     def _take_the_boat(self) -> None:
         """The player left the game in the Builder Base. Zoomed out, the boat to the village is just above the picture."""
         if self.boats == BOAT_LIMIT:
@@ -489,7 +507,7 @@ class Bot:
         if done is None:
             return self._not_yet()
         self.looks = 0
-        return done
+        return self.notes.write(schedule.HOME, self.upgrades, self.stored) or done
 
     def _not_yet(self) -> bool:
         """After a battle, the numbers of the village show up later than its buttons. So it looks again, a little later each time."""
@@ -529,6 +547,7 @@ class Bot:
         self.walls.forget()
         self.walls.recall(account.last_wall)
         self.upgrades.forget()
+        self.notes.forget()
         self.clan.forget()
         self.builder.forget()
         if self.stranger:
@@ -594,7 +613,7 @@ class Bot:
         """Why the run has to end by the clock, if it does."""
         if self.time_is_up():
             return "It is time to stop, as you have set."
-        limit = 0 if self.cfg.planned(time.time()) else self.cfg.longest * 60
+        limit = 0 if self.notes.visit is not None or self.cfg.planned(time.time()) else self.cfg.longest * 60
         return "Reached the time limit." * bool(limit and self.clock() - self.started + self.spent[1] >= limit)
 
     def ends_now(self) -> str:
@@ -608,6 +627,11 @@ class Bot:
             return ENOUGH
         if c.max_attacks and self.attacks + self.spent[0] >= c.max_attacks:
             return "Reached the attack limit."
+        if self.notes.visit is not None:                # it goes when nothing more can begin, and not before
+            if self.notes.over(self.upgrades):
+                self.notes.leave(schedule.HOME, self.upgrades, have)
+                return UNDER_WAY
+            return self._late()
         if c.stop_walls and c.walls and self.walls.finished:
             return "No wall is left to upgrade."
         if c.stop_at_gold and c.stop_at_elixir and have and have[0] >= c.stop_at_gold and have[1] >= c.stop_at_elixir:

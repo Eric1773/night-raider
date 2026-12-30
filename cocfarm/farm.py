@@ -3,25 +3,20 @@ import math
 import time
 from dataclasses import fields, replace
 
-from . import limits, reports, screen
+from . import comeback, limits, reports, schedule, screen
 from .accounts import Account
-from .config import DAILY, Config
-from .dates import DAY, day_of, time_of
+from .bot import ENOUGH, STOPPED
+from .config import Config
+from .dates import DAY, day_of, soon, time_of
 from .history import Sum, amount, night, total
 from .look import ENDS, IDLE, LIVE, WAITS
 from .session import Session, player_in
 from .upgrades import nice
 
 HOUR = 3600
+SOON = 60                       # seconds
+PLACES = {schedule.HOME: "your home village", schedule.BUILDER: "the Builder Base"}
 RAID = 600                      # seconds from one attack in the Builder Base to the next, at most, that count as busy there
-
-
-def next_time(minutes: int) -> float:
-    """The next moment at which the clock shows this time of day, in minutes since midnight."""
-    now = time.time()
-    day = time.localtime(now)
-    times = [time.mktime((day.tm_year, day.tm_mon, day.tm_mday + later, *divmod(minutes, 60), 0, 0, 0, -1)) for later in (0, 1)]
-    return next(at for at in times if at > now)
 
 
 def lasting(seconds: float) -> str:
@@ -69,8 +64,12 @@ class Farm:
         self.session, self.cfg, self.address = session, cfg, address
         self.account: Account | None = None             # whose settings they are
         self.edition, self.looked, self.due = 0, 0.0, None      # `due`: when it starts by itself the next time
+        self.leaves = None                              # the start for which it leaves the other base
+        self.quiet = time.time() + SOON                 # it does not come back for upgrades before that
+        self.visiting, self.began, self.paces, self.paced = False, 0.0, {}, None    # it farms for such a visit; what an hour brings, and when it saw that
         self.past: list[tuple[str, str]] = []           # what happened there: (time, message)
         self.raids, self.carts, self.night_walls = [], 0, 0     # its attacks in the Builder Base, the elixir from the cart there, walls
+        self.night_upgrades = []                        # and other upgrades: (time, what, what it cost)
         self.earlier, self.times = Sum(), (0, 0)        # what the runs before this one have brought, and when: look_back()
         self.recognise()
 
@@ -111,6 +110,9 @@ class Farm:
     # --- its settings --------------------------------------------------------------------------------------------
     def use(self, **new) -> None:
         """The player has changed these settings. They count at once, also while the bot is farming."""
+        if new.get("auto") and not self.cfg.auto:       # then it does all there is to do. The player can switch some of it off again
+            new = dict.fromkeys(comeback.ALL_OF_IT, True) | new
+            self.quiet = time.time() + SOON
         cfg = replace(self.cfg, **new)
         if cfg == self.cfg:
             return
@@ -138,8 +140,10 @@ class Farm:
             cfg = replace(cfg, builder="never")
         before, self.cfg = self.cfg, cfg
         self.edition += 1
-        if any(getattr(before, name) != getattr(cfg, name) for name in DAILY) or self.edition == 1:
+        if before.plan != cfg.plan or self.edition == 1:
             self.plan()
+        elif before.builder != cfg.builder:
+            self._until()
         self.report()
 
     def report(self) -> None:
@@ -151,28 +155,91 @@ class Farm:
     # --- when it farms --------------------------------------------------------------------------------------------
     def plan(self) -> None:
         """When it starts and stops by itself the next time."""
-        self.due = next_time(self.cfg.daily_at) if self.cfg.daily else None
-        self.session.until = next_time(self.cfg.daily_until) if self.cfg.daily_stop else None
+        comes = schedule.following(self.cfg.plan, time.time())
+        self.due, self.leaves = comes and comes.start, None
+        self._until()
+
+    def _until(self) -> None:
+        self.session.until = schedule.ends(self.cfg.plan, time.time(), self.cfg.base)
 
     def on_time(self) -> None:
         """Start if it is the time for it. An hour later is too late: the PC was asleep. If it farms already, it goes on, and
-        its limits count from now on. So a run that was started in the afternoon does not end in the middle of the night."""
+        its limits count from now on. So a run that was started in the afternoon does not end in the middle of the night. If it
+        farms in the other base, it stops there after its battle, and then starts where it is to be now."""
         now, s = time.time(), self.session
+        if self.visiting and not s.busy:
+            self._has_left(now)
         if s.until and now >= s.until and not s.busy:
-            s.until = next_time(self.cfg.daily_until)   # it has stopped, or there was nothing to stop
+            self._until()                               # it has stopped, or there was nothing to stop
+        if self.come_back(now):
+            return
         if self.due is None or now < self.due or s.mode in ("checking", "stopping") or s.busy and s.last_one:
             return                                      # if it is about to end, it starts right after that
-        late, self.due = now - self.due > HOUR, next_time(self.cfg.daily_at)
-        if not s.busy and not late:
+        due, comes = schedule.on(self.cfg.plan, self.due), schedule.following(self.cfg.plan, now)
+        late = due is None or now - self.due > HOUR or now >= due.end
+        if self.mode == "running" and not late and due.base != self.cfg.base:
+            if self.leaves != self.due:
+                self.leaves = self.due
+                s.log(f"It is time for {PLACES[due.base]}. I go there after this battle.")
+            s.until = self.due
+            return
+        before, self.due = self.due, comes and comes.start
+        if late:
+            return
+        if not s.busy:
+            self.use(builder="only" if due.base == schedule.BUILDER else "never")
             self.start(on_time=True)
-        elif not late and self.mode == "running":
-            s.log("It is time for the daily run, so I farm on. The limits count from now on.")
+        elif self.mode == "running" and due.base == self.cfg.base and not self.cfg.planned(before - 1):
+            s.log("It is time by your schedule, so I farm on. The limits count from now on.")
             s.bot.start_over()
 
-    def start(self, on_time: bool = False, spent=(0, 0)) -> None:
+    def visits(self) -> list[comeback.Visit]:
+        """When it comes back by itself for upgrades, the next time first."""
+        if not self.cfg.auto or not self.account:
+            return []
+        return [one._replace(start=max(one.start, self.quiet)) for one in comeback.visits(self.account.notes, self.cfg, self.paces, time.time())]
+
+    def next_start(self) -> tuple[float, str] | None:
+        """(when it starts by itself the next time, in which base)"""
+        comes = [(one.start, one.base) for one in self.visits()[:1]]
+        if self.due:
+            comes.append((self.due, schedule.on(self.cfg.plan, self.due).base))
+        return min(comes, default=None)
+
+    def come_back(self, now: float) -> bool:
+        """Start for an upgrade that is done soon. The times of the schedule come first."""
+        if self.session.busy or schedule.on(self.cfg.plan, now) or self.due and self.due <= now or not (coming := self.visits()):
+            return False
+        one = coming[0]
+        if one.start > now:
+            return False
+        self.use(builder="only" if one.base == schedule.BUILDER else "never")
+        self.session.log(f"{one.what} is done {soon(one.until)}. I fill both storages for the next upgrade until then." if one.until > now
+                         else f"{one.what} is done, so I start the next upgrade." if one.what else "I look which upgrades can begin.")
+        self.began, self.visiting = self.session.started, True
+        self.start(on_time=True, visit=one.until)
+        return True
+
+    def _has_left(self, now: float) -> None:
+        """Such a visit is over. If the player has ended it, or something went wrong, it does not come back at once."""
+        s, self.visiting = self.session, False
+        self.quiet = now + SOON
+        if s.reason in (STOPPED, ENOUGH) or s.started == self.began:
+            self.quiet = now + HOUR
+        elif s.reason != comeback.UNDER_WAY:
+            if self.account and (s.bot is None or s.bot.problem):
+                note = self.account.notes.get(self.cfg.base)
+                s.accounts.note(self.account, self.cfg.base, comeback.written(note, {}, None, now, problem=True))
+            return
+        if coming := self.visits():
+            s.log(f"{coming[0].what or "The next look"}{" is done " + soon(coming[0].until) if coming[0].until else ""}. "
+                  f"I come back {soon(coming[0].start)}.")
+
+    def start(self, on_time: bool = False, spent=(0, 0), visit: float | None = None) -> None:
         if not self.session.busy:
             self.report()
-            self.session.start(self.cfg, on_time, spent)
+            self._until()
+            self.session.start(self.cfg, on_time, spent, visit)
 
     def stop(self) -> None:
         self.session.stop()
@@ -212,7 +279,7 @@ class Farm:
         each = gold / len(raids) if raids else 0, self.carts / len(raids) if raids else 0
         return {"attacks": len(raids), "percent": sum(percents) / max(1, len(percents)), "raids": raids,
                 "stars": sum(stars) / len(stars) if stars else None, "perfect": percents.count(200), "gold": gold,
-                "elixir": self.carts, "walls": self.night_walls, "an_hour": (gold - raids[0][3]) / busy * HOUR if busy > 60 else 0,
+                "elixir": self.carts, "walls": self.night_walls, "upgrades": self.night_started(), "an_hour": (gold - raids[0][3]) / busy * HOUR if busy > 60 else 0,
                 "seconds": self.earlier.seconds + self.seconds, "stored": stored, "filled": filled,
                 "to_go": tuple(to_go(*those) for those in zip(stored, filled, each))}
 
@@ -264,7 +331,10 @@ class Farm:
         self.raids = [one for run in both for one in run.raids]
         self.carts = sum(row[4] for run in both for row in run.nights)
         self.night_walls = sum(row[1] for run in both for row in run.night_walls)
+        self.night_upgrades = [one for run in both for one in run.night_upgrades]
         self.times = (before[0].start, before[-1].end) if before else (began, began)
+        if self.cfg.auto and self.account and time.time() - (self.paced or 0) > SOON:
+            self.paces, self.paced = schedule.paces(runs, self.account.number), time.time()
 
     def results(self) -> dict:
         """The numbers since it began to farm, or of the last time that it did."""
@@ -306,6 +376,17 @@ class Farm:
                 * bool(there.stars) + f"{there.gold:,} builder gold" + f", {there.elixir:,} builder elixir" * bool(there.elixir)
                 + f", {reports.count(there.walls.built, "wall", "walls")} upgraded" * bool(there.walls.built) + "." + f" Now it does not attack there any more: {there.held}" * bool(there.held))
 
+    def night_started(self) -> str:
+        """The upgrades that it has started in the Builder Base, the last one first."""
+        last = [f"{what} for {cost}" for _, what, cost in reversed(self.night_upgrades[-3:])]
+        more = len(self.night_upgrades) - len(last)
+        return f"Upgrades started: {", ".join(last)}" + f" and {more} more" * bool(more) + "." if last else ""
+
+    def held(self) -> str:
+        """Why it does not attack in the Builder Base any more."""
+        held = getattr(getattr(self.session.bot, "builder", None), "held", "")
+        return held[:1].upper() + held[1:] if self.there and held else ""
+
     def jobs(self) -> list[tuple[str, float]]:
         """(what a builder is working on, seconds left), the first to be done first, as far as the bot has seen it."""
         bot, now = self.session.bot, time.time()
@@ -316,8 +397,8 @@ class Farm:
         """How long this run still takes, or when the next one begins."""
         if ends := self.ends():
             return f"{lasting(ends[1])} left"
-        due = not self.farming and self.due
-        return f"Next run at {time_of(due)}" if due else ""
+        due = not self.farming and self.next_start()
+        return f"Next run {soon(due[0])}" if due else ""
 
     def ends(self) -> tuple[float, float] | None:
         """(the part of its time that is over, seconds left) if this run has a limit."""
@@ -325,12 +406,10 @@ class Farm:
         if not self.farming or not s.bot:
             return None
         gone, ends = self.spent[1], [s.until - now] if s.until else []
-        if cfg.longest and not cfg.planned(now):
-            whole, anew = cfg.longest * 60, self.due - now if self.due else math.inf    # then the limits count anew
-            if whole - gone < anew:
+        if cfg.longest and not self.visiting and not cfg.planned(now):
+            whole = cfg.longest * 60
+            if whole - gone < (self.due - now if self.due else math.inf):       # then the limits count anew
                 ends.append(whole - gone)
-            elif not cfg.daily_stop:
-                ends.append(anew + whole)
         if not ends:
             return None
         left = max(0, min(ends))

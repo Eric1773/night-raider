@@ -6,11 +6,14 @@ import cv2
 import numpy as np
 import pytest
 
-from cocfarm import screen
+from cocfarm import buildlist, screen
 from cocfarm.accounts import Accounts
 from cocfarm.config import Config
 from cocfarm.marks import Marks
+from cocfarm.walls import BAR
 from tests.fake_builder import BuilderGame
+from tests.fake_game import FakeGame
+from tests.fake_menu import ARMY, VILLAGE, Item
 from tests.playing import RICH, play
 
 
@@ -100,13 +103,17 @@ def test_stops_when_both_storages_are_full():
     _, reason = play(game, builder="only", builder_attacks=0, max_minutes=600)
     assert reason == "Both storages of the Builder Base are full." and game.night_gold == 700_000 and game.night_elixir == 1_300_000
     assert len(game.battles) < 12
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([50_000, 60],))
+    game.most, game.most_gold = 1_300_000, 700_000          # with walls to buy, it goes on
+    _, reason = play(game, builder="only", builder_attacks=8, max_minutes=600, builder_walls=True, builder_walls_keep=600_000)
+    assert reason == "8 attacks in the Builder Base done." and game.hall.upgraded
 
 
 @pytest.mark.parametrize("army", [{"mixed": True}, {"mixed": True, "army": (1,) * 4}])
 def test_with_another_army_it_does_not_start_a_second_battle(army, capsys):
     game = BuilderGame([RICH], **army)
     called = []
-    play(game, builder="between", max_attacks=2, call=called.append)
+    play(game, builder="between", builder_pekka=True, max_attacks=2, call=called.append)
     assert len(game.battles) == 1 and len(game.attacked) == 2 and "all Super P.E.K.K.As" in called[0]
     game = BuilderGame([RICH], **army)
     play(game, builder="between", builder_pekka=False, max_attacks=2)
@@ -187,7 +194,7 @@ def test_only_there_with_a_limit_and_another_army():
     _, reason = play(game, builder="only", builder_attacks=3, max_minutes=600)
     assert reason == "3 attacks in the Builder Base done." and len(game.battles) == 3
     game = BuilderGame([RICH], mixed=True)
-    bot, reason = play(game, builder="only", max_minutes=600)
+    bot, reason = play(game, builder="only", builder_pekka=True, max_minutes=600)
     assert bot.problem and "all Super P.E.K.K.As" in reason and len(game.battles) == 1 and not game.attacked
 
 
@@ -388,6 +395,7 @@ def test_started_there_it_attacks_at_once_for_the_account_of_this_window(player,
     accounts = Accounts()
     accounts.window = "Clash of Clans - Ember"
     known = accounts.meet((118, "Ember"))
+    monkeypatch.setattr("cocfarm.accounts.simple", lambda cfg: cfg)     # with a limit that only tests have
     accounts.keep(known, Config(builder="only", builder_attacks=2, max_minutes=600))
     accounts.beside().meet((61, "Moon"))                    # in another window
     accounts.open = None                                    # the app was started again
@@ -592,3 +600,89 @@ def test_comes_back_at_once_when_the_ship_was_pressed(monkeypatch, capsys):
     _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, accounts=of_ember())
     assert reason == "2 attacks in the Builder Base done." and game.trips == 1 and not game.attacked
     assert "I pressed the ship and not the elixir cart." in capsys.readouterr().out and not game.upgraded
+
+
+# --- upgrades there ---------------------------------------------------------------------------------------------------
+def night_menu():
+    """What the Build menu there can show, with what the bot must never press."""
+    return {VILLAGE: [Item("Archer Tower", busy=True), Item("Builder Hall", {"gold": 300_000}), Item("Battle Machine", {"elixir": 100_000}),
+                      Item("Battle Copter", {"elixir": 110_000}), Item("Giant Cannon", {"gold": 450_000}), Item("Wall x 9", {"gold": 400_000}),
+                      Item("Double Cannon", {"gold": 260_000}), Item("Firecrackers", {"gold": 250_000})],
+            ARMY: [Item("Raged Barbarian", {"elixir": 420_000}), Item("Sneaky Archer", {"elixir": 200_000})]}
+
+
+def upgrading(reader=None, builders=3, lab=1, menu=None, walls=(), battles=12, stuck=False, picks=False, **settings):
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_menu=menu or night_menu(), night_builders=builders, night_lab=lab,
+                       picks=picks, stuck_walls=stuck, night_walls=walls)
+    bot, _ = play(game, reader, builder="only", builder_attacks=battles, max_minutes=600,
+                  **{"builder_lab": True, "builder_buildings": True, **settings})
+    assert not game.attacked and not game.hall.offers
+    return game, bot, [name for name, _ in game.hall.started]
+
+
+@pytest.mark.parametrize("picks", [False, True])
+def test_starts_upgrades_there(picks, capsys):
+    game, bot, started = upgrading(picks=picks, battles=20)
+    out = capsys.readouterr().out
+    assert started.count("Raged Barbarian") + started.count("Sneaky Archer") == 1       # its laboratory does one at a time
+    those = [name for name in started if name not in ("Raged Barbarian", "Sneaky Archer")]
+    assert len(those) == 2 and set(those) <= {"Giant Cannon", "Double Cannon", "Firecrackers"}
+    assert game.hall.builders == 1 and bot.builder.upgrades.started == 3                # one stays free, and so do both heroes
+    assert all(f"Builder Base: started the upgrade of {name} for " in out for name in started) and " builder gold." in out
+    assert "Builders in the Builder Base: none is free for upgrades now. Your settings always keep 1 free." in out
+    assert "looks different" not in out and "did nothing" not in out and bot.upgrades_started == 0
+
+
+@pytest.mark.parametrize("builders", [0, 1])
+def test_the_last_builder_there_stays_free(builders):
+    game, _, started = upgrading(builders=builders)
+    assert len(started) == 1 and started[0] in ("Raged Barbarian", "Sneaky Archer") and game.hall.builders == builders
+
+
+def test_only_what_is_switched_on_there():
+    assert upgrading(builder_lab=False)[2] and not {"Raged Barbarian", "Sneaky Archer"} & set(upgrading(builder_lab=False)[2])
+    assert upgrading(builder_buildings=False)[2] in (["Raged Barbarian"], ["Sneaky Archer"])
+    assert not upgrading(builder_buildings=False, builder_lab=False)[2]
+
+
+def test_walls_there_wait_for_what_comes_first(capsys):
+    menu = {VILLAGE: [Item("Giant Cannon", {"gold": 700_000}), Item("Wall x 9", {"gold": 400_000})]}
+    game, bot, started = upgrading(menu=menu, builders=2, lab=0, walls=([400_000, 9],), battles=16, builder_walls=True)
+    out = capsys.readouterr().out
+    assert started == ["Giant Cannon"] and bot.builder.walls.built
+    before = out[:out.index("started the upgrade of Giant Cannon")]
+    assert "gold." not in "".join(line for line in before.splitlines() if "upgraded a wall" in line)        # those took elixir
+
+
+@pytest.mark.parametrize("picks", [False, True])
+def test_an_upgrade_there_that_does_not_begin_does_no_harm(picks, capsys):
+    game, bot, started = upgrading(stuck=True, picks=picks, lab=0)
+    out = capsys.readouterr().out
+    assert not started and len(game.battles) == 12 and out.count("Confirm did nothing for ") <= 3
+    assert not game.in_hall                             # all is closed again, and nothing selected
+
+
+def test_a_window_about_something_else_there(capsys):
+    menu = {VILLAGE: [Item("Giant Cannon", {"gold": 300_000}, asks="Builder Hall"), Item("Crusher", {"gold": 310_000}, new=True)]}
+    for picks in (False, True):
+        menu[VILLAGE][1].new = picks is False
+        game, _, started = upgrading(menu=menu, lab=0, picks=picks)
+        assert "Giant Cannon" not in started and len(game.battles) == 12
+        assert "the window is about something else" in capsys.readouterr().out
+
+
+def test_reads_the_menu_there(reader):
+    """With real character recognition."""
+    hall = FakeGame([RICH], menu=night_menu(), night="question", picks=True, builders=3, lab=1)
+    hall.listed = True
+    image = hall.grab()
+    cards = buildlist.cards(reader, image, screen.read_part(reader, image, buildlist.SIDE), night=True)
+    assert [(card.name, card.costs) for card in cards] == [
+        (item.name.lower(), item.costs) for item in night_menu()[VILLAGE] if item.costs and not item.name.startswith("Wall")]
+    hall.listed, hall.raised, hall.asks_there = False, Item("Giant Cannon", {"gold": 450_000}), False
+    image = hall.grab()
+    assert set(screen.pay_buttons(image, screen.read_part(reader, image, BAR), 450_000)) == {"gold"}
+    hall.asks_there = True
+    image = hall.grab()
+    words = reader.words(image)
+    assert screen.night_payment(image, words)[:2] == (450_000, "gold") and screen.night_subject(words) == ("giant cannon", 6)

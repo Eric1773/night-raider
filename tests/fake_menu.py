@@ -67,6 +67,8 @@ class Menu:
                     self.chosen = next(iter(item.costs.values()))
                 elif item.new:
                     self.placing, self.listed = True, False
+                elif self.picks and self.page == VILLAGE:
+                    self.raised, self.asks_there = item, False
                 else:
                     self.asking = item
 
@@ -103,6 +105,41 @@ class Menu:
             raise AssertionError("pressed the button for a hammer")
         elif not (0.12 < x < 0.88 and 0.04 < y < 0.95) or x > 0.86 and y < 0.11:
             self.asking = None
+
+    def tap_picked(self, x, y):
+        """The building that a card has selected, and the window that its button opens."""
+        item, ((kind, amount),) = self.raised, self.raised.costs.items()
+        if not self.asks_there:
+            if abs(x - 0.55) < 0.035 and abs(y - 0.8) < 0.06:
+                self.asks_there = True
+            elif y < 0.7:
+                self.raised = None
+        elif abs(x - 0.782) < 0.02 and abs(y - 0.137) < 0.03:
+            self.asks_there = False
+        elif abs(x - 0.503) < 0.07 and abs(y - 0.815) < 0.04 and not self.stuck:
+            assert self.builders > 0, f"nobody is free for {item.name}: the game would ask for gems"
+            self.builders, item.busy, self.asks_there = self.builders - 1, True, False
+            self.have[kind] -= amount
+            self.started.append((item.name, dict(item.costs)))
+
+    def draw_picked(self, d, text, price, red_x, font, w, h):
+        item, ((kind, amount),) = self.raised, self.raised.costs.items()
+        name = item.asks or item.name.split(" x ")[0]
+        text(f"{name} (Level {item.level})", 0.5 * w, 514)
+        if not self.asks_there:
+            for at, label in ((0.46, "Info"), (0.55, "Upgrade")):
+                d.rectangle(((at - 0.036) * w, 0.74 * h, (at + 0.036) * w, 0.865 * h), (120, 112, 96), (30, 30, 30))
+                text(label, at * w, 604, 18)
+            price(amount, kind, 0.55 * w - 8, 547, 14)
+            return
+        d.rectangle((0.2 * w, 0.09 * h, 0.8 * w, 0.9 * h), (225, 220, 210))
+        text(f"Upgrade to level {item.level + 1}?", 0.478 * w, 0.137 * h)
+        red_x(0.782 * w, 0.137 * h, 40)
+        text(name, 0.322 * w, 0.222 * h, 20)
+        text("Hitpoints: 1 600+300", 0.579 * w, 0.237 * h, 18)
+        d.rectangle((0.42 * w, 0.77 * h, 0.585 * w, 0.86 * h), (130, 210, 60))
+        text(f"{amount:,}".replace(",", " "), 0.487 * w, 0.813 * h, 28)
+        d.ellipse((0.547 * w, 0.79 * h, 0.571 * w, 0.837 * h), COLOURS[kind], (0, 0, 0))
 
     def laboratory(self):
         """What its counter says."""

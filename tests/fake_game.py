@@ -72,6 +72,7 @@ class FakeGame(Menu):
     `boat`: the player left the game in the Builder Base, and this is where the boat to the village is, once the map is zoomed
     out and moved down. `between`: how many cards without a counter are between the troops and the spells. `reach`: how far the map of a battle can be moved up, as a part of the picture. `fee`: the gold that
     `gold_only`: the prices of walls that cannot be paid with elixir.
+    `picks`: a card of the Build menu only selects its building. It has an Upgrade button, and that opens a window like that of a wall.
     `night`: the wall window of the Builder Base. For several walls: "question", "window", or "at once" without asking.
     each base costs which it shows. `most`: what fits into each storage. `lost`: the price of a wall that costs more than there
     is cannot be read. `bored`: after so many seconds without a press the game wants to be loaded again. `lag`: seconds until the picture shows what a press has done. `slides`: seconds that a new page takes
@@ -86,7 +87,8 @@ class FakeGame(Menu):
                  why="Connection lost", behind="battle", rival="", leaves=0, smudge=0, glint=0, away=None, sale=False,
                  alone=False, selects=99, smeared=False, rings=False, war=False, cut=None, players=(), spells=(5, 1),
                  elsewhere=None, between=2, menu=None, lab=0, pets=0, dark_elixir=305_020, ores=(0, 0, 0), reduced=False, boat=None,
-                 reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0, castle="", night="", gold_only=()):
+                 reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0, castle="", night="", gold_only=(), picks=False):
+        self.picks, self.raised = picks, None
         self.night, self.gold_only = night, gold_only
         self.castle, self.letter, self.requests, self.presses = castle, False, [], 0
         self.most, self.lost, self.bored, self.last, self.between = most, lost, bored, 0.0, between
@@ -302,6 +304,9 @@ class FakeGame(Menu):
             return True
         if self.asking:
             self.tap_window(x, y)
+            return True
+        if self.raised and not self.listed:
+            self.tap_picked(x, y)
             return True
         if self.placing:
             raise AssertionError("tapped the village while a new building waits for its place")
@@ -636,6 +641,8 @@ class FakeGame(Menu):
                         text(name, x * W, y * H, 18)
         if self.asking:
             self.draw_window(*tools)
+        if self.raised and not self.listed:
+            self.draw_picked(*tools)
         if self.window and self.night:
             amount, kind = self.window
             d.rectangle((0.2 * W, 0.09 * H, 0.8 * W, 0.9 * H), (225, 220, 210))

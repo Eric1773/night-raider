@@ -87,6 +87,11 @@ QLabel, QScrollArea, #clear {{ background: transparent; border: 0; }}
 #segment:hover {{ color: {INK}; }}
 #segment:checked {{ color: #FFFFFF; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #6D35F0, stop:1 #9A4DF5); }}
 #segment:focus {{ border: 1px solid {LILAC}; }}
+#day {{ font-family: {TITLES}; font-size: 13px; font-weight: 500; color: {MUTED}; background: {FIELD}; border: 1px solid #3A2C6B;
+        border-radius: 4px; padding: 6px 2px; }}
+#day:hover {{ color: {INK}; border-color: #5D45AB; }}
+#day:checked {{ color: #FFFFFF; background: #6D35F0; border-color: #9A4DF5; }}
+#day:focus {{ border-color: {CYAN}; }}
 QLineEdit, QTimeEdit, QComboBox {{ font-family: {TITLES}; font-size: 14px; font-weight: 500;
         background: {FIELD}; border: 1px solid #3A2C6B; border-radius: 4px; padding: 6px 9px;
         selection-background-color: {VIOLET}; selection-color: #FFFFFF; }}

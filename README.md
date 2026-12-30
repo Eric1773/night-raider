@@ -13,26 +13,28 @@ It changes nothing in the files of the game and never asks for a password.
 
 - It looks for bases with as much gold and elixir as you ask for and drops your whole army all around the base, or on the
   side closest to the elixir storages. It casts spells where the troops fight, and leaves when a new battle would bring more.
-- Between two attacks it puts the loot into upgrades, in the order you choose: heroes, laboratory, buildings, walls and pets,
-  and hero equipment with ores. You can name the ones to start with, such as Archer or Army Camp. As many builders stay free
-  as you want, and as much loot. It never spends gems. It buys walls four at a time, which takes as long as one, and says how
-  many are left and how long they take. Once none is left, all your builders can work, if you want that. Once an hour it also
+- Between two attacks it puts the loot into the upgrades you choose, in this order: heroes, laboratory, buildings, walls and pets,
+  and hero equipment with ores. It never spends gems. It buys walls four at a time, which takes as long as one, and says how
+  many are left and how long they take. One builder always stays free. Once an hour it also
   empties the mines, collectors and drills.
-- It can attack in the Builder Base instead: press Start on the page of that base. It does so with an army of Super P.E.K.K.As: all around both bases, four
+- It can attack in the Builder Base instead: press Start on the page of that base. It uses the army that is loaded there: all around both bases, four
   times as fast once the game offers that, and it empties the elixir cart between the attacks. It stops when both storages there are full,
-  after the time or the attacks you set, or when no wall is left. It can turn the loot there into walls. The Builder Base has
-  all of its settings for itself: how to attack, what to buy and how long. It also has a dashboard of its own: how full both
+  after the time you set, or when no wall is left. It can turn the loot there into walls, buildings and upgrades of the Star Laboratory, with one builder always free.
+  It has a dashboard of its own: how full both
   storages are and after how many attacks they will be, the stars, and what each attack has destroyed. The window turns from
   black and purple to orange there, so one look tells you which base you see.
 - It farms on up to four accounts at once, when the game is open in a window for each. One page controls them all: it shows
   every village live and the loot of each battle of the last hour, starts and stops all of them or just one, and counts what
   they bring, over a whole night. While you play in one of the windows, the bot waits in the others, and then goes on with
   the battles there.
-- Every account has all of its settings for itself. A table shows them side by side, and only what you change in its column
+- There are only 20 settings, on one page for each base. The bot decides the rest by itself. Every account has its own. A table shows them side by side, and only what you change in its column
   "All" is changed for all of them.
-- It can start and stop each account every day at the times you set, and farms from the one to the other. A run that you start
-  yourself can end after a number of attacks, after a time, at full storages or when no wall is left. Or it takes a break while
-  your storages are full, and goes on when a builder can work on something new. It loads the game again when the connection is
+- Each account has a schedule: on which days, from when to when, and in which of its two bases it plays. The page Schedule shows
+  the week of all accounts, what they have played, what comes, and what that brings in a month if it goes on like that.
+- An account can play by itself: it starts all upgrades that it can, notes when each of them is done, and leaves. It comes back early
+  enough to fill both storages by then, about an hour before, starts the next ones, and puts what is left into walls. The games
+  have to stay open for that.
+- A run that you start yourself can end after a time, when your storages have as much as you want, or when no wall is left. It loads the game again when the connection is
   lost.
 - It opens in the browser of any other device, if you want that: scan a code, and there are the game as it looks now, the
   numbers, the log, start and stop, and all settings. The way there goes through a free tunnel of Cloudflare, and only the

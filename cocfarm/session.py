@@ -9,6 +9,7 @@ from collections import deque
 from . import VERSION, reports, screen
 from .accounts import Accounts
 from .bot import ENOUGH, STOPPED, Bot
+from .comeback import UNDER_WAY
 from .config import DATA, Config
 from .history import History, total
 from .marks import Marks
@@ -202,9 +203,9 @@ class Session:
         made.window, made.title = window, title
         return made
 
-    def start(self, cfg: Config, on_time: bool = False, spent=(0, 0)) -> None:
+    def start(self, cfg: Config, on_time: bool = False, spent=(0, 0), visit: float | None = None) -> None:
         """`on_time`: nobody has pressed Start, it is the time of day for it. So nobody may see that the game is not open.
-        `spent`: attacks and seconds of the run that goes on with this one."""
+        `spent`: attacks and seconds of the run that goes on with this one. `visit`: see comeback.Notes."""
         def job():
             stay_awake(True)
             if on_time:
@@ -223,7 +224,7 @@ class Session:
             reader = self.reader()
             self.bot = Bot(game, reader, cfg, self.log, lambda: self._stop.is_set() or key_pressed(),
                            trace=self.trace, keep_picture=self.keep_picture, keep_record=self.keep_record,
-                           call=self._call, accounts=self.accounts, time_is_up=self._time_is_up, spent=spent, marks=Marks(DATA / "marks"),
+                           call=self._call, accounts=self.accounts, time_is_up=self._time_is_up, spent=spent, marks=Marks(DATA / "marks"), visit=visit,
                            **self._options)
             if self.mode == "starting":
                 self.mode = "running"
@@ -234,7 +235,7 @@ class Session:
             except RuntimeError as error:
                 self._report_end(str(error), call=True)
                 raise
-            self._report_end(self.last, call=reason not in (STOPPED, ENOUGH))
+            self._report_end(self.last, call=reason not in (STOPPED, ENOUGH, UNDER_WAY))
             if self.bot.problem:
                 self.keep_picture("last_problem.png", self.bot.frame)
         self._launch("starting", job)

@@ -45,12 +45,13 @@ class BuilderGame(FakeGame):
     `blocks`: seconds that the page before the search shows a countdown, after a battle that was cut off. A press beside it closes it.
     `asks`: how it asks about several walls, see `night` in fake_game. `stuck_walls`: to pay for one does nothing. `gold_only`: see there.
     `night_walls`: [price, how many] per level, of the walls there. `night_builders`: how many are free there.
+    `night_menu`, `night_lab`, `picks`: the Build menu there with all its pages, see fake_menu, and `picks` in fake_game.
     `far`: the map shows its second part, from which no drag leads to the cart. `few`: with less elixir than that, its bubble has axes."""
 
     def __init__(self, bases, army=(1,) * 6, mixed=False, more=2, survive=3, machine=True, small=False, strength=0.6, closed=(), day=(0, 8),
                  hides=False, dark=False, plain=False, drift=0.0, nowhere=False, wants="", returns=False, starts_there=False, gap=5,
                  button="Find Now!", greets="", notice="", reloads_there=False, icons=False, middle=(0.5, 0.42),
-                 night_walls=(), blocks=0, hangs_there=0, asks="question", stuck_walls=False, gold_only=(), night_builders=1, far=False, few=300_000, **others):
+                 night_walls=(), blocks=0, hangs_there=0, asks="question", stuck_walls=False, gold_only=(), night_builders=1, night_menu=None, night_lab=0, picks=False, far=False, few=300_000, **others):
         super().__init__(bases, boat=(0.787, 0.36), **others)
         self.state = "builder base" if starts_there else "home"
         self.camps, self.mixed, self.more, self.survive = list(army), mixed, more, survive
@@ -70,14 +71,16 @@ class BuilderGame(FakeGame):
         self.quits = False                                  # it asks whether to quit
         self.night_gold, self.night = 200_000, None         # the battle that is on
         # its Build list and its walls are as in the village
-        self.hall = FakeGame(bases, walls=night_walls, builders=night_builders, night=asks, stuck=stuck_walls, gold_only=gold_only) if night_walls else None
+        self.hall = FakeGame(bases, walls=night_walls, builders=night_builders, night=asks, stuck=stuck_walls, gold_only=gold_only,
+                             menu=night_menu, lab=night_lab, picks=picks) if night_walls or night_menu else None
         self.battles, self.trips, self.asked_gems, self.button, self.menus = [], 0, False, button, 0
 
     @property
     def in_hall(self):
         """Its Build list is open, or a wall is selected, or the game asks about one."""
         hall = self.hall
-        return self.state == "builder base" and hall and bool(hall.listed or hall.chosen or hall.window or hall.asked or hall.missing)
+        return self.state == "builder base" and hall and bool(hall.listed or hall.chosen or hall.window or hall.asked or hall.missing or hall.asking
+                                                                   or hall.raised or hall.placing)
 
     def with_hall(self, act):
         """Its storages are those of the Builder Base."""
@@ -90,6 +93,8 @@ class BuilderGame(FakeGame):
     # --- time -----------------------------------------------------------------------------------------------------
     def sleep(self, seconds):
         super().sleep(seconds)
+        if self.hall:
+            self.hall.work(seconds)
         fight = self.night
         if self.state != "night battle" or fight is None or self.now < self.clouds:
             return
@@ -267,7 +272,7 @@ class BuilderGame(FakeGame):
             self.selected = left[0] if left else None       # the game selects the next one by itself, but never the hero
 
     def drag(self, start, end, quick=False):
-        if self.in_hall and (self.hall.listed or self.hall.window or self.hall.asked or self.hall.missing):     # else it moves the map
+        if self.in_hall and (self.hall.listed or self.hall.window or self.hall.asked or self.hall.missing or self.hall.asking):     # else it moves the map
             self.my_turn()
             self.with_hall(lambda hall: hall.drag(start, end))
             return
@@ -291,6 +296,10 @@ class BuilderGame(FakeGame):
         super().drag(start, end, quick)
 
     def key(self, k):
+        if self.in_hall and self.hall.placing and k == "back":
+            self.my_turn()
+            self.hall.placing = False
+            return
         if self.state.startswith("night"):
             self.my_turn()
             if k == "back" and self.asked_gems:
@@ -351,6 +360,7 @@ class BuilderGame(FakeGame):
             text("Attack!", 95, 635)
             if self.hall:
                 text(f"{self.hall.builders}/3", 1186, 581, 22)
+                text(self.hall.laboratory(), 1236, 581, 22)
                 text("Build", 1211, 690)
             if not (self.hides and self.day[0] >= self.day[1]):         # it counts up, one star each second
                 still = 0 if not self.battles else max(0, min(self.battles[-1]["new"], 3 - int(self.now - self.clouds)))

@@ -7,7 +7,8 @@ from PySide6.QtCore import QSignalBlocker, Qt, QTime, Signal
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QTimeEdit,
                                QVBoxLayout, QWidget)
 
-from .look import AMBER, INK, Line, Switch, label
+from .config import ASK, BACK
+from .look import AMBER, INK, Switch, label
 
 MIXED = "mixed"             # what stands in a field for several accounts that have different settings
 MINUTES = " min"
@@ -17,7 +18,7 @@ MINUTES = " min"
 class Setting:
     name: str               # as in config.py
     title: str
-    kind: str = "number"    # or "switch", "choice", "time", "order", "names"
+    kind: str = "number"    # or "switch", "choice"
     step: int = 1
     high: int = 0
     low: int = 0
@@ -25,87 +26,53 @@ class Setting:
     suffix: str = ""
     options: tuple = ()     # of a choice: (value, text)
     short: str = ""         # the title in the table with all accounts, where it differs
+    also: tuple = ()        # other names in config.py that always get the same value
+    on: float = 0           # a switch for a number: that it is when it is on
+
+    def of(self, cfg):
+        """What stands in its field."""
+        value = getattr(cfg, self.name)
+        return bool(value) if self.kind == "switch" else value
+
+    def sets(self, value) -> dict:
+        """What the player has set, with the names of config.py."""
+        return dict.fromkeys((self.name, *self.also), self.on * value if self.on else value)
 
 
+# There are only a few, on purpose: whatever the bot can decide by itself is no setting. See config.simple().
 GROUPS = {
-    "Attack": (
-        Setting("min_gold", "Gold, at least", step=50_000, high=20_000_000, short="Gold in a base, at least"),
-        Setting("min_elixir", "Elixir, at least", step=50_000, high=20_000_000, short="Elixir in a base, at least"),
-        Setting("loot_rule", "Enough when it has", "choice", options=(("either", "Either one"), ("both", "Both"))),
-        Setting("max_skips", "Stop after skipping this many bases in a row", step=10, high=1000, low=1,
-                short="Stop after so many skipped in a row"),
-        Setting("deploy", "Drop troops on", "choice", options=(("loot_side", "Loot side"), ("one_side", "Any side"),
-                                                               ("all_sides", "All around"))),
-        Setting("spells", "Cast spells where the troops fight", "switch", short="Cast spells"),
-        Setting("hero_ability_seconds", "Use hero abilities after", high=120, zero="Never", suffix=" s",
-                short="Hero abilities after"),
-        Setting("end_early", "End a battle when a new one brings more loot", "switch", short="End when a new one brings more"),
-        Setting("end_when_idle_seconds", "End when nothing is destroyed for", step=5, high=180, zero="Never", suffix=" s",
-                short="End when nothing falls for"),
-        Setting("collect", "Empty the mines, collectors and drills", "switch", short="Empty mines and collectors"),
-        Setting("request_minutes", "Ask the clan for troops, at most every", step=10, high=600, zero="Never", suffix=MINUTES,
-                short="Ask the clan for troops every")),
+    "Home village": (
+        Setting("min_gold", "Attack a base with this much gold or elixir", step=50_000, high=20_000_000, also=("min_elixir",),
+                short="Loot in a base, at least"),
+        Setting("deploy", "Drop troops", "choice", options=(("all_sides", "All around"), ("loot_side", "Near the loot"))),
+        Setting("request_minutes", "Ask the clan for troops", "switch", on=ASK),
+        Setting("heroes", "Heroes", "switch", short="Upgrade heroes"),
+        Setting("lab", "Laboratory", "switch", short="Use the laboratory"),
+        Setting("buildings", "Buildings", "switch", short="Upgrade buildings"),
+        Setting("walls", "Walls", "switch", short="Upgrade walls"),
+        Setting("pets", "Pets", "switch", short="Upgrade pets"),
+        Setting("equipment", "Hero equipment", "switch", short="Upgrade equipment"),
+        Setting("walls_keep", "Walls leave this much gold and elixir", step=500_000, high=100_000_000, short="Walls leave gold and elixir"),
+        Setting("stop_at_gold", "Or when storages have", step=500_000, high=100_000_000, zero="Off", also=("stop_at_elixir",), short="Stop when both storages have")),
     "Builder Base": (
-        Setting("builder_pekka", "Only with an army of Super P.E.K.K.As", "switch", short="Only with Super P.E.K.K.As"),
-        Setting("builder_deploy", "Drop troops on", "choice", options=(("circle", "All around"), ("one_side", "One side"))),
-        Setting("builder_ability", "Use the hero's ability each time it is ready", "switch", short="Use the hero's ability"),
-        Setting("builder_fast", "Play on at 4x speed as soon as the game offers it", "switch", short="Play on at 4x speed"),
-        Setting("builder_idle", "End when nothing is destroyed for", step=5, high=180, zero="Never", suffix=" s",
-                short="End when nothing falls for"),
-        Setting("builder_collect", "Empty the mines and collectors", "switch"),
-        Setting("builder_cart", "Empty the elixir cart beside the ship", "switch", short="Empty the elixir cart"),
-        Setting("builder_walls", "Upgrade walls, the cheapest ones first", "switch", short="Walls"),
-        Setting("builder_walls_with", "Pay for walls with", "choice",
-                options=(("gold", "Gold"), ("elixir", "Elixir"), ("either", "Either one"))),
-        Setting("builder_walls_keep", "Walls leave at least this much gold and elixir", step=100_000, high=100_000_000, zero="Nothing",
+        Setting("builder_lab", "Star Laboratory", "switch", short="Use the Star Laboratory"),
+        Setting("builder_buildings", "Buildings", "switch", short="Upgrade buildings"),
+        Setting("builder_walls", "Walls", "switch", short="Upgrade walls"),
+        Setting("builder_walls_keep", "Walls leave this much gold and elixir", step=100_000, high=100_000_000, zero="Nothing",
                 short="Walls leave gold and elixir"),
-        Setting("builder_minutes", "Stop after", step=15, high=10_000, zero="No limit", suffix=MINUTES),
-        Setting("builder_attacks", "Or after so many attacks", high=1000, zero="No limit", short="Stop after so many attacks"),
-        Setting("builder_stop_walls", "Or when no wall is left to upgrade", "switch", short="Stop when no wall is left"),
-        Setting("builder_full", "Stop when both storages are full", "switch"),
-        Setting("builder_stop_gold", "Gold", step=100_000, high=100_000_000, zero="Off", short="Stop when storages have gold"),
-        Setting("builder_stop_elixir", "Elixir", step=100_000, high=100_000_000, zero="Off", short="and elixir")),
-    "Upgrades": (
-        Setting("heroes", "Heroes", "switch"),
-        Setting("lab", "Laboratory", "switch"),
-        Setting("buildings", "Buildings", "switch", short="Buildings, never the Town Hall"),
-        Setting("walls", "Walls", "switch"),
-        Setting("pets", "Pets", "switch"),
-        Setting("order", "What comes first", "order"),
-        Setting("first", "In each of these, start with", "names", zero="archer, army camp, clan castle", short="Upgrades to start with"),
-        Setting("equipment", "Hero equipment, with ores", "switch"),
-        Setting("builders_free", "Builders always free", high=6, zero="None"),
-        Setting("last_builder", "When no wall is left, use all builders", "switch"),
-        Setting("heroes_at_once", "Heroes at a time, at most", high=6, zero="No limit"),
-        Setting("upgrades_keep", "Gold and elixir", step=500_000, high=100_000_000, short="These leave gold and elixir"),
-        Setting("dark_keep", "Dark elixir", step=10_000, high=1_000_000, short="These leave dark elixir"),
-        Setting("walls_with", "Pay for walls with", "choice",
-                options=(("gold", "Gold"), ("elixir", "Elixir"), ("either", "Either one"))),
-        Setting("walls_keep", "Walls leave at least this much gold and elixir", step=500_000, high=100_000_000,
-                short="Walls leave gold and elixir")),
+        Setting("builder_stop_gold", "Or when storages have", step=100_000, high=100_000_000, zero="Off",
+                also=("builder_stop_elixir",), short="Stop when both storages have")),
     "Time": (
-        Setting("max_minutes", "Stop after", step=15, high=10_000, zero="No limit", suffix=MINUTES),
-        Setting("max_attacks", "Or after so many attacks", step=5, high=10_000, zero="No limit",
-                short="Stop after so many attacks"),
-        Setting("stop_walls", "Or when no wall is left to upgrade", "switch", short="Stop when no wall is left"),
-        Setting("daily", "Start every day", "switch"),
-        Setting("daily_at", "Start at", "time"),
-        Setting("daily_stop", "Stop every day", "switch"),
-        Setting("daily_until", "Stop at", "time"),
-        Setting("stop_at_gold", "Gold", step=500_000, high=100_000_000, zero="Off", short="Stop when storages have gold"),
-        Setting("stop_at_elixir", "Elixir", step=500_000, high=100_000_000, zero="Off", short="and elixir"),
-        Setting("rest_full", "Take a break until something can be bought", "switch", short="Break while storages are full"),
-        Setting("resume_minutes", "Take the game back after", step=1, high=1440, zero="Never", suffix=MINUTES,
-                short="Back from another device after"),
-        Setting("keep_trying", "After a problem, wait a little and try again", "switch", short="Try again after a problem"),
-        Setting("reports", "Report this account in Discord", "switch", short="Reports in Discord")),
+        Setting("auto", "Play by itself: come back for every upgrade", "switch", short="Play by itself"),
+        Setting("max_minutes", "Stop after", step=15, high=10_000, zero="No limit", suffix=MINUTES, also=("builder_minutes",)),
+        Setting("stop_walls", "Stop when no wall is left to upgrade", "switch", also=("builder_stop_walls",), short="Stop when no wall is left"),
+        Setting("resume_minutes", "Take the game back a minute after another device", "switch", on=BACK, short="Take the game back")),
 }
+REPORTS = Setting("reports", "Report this account in Discord", "switch")        # on the page with the reports
 SETTINGS = {setting.name: setting for group in GROUPS.values() for setting in group}
-UPGRADES = {"heroes": ("Heroes", "Can't fight meanwhile"),
-            "lab": ("Laboratory", "Troops, spells and sieges"),
-            "buildings": ("Buildings", "Never the Town Hall"),
-            "walls": ("Walls", "The cheapest ones first"),
-            "pets": ("Pets", "They need dark elixir")}
+UPGRADES = "heroes", "lab", "buildings", "walls", "pets", "equipment"           # in the order of their switches
+NIGHT_UPGRADES = "builder_lab", "builder_buildings", "builder_walls"
+SHORT = *UPGRADES, *NIGHT_UPGRADES, "stop_at_gold", "builder_stop_gold"      # their titles need what stands beside them in the app, so elsewhere `short` is shown
 
 
 def number_of(text: str, suffix: str = "") -> float | None:
@@ -193,36 +160,6 @@ class Number(QLineEdit):
         super().focusInEvent(event)
         if event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
             self.selectAll()
-
-
-class Names(QLineEdit):
-    """Names with commas between them, as the player has typed them."""
-    edited = Signal()
-
-    def __init__(self, setting: Setting):
-        super().__init__(maxLength=300)
-        self.setting, self.before = setting, ""
-        self.setAccessibleName(setting.short or setting.title)
-        self.editingFinished.connect(self._done)
-        self.put("")
-
-    def put(self, value: str) -> None:
-        self.before = value
-        self.setText(value)
-        self.setPlaceholderText(f"For example: {self.setting.zero}")
-
-    def put_mixed(self) -> None:
-        self.before = None
-        self.clear()
-        self.setPlaceholderText(MIXED)
-
-    def get(self) -> str:
-        return ", ".join(name for name in map(str.strip, self.text().split(",")) if name)
-
-    def _done(self) -> None:
-        if self.get() != (self.before or ""):
-            self.put(self.get())
-            self.edited.emit()
 
 
 class OnOff(Switch):
@@ -350,65 +287,6 @@ class Clock(QTimeEdit):
         super().wheelEvent(event) if self.hasFocus() else event.ignore()
 
 
-class Order(QWidget):
-    """What the loot goes into, one below the other, each with its switch. The first one comes first. Two arrows move it."""
-    edited = Signal()
-
-    def __init__(self, switches: dict[str, OnOff]):
-        super().__init__()
-        self.names, self.rows = list(switches), {}
-        self.column = QVBoxLayout(self)
-        self.column.setContentsMargins(0, 0, 0, 0)
-        self.column.setSpacing(6)
-        for name, switch in switches.items():
-            frame = QFrame(objectName="place")
-            frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-            line, words = QHBoxLayout(frame), QVBoxLayout()
-            line.setContentsMargins(12, 6, 9, 6)
-            line.setSpacing(10)
-            number = label("", "number")
-            number.setFixedWidth(13)
-            words.setSpacing(0)
-            words.addWidget(switch)
-            says = Line(UPGRADES[name][1], "caption")
-            says.setContentsMargins(46, 0, 0, 0)
-            words.addWidget(says)
-            line.addWidget(number)
-            line.addLayout(words, 1)
-            arrows = []
-            for text, by, where in (("\u2191", -1, "up"), ("\u2193", 1, "down")):
-                arrow = QPushButton(text, objectName="move")
-                arrow.setAccessibleName(f"Move {UPGRADES[name][0]} {where}")
-                arrow.clicked.connect(lambda _, name=name, by=by: self._move(name, by))
-                line.addWidget(arrow)
-                arrows.append(arrow)
-            self.rows[name] = frame, number, arrows
-            self.column.addWidget(frame)
-        self._show()
-
-    def get(self) -> str:
-        return " ".join(self.names)
-
-    def put(self, order: str) -> None:
-        self.names = order.split()
-        self._show()
-
-    def _move(self, name: str, by: int) -> None:
-        at = self.names.index(name)
-        self.names.insert(at + by, self.names.pop(at))
-        self._show()
-        self.edited.emit()
-
-    def _show(self) -> None:
-        for place, name in enumerate(self.names):
-            frame, number, (up, down) = self.rows[name]
-            if self.column.indexOf(frame) != place:
-                self.column.insertWidget(place, frame)
-            number.setText(str(place + 1))
-            up.setEnabled(place > 0)
-            down.setEnabled(place < len(self.names) - 1)
-
-
 def field(name: str, small: bool = False):
     """The field for this setting. `small`: for the table with all accounts."""
     setting = SETTINGS[name]
@@ -416,7 +294,7 @@ def field(name: str, small: bool = False):
         return OnOff(setting, words=not small)
     if setting.kind == "choice" and not small:
         return Segments(setting.options, setting.title)
-    made = {"number": Number, "time": Clock, "choice": Pick, "names": Names}[setting.kind](setting)
+    made = {"number": Number, "choice": Pick}[setting.kind](setting)
     if small:
         made.setProperty("small", True)
         made.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)

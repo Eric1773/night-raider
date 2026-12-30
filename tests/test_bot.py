@@ -1,4 +1,5 @@
 import random
+import json
 import re
 from dataclasses import replace
 from math import atan2, degrees
@@ -423,13 +424,15 @@ def test_upgrades_one_wall_at_a_time_when_more_do_not_work():
 OURS, OTHER = (42, "Night Raider"), (187, "Somebody")
 
 
-def test_spends_nothing_of_an_account_that_is_new_to_it(reader):
+def test_spends_nothing_of_an_account_that_is_new_to_it(reader, monkeypatch):
+    monkeypatch.setattr("cocfarm.accounts.simple", lambda cfg: cfg)     # with a limit that only tests have
     game = FakeGame([RICH], walls=[(700_000, 90)], storages=(800_000, 0), players=[OURS, OTHER, OTHER, OURS])
     bot, reason = play(game, reader, max_attacks=3, walls_keep=0)
     assert reason == "Reached the attack limit." and game.rounds == [4, 3] and len(game.upgraded) == 8
 
 
-def test_each_account_has_its_own_settings(tmp_path):
+def test_each_account_has_its_own_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr("cocfarm.accounts.simple", lambda cfg: cfg)     # with a limit that only tests have
     accounts = Accounts(tmp_path / "accounts.json")
     accounts.keep(accounts.meet(OTHER), Config(walls_keep=1_500_000, max_attacks=3, min_gold=100))
     game = FakeGame([POOR, RICH], walls=[(700_000, 90)], storages=(800_000, 0), players=[OURS, OTHER, OTHER, OTHER])
@@ -441,14 +444,14 @@ def test_each_account_has_its_own_settings(tmp_path):
 
 
 def test_accounts_share_no_settings(tmp_path):
-    accounts, own = Accounts(tmp_path / "a.json"), Config(min_gold=5, daily=True, daily_at=60)
+    accounts, own = Accounts(tmp_path / "a.json"), Config(min_gold=5, min_elixir=5, plan=(("0123456", 60, 420, "home"),))
     ours = accounts.meet(OURS)
     assert accounts.settings(ours) is None
     accounts.keep(ours, own)
     other, again = accounts.meet(OTHER), accounts.meet((43, "Night Ra1der"))        # the same one, a level higher
     assert again is ours is accounts.open and [a.number for a in accounts.all] == [1, 2] and ours.level == 43
     assert accounts.settings(ours) == own and accounts.settings(other) is None
-    assert Accounts(tmp_path / "a.json").all == accounts.all
+    assert json.dumps([vars(one) for one in Accounts(tmp_path / "a.json").all]) == json.dumps([vars(one) for one in accounts.all])
     del ours.settings["max_minutes"]                        # as if this version was the first one that has it
     ours.settings["from_a_later_version"] = 1
     assert accounts.settings(ours) == own

@@ -28,3 +28,12 @@ def minute_of(moment: float) -> str:
 def lately(moment: float) -> str:
     """The time, or the day if that was more than a day ago."""
     return time_of(moment) if time.time() - moment < DAY else day_of(moment)
+
+
+def soon(moment: float) -> str:
+    """A moment that is to come: "at 1:45 PM", "tomorrow at 1:45 PM" or "on Fri at 1:45 PM"."""
+    now, then = time.localtime(time.time()), time.localtime(moment)
+    noon = lambda day: time.mktime((day.tm_year, day.tm_mon, day.tm_mday, 12, 0, 0, 0, 0, -1))
+    days = round((noon(then) - noon(now)) / DAY)
+    day = "" if days < 1 else "tomorrow " if days == 1 else f"on {time.strftime('%a', then)} " if days < 7 else f"on {day_of(moment)} "
+    return f"{day}at {time_of(moment)}"

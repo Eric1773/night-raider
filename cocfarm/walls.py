@@ -453,6 +453,8 @@ class NightWalls(Walls):
             return super()._can_pay(budget)
         if all(budget[kind] < cost for kind, cost in costs.items()):
             self.price = min(costs.values())
+            if any(self.saved.get(kind, 0) > self.leaves for kind in budget):
+                return self.skip("the loot is kept for an upgrade that comes first.")
             return self.skip(f"not enough loot for the next one yet. It costs {self.price:,}.")
         return any(budget[kind] >= cost * self._several(kind, cost) for kind, cost in costs.items()) \
             or self.skip("I wait until there is enough loot for several at once, because that saves time.")

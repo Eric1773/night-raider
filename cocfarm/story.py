@@ -46,6 +46,8 @@ def tell(runs, start: float = 0, end: float = float("inf"), farming: bool = Fals
         there = [f"In the Builder Base, {count(nights[0], 'attack', 'attacks')} brought {listed(paid)}."]
     if built := [row for run in runs for row in run.night_walls if start <= row[0] < end]:
         there.append(f"It upgraded {count(sum(row[1] for row in built), 'wall', 'walls')} there for {amount(sum(row[2] for row in built))}.")
+    if begun := [what for run in runs for at, what, _ in run.night_upgrades if start <= at < end]:
+        there.append(f"It started {count(len(begun), 'upgrade', 'upgrades')} there: {listed(begun[:NAMES] + ['more'] * (len(begun) > NAMES))}.")
     if not made.attacks:
         return there or ["It has just begun." if farming else "It did not farm in this time."]
     loot = [f"{amount(made.gold)} gold", f"{amount(made.elixir)} elixir", *[f"{amount(made.dark)} dark elixir"] * bool(made.dark)]

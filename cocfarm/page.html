@@ -44,7 +44,33 @@ main { max-width: 1280px; margin: auto; padding: 4px 16px 40px; display: grid; g
 .account small { font: 13px system-ui, "Segoe UI", sans-serif; color: var(--muted); grid-column: 2; }
 .account i { font: 500 13px Oxanium, sans-serif; color: var(--lilac); }
 .account[aria-pressed=true] { border-color: var(--live); background: linear-gradient(90deg, color-mix(in srgb, var(--violet) 30%, var(--night)), var(--night)); }
-#all { display: flex; gap: 8px; }
+#all { display: flex; gap: 8px; flex-wrap: wrap; }
+#to-plan[aria-pressed=true] { border-color: var(--live); }
+#plan { display: grid; gap: 14px; min-width: 0; }
+.week { position: relative; margin-top: 12px; overflow: hidden; }
+.hours { display: grid; grid-template-columns: repeat(8, 1fr); margin-left: 52px; font: 500 12px Oxanium, sans-serif; color: var(--muted); }
+.day { display: grid; grid-template-columns: 52px minmax(0, 1fr); border-top: 1px solid var(--line); min-height: 46px; align-items: center; }
+.day > div:first-child { font: 600 14px/1.2 Oxanium, sans-serif; } .day small { color: var(--muted); font-weight: 500; font-size: 12px; display: block; }
+.day.today { background: color-mix(in srgb, var(--live) 7%, transparent); } .day.today b { color: var(--live); } .day b { font-weight: 600; }
+.lanes { position: relative; padding: 5px 0; align-self: stretch; display: grid; align-content: center; gap: 3px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 12.5%); }
+.lane { position: relative; height: 22px; }
+.bar { position: absolute; top: 0; height: 22px; border: 0; border-radius: 3px; color: #FFF; font: 600 12px/22px Oxanium, sans-serif; padding: 0 5px;
+  overflow: hidden; white-space: nowrap; text-align: left; min-width: 4px; background: linear-gradient(90deg, #6D35F0, #8B45F2); }
+.bar.builder { background: linear-gradient(90deg, #C2410C, #D55F0C); }
+.bar.played { background: #2E1C63; color: #CDBEF5; cursor: default; } .bar.played.builder { background: #54260F; color: #F0C9A8; }
+.bar.what { color: transparent; opacity: .8; outline: 1px solid var(--live); outline-offset: -1px; cursor: default; }
+.bar.picked { outline: 2px solid var(--live); outline-offset: 0; }
+.now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--live); }
+.keys { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; } .keys span::before { content: ""; display: inline-block; width: 11px; height: 11px;
+  border-radius: 3px; margin-right: 6px; background: #7C3DF1; } .keys .builder::before { background: #C2410C; } .keys .played::before { background: #2E1C63; } .keys .what::before { background: none; outline: 1px solid var(--live); }
+.coming { border-top: 1px solid var(--line); padding: 11px 0; display: grid; gap: 7px; } .coming:first-of-type { border: 0; }
+.coming b { font: 600 16px Oxanium, sans-serif; } .coming .b { font-size: 14px; font-weight: 500; padding: 8px 12px; text-align: left; line-height: 1.3; }
+#editor { display: grid; gap: 12px; } #editor .fields { padding: 0; }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.days button { border: 1px solid var(--edge); background: var(--field); border-radius: 6px; min-height: 44px; font-size: 14px; padding: 0; color: var(--muted); }
+.days button[aria-pressed=true] { background: #6D35F0; border-color: #9A4DF5; color: #FFF; }
+.wrong { color: #FF7C9C; }
 .card { background: var(--night); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
 #one { display: grid; gap: 14px; min-width: 0; }
 .top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
@@ -89,16 +115,10 @@ summary { cursor: pointer; padding: 13px 0; font: 600 16px Oxanium, sans-serif; 
 .field > label, .field > span { flex: 1; }
 .field input[type=text], .field input[type=time], .field select { background: var(--field); border: 1px solid var(--edge); border-radius: 6px;
   padding: 9px 11px; width: 138px; font: 500 16px Oxanium, sans-serif; min-height: 44px; }
-.field.wide input[type=text] { width: 100%; }
 .field input[type=checkbox] { appearance: none; width: 48px; height: 28px; border-radius: 14px; background: var(--edge); position: relative; flex: none; cursor: pointer; }
 .field input[type=checkbox]::after { content: ""; position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #FFF; left: 3px; top: 3px; transition: left .12s; }
 .field input[type=checkbox]:checked { background: var(--to); }
 .field input[type=checkbox]:checked::after { left: 23px; }
-.order { list-style: none; padding: 0; display: grid; gap: 6px; }
-.order li { display: flex; align-items: center; gap: 8px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 4px 4px 12px; }
-.order li span { flex: 1; }
-.order button { width: 44px; height: 40px; border: 1px solid var(--edge); border-radius: 5px; background: none; font-size: 16px; }
-.order button:disabled { opacity: .35; }
 #says { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px);
   background: #241A45; border: 1px solid #5D45AB; border-radius: 8px; padding: 11px 16px; box-shadow: 0 8px 30px #000; }
 #door { max-width: 520px; margin: 12vh auto 0; padding: 0 16px; }
@@ -132,6 +152,7 @@ summary { cursor: pointer; padding: 13px 0; font: 600 16px Oxanium, sans-serif; 
   <div id="side">
     <div id="accounts" aria-label="Accounts"></div>
     <div id="all"><button class="b" id="start-all">Start all</button><button class="b" id="stop-all">Stop all after battle</button></div>
+    <button class="b" id="to-plan" aria-pressed="false">Schedule</button>
   </div>
   <div id="one">
     <div class="top">
@@ -157,6 +178,29 @@ summary { cursor: pointer; padding: 13px 0; font: 600 16px Oxanium, sans-serif; 
     <div class="card"><h2 class="tag">SETTINGS OF THIS ACCOUNT</h2>
       <p class="quiet" style="margin:4px 0 6px">A change counts at once, also while the bot is farming.</p><div id="settings"></div></div>
     <div class="card row" id="news-version" style="align-items:center;flex-wrap:wrap"><span id="new" class="quiet"></span><button class="b" id="update">Look for a new version</button></div>
+  </div>
+  <div id="plan" hidden>
+    <div class="card" id="editor" hidden>
+      <h2 class="tag" id="editor-title"></h2>
+      <div class="fields">
+        <div class="field"><label for="e-account">Account</label><select id="e-account"></select></div>
+        <div class="field"><label for="e-base">Plays in</label><select id="e-base"><option value="home">Home village</option><option value="builder">Builder Base</option></select></div>
+        <div class="field"><label for="e-start">From</label><input type="time" id="e-start"></div>
+        <div class="field"><label for="e-end">To</label><input type="time" id="e-end"></div>
+      </div>
+      <div><p class="tag" style="margin-bottom:6px">BEGINS ON</p><div class="days" id="e-days"></div></div>
+      <p class="wrong" id="e-wrong" role="alert" hidden></p>
+      <div class="buttons"><button class="b main" id="e-save">Save</button><button class="b" id="e-delete">Delete</button><button class="b" id="e-cancel">Cancel</button></div>
+    </div>
+    <div class="card">
+      <div class="row" style="flex-wrap:wrap;align-items:center"><div><h2 style="font-size:20px">Schedule</h2><p class="quiet" id="p-which"></p></div>
+        <div class="buttons" style="width:auto"><button class="b" id="p-back" aria-label="The week before">&lsaquo;</button><button class="b" id="p-now">This week</button>
+          <button class="b" id="p-next" aria-label="The week after">&rsaquo;</button><button class="b main" id="p-add">Add a time</button></div></div>
+      <div class="week" id="week"></div>
+      <div class="keys quiet"><span>Home village</span><span class="builder">Builder Base</span><span class="played">Already played</span><span class="what">Until an upgrade is done</span></div>
+    </div>
+    <div class="card"><h2 class="tag">WHAT COMES</h2><div id="coming"></div>
+      <p class="quiet">Loot and walls are what the last hours of play have brought, if it goes on like that. Leave the app and the games open on your PC.</p></div>
   </div>
 </main>
 <div id="says" role="alert" hidden></div>
@@ -216,7 +260,7 @@ function lost(problem) {
   linked("ends", problem.message);
 }
 async function picture() {
-  if (key && one && !document.hidden && $("main").hidden === false) {
+  if (key && one && !planning && !document.hidden && $("main").hidden === false) {
     const number = one.number, from = Date.now();
     try {
       const blob = await ask({ does: "picture", number });
@@ -246,8 +290,9 @@ function show(told) {
   put($("version"), "VERSION " + told.version);
   const other = !one || one.number !== told.one.number || one.whose !== told.one.whose;
   one = told.one; chosen = one.number;
-  document.body.classList.toggle("forge", one.there);
-  document.querySelector("meta[name=theme-color]").content = one.there ? "#0B0806" : "#05030B";
+  const forge = one.there && !planning;
+  document.body.classList.toggle("forge", forge);
+  document.querySelector("meta[name=theme-color]").content = forge ? "#0B0806" : "#05030B";
   accounts(told.accounts);
   put($("name"), one.name);
   put($("status"), [one.level && one.level[0].toUpperCase() + one.level.slice(1), one.says].filter(Boolean).join(" \u00b7 "));
@@ -264,11 +309,11 @@ function accounts(list) {
     if (!line) {
       line = make("button", "account");
       line.append(make("span", "light"), make("b"), make("i"), make("small"));
-      line.addEventListener("click", () => { chosen = Number(line.dataset.number); look(); });
+      line.addEventListener("click", () => { chosen = Number(line.dataset.number); leave(); look(); });
       box.append(line);
     }
     line.dataset.number = account.number;
-    line.setAttribute("aria-pressed", account.number === chosen);
+    line.setAttribute("aria-pressed", account.number === chosen && !planning);
     line.children[0].className = "light " + account.light;
     put(line.children[1], account.name); put(line.children[2], account.level.replace("level ", "Lv ")); put(line.children[3], account.says + ". " + account.did + ".");
   });
@@ -303,7 +348,7 @@ function numbers() {
   if (one.ends) $("meter").firstChild.style.width = Math.round(one.ends[0] * 100) + "%";
   const jobs = one.jobs.length ? "Builders: " + one.jobs.map(([name, left]) => `${name} ${span(left)}`).join(", ") : "";
   put($("ends"), one.comes || (one.mode === "idle" ? one.period && "The last run: " + one.period : "No time limit"));
-  put($("walls"), [one.walls, one.nights, jobs].filter(Boolean).join(" \u00b7 "));
+  put($("walls"), [one.walls, one.nights, one.there && f.upgrades, jobs].filter(Boolean).join(" \u00b7 "));
 }
 function vaults() {
   const box = $("vaults"), f = one.forge;
@@ -356,7 +401,6 @@ function read(text, setting) {
   return found ? Math.round(Number(found[1]) * ({ k: 1e3, m: 1e6 }[found[2]] || 1)) : null;
 }
 function written(value, setting) {
-  if (setting.kind !== "number") return value;
   if (!value && setting.zero) return setting.zero;
   if (setting.suffix !== " min" || value < 60) return whole(value) + setting.suffix;
   return `${Math.floor(value / 60)} h` + (value % 60 ? ` ${value % 60} min` : "");
@@ -369,13 +413,13 @@ async function settings(other) {
     build();
   }
   for (const [name, field] of Object.entries(fields)) if (other || document.activeElement !== field.at) field.put(one.settings[name]);
-  for (const box of $("settings").children) box.hidden = box.dataset.name === (one.there ? "Attack" : "Builder Base") || box.dataset.name === "Upgrades" && one.there;
+  for (const box of $("settings").children) box.hidden = box.dataset.name === (one.there ? "Home village" : "Builder Base");
 }
 function change(setting, value) { press({ does: "set", name: setting.name, value }); }
 function build() {
   $("settings").replaceChildren(...groups.map(group => {
     const box = make("details"), inside = make("div", "fields");
-    box.dataset.name = group.name;
+    box.dataset.name = group.name; box.open = true;
     box.append(make("summary", "", group.name), inside);
     inside.append(...group.settings.map(field));
     return box;
@@ -393,35 +437,13 @@ function field(setting) {
     at = make("select"); at.append(...setting.options.map(([value, text]) => { const o = make("option", "", text); o.value = value; return o; }));
     put = value => at.value = value;
     at.addEventListener("change", () => change(setting, at.value));
-  } else if (setting.kind === "time") {
-    at = make("input"); at.type = "time";
-    put = value => at.value = clock(value);
-    at.addEventListener("blur", () => { const [h, m] = at.value.split(":").map(Number); if (at.value && h * 60 + m !== one.settings[setting.name]) change(setting, h * 60 + m); });
-  } else if (setting.kind === "order") {
-    box.className = "field wide"; at = make("ol", "order");
-    put = value => {
-      const names = value.split(" ");
-      if (at.dataset.value === value) return;
-      at.dataset.value = value;
-      at.replaceChildren(...names.map((name, n) => {
-        const line = make("li"), text = Object.fromEntries(setting.options)[name];
-        line.append(make("span", "", `${n + 1}. ${text}`), ...[["\u2191", n - 1, "up"], ["\u2193", n + 1, "down"]].map(([sign, to, way]) => {
-          const b = make("button", "", sign); b.disabled = to < 0 || to >= names.length; b.setAttribute("aria-label", `${text} ${way}`);
-          b.addEventListener("click", () => { const now = names.slice(); [now[n], now[to]] = [now[to], now[n]]; change(setting, now.join(" ")); });
-          return b;
-        }));
-        return line;
-      }));
-    };
   } else {
     at = make("input"); at.type = "text"; at.autocomplete = "off";
-    if (setting.kind === "names") { box.className = "field wide"; at.placeholder = setting.zero; }
     put = value => at.value = written(value, setting);
     at.addEventListener("focus", () => at.select());
     at.addEventListener("keydown", event => { if (event.key === "Enter") at.blur(); });
     at.addEventListener("blur", () => {
       const before = one.settings[setting.name];
-      if (setting.kind === "names") { if (at.value.trim() !== before) change(setting, at.value); return; }
       if (at.value === written(before, setting)) return;
       const value = at.value.trim().toLowerCase() === setting.zero.toLowerCase() && setting.zero ? 0 : read(at.value, setting);
       if (value === null || value < setting.low || value > setting.high) {
@@ -431,10 +453,104 @@ function field(setting) {
       change(setting, value);
     });
   }
-  if (setting.kind === "order") { box.append(make("span", "", setting.title), at); } else { at.id = id; box.append(title, at); }
+  at.id = id; box.append(title, at);
   fields[setting.name] = { at, put };
   return box;
 }
+
+// --- the schedule
+let planning = false, plan = null, ahead = 0, old = null;
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+function leave() { planning = false; $("plan").hidden = true; $("one").hidden = false; $("to-plan").setAttribute("aria-pressed", false); }
+async function week(by) {
+  if (!key) return;
+  if (by !== undefined) ahead = by ? Math.max(-52, Math.min(52, ahead + by)) : 0;
+  try { drawn(await ask({ does: "schedule", ahead })); } catch (problem) { lost(problem); }
+}
+function drawn(told) {
+  plan = told;
+  put($("p-which"), told.which);
+  $("p-now").disabled = !told.ahead;
+  const hours = make("div", "hours");
+  hours.append(...[0, 3, 6, 9, 12, 15, 18, 21].map(h => make("span", "", `${h % 12 || 12}${h < 12 ? "a" : "p"}`)));
+  const shown = told.accounts.filter(a => a.plan.length || a.bars.length);
+  $("week").replaceChildren(hours, ...told.days.map(([name, date], day) => {
+    const line = make("div", "day" + (day === told.today ? " today" : "")), title = make("div"), lanes = make("div", "lanes");
+    title.append(make("b", "", name), make("small", "", date));
+    for (const account of shown) {
+      const lane = make("div", "lane");
+      for (const [on, left, right, base, played, says, block, what] of account.bars) if (on === day) {
+        const bar = make(played || what ? "span" : "button", `bar ${base}${played ? " played" : what ? " what" : ""}`, what || account.name);
+        bar.style.left = left * 100 + "%"; bar.style.width = (right - left) * 100 + "%"; bar.title = `${account.name}: ${says}`;
+        if (block) { bar.setAttribute("aria-label", bar.title); bar.addEventListener("click", event => { event.stopPropagation(); edit(account.key, block, true); }); }
+        lane.append(bar);
+      }
+      lanes.append(lane);
+    }
+    if (day === told.today) { const now = make("i", "now"); now.style.left = told.now * 100 + "%"; lanes.append(now); }
+    lanes.addEventListener("click", event => {
+      if (event.target.closest(".bar") || !told.accounts.length) return;
+      const area = lanes.getBoundingClientRect(), hour = Math.min(23, Math.floor((event.clientX - area.left) / area.width * 24));
+      const n = Math.min(shown.length - 1, Math.max(0, Math.floor((event.clientY - area.top) / area.height * shown.length)));
+      const account = shown[n] || told.accounts[0];
+      edit(account.key, [String(day), hour * 60, (hour * 60 + 240) % 1440, account.base], false);
+    });
+    line.append(title, lanes);
+    return line;
+  }));
+  $("coming").replaceChildren(...told.accounts.map(account => {
+    const box = make("div", "coming"), times = make("div", "buttons"), facts = [];
+    if (account.hours) facts.push(`${account.hours} h a week`);
+    if (account.week) facts.push(`about ${account.week} loot a week`, `${account.month} in 30 days`);
+    if (account.walls) facts.push(`${whole(account.walls)} walls in 30 days`);
+    times.append(...account.plan.map(block => { const b = make("button", "b", block[4]); b.addEventListener("click", () => edit(account.key, block.slice(0, 4), true)); return b; }));
+    box.append(make("b", "", account.name), make("span", "", account.comes !== "No time set" ? account.comes : "No time set. This account plays only when you press Start."));
+    if (facts.length) box.append(make("span", "quiet", facts.join(" \u00b7 ")));
+    if (account.visits.length) box.append(make("span", "quiet", "Upgrades done: " + account.visits.join(", ")));
+    if (account.plan.length) box.append(times);
+    return box;
+  }));
+}
+function edit(account, block, change) {
+  old = change ? [account, ...block] : null;
+  put($("editor-title"), change ? "CHANGE THIS TIME" : "ADD A TIME");
+  $("e-account").replaceChildren(...plan.accounts.map(a => { const o = make("option", "", a.name); o.value = a.key; return o; }));
+  $("e-account").value = account; $("e-base").value = block[3];
+  $("e-start").value = clock(block[1]); $("e-end").value = clock(block[2]);
+  $("e-days").replaceChildren(...WEEKDAYS.map((name, day) => {
+    const b = make("button", "", name); b.dataset.day = day; b.setAttribute("aria-pressed", block[0].includes(day));
+    b.addEventListener("click", () => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true")); return b;
+  }));
+  $("e-delete").hidden = !change; $("e-wrong").hidden = true; $("editor").hidden = false;
+  $("editor").scrollIntoView({ block: "nearest" });
+}
+function wrong(text) { put($("e-wrong"), text); $("e-wrong").hidden = false; }
+async function send(block) {
+  try {
+    drawn(await ask({ does: "plan", ahead, key: Number($("e-account").value), old, block }));
+    $("editor").hidden = true;
+  } catch (problem) { problem.status === 409 ? wrong(problem.message) : lost(problem); }
+}
+$("to-plan").addEventListener("click", () => {
+  if (planning) { leave(); look(); return; }
+  planning = true; $("plan").hidden = false; $("one").hidden = true; $("editor").hidden = true;
+  $("to-plan").setAttribute("aria-pressed", true); week(0); look();
+});
+$("p-back").addEventListener("click", () => week(-1));
+$("p-next").addEventListener("click", () => week(1));
+$("p-now").addEventListener("click", () => week(0));
+$("p-add").addEventListener("click", () => plan && plan.accounts.length && edit(plan.accounts[0].key, ["0123456", 1320, 120, plan.accounts[0].base], false));
+$("e-cancel").addEventListener("click", () => $("editor").hidden = true);
+$("e-delete").addEventListener("click", () => send(null));
+$("e-save").addEventListener("click", () => {
+  const minutes = id => { const [h, m] = $(id).value.split(":").map(Number); return $(id).value ? h * 60 + m : null; };
+  const days = [...$("e-days").children].filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.dataset.day).join("");
+  const start = minutes("e-start"), end = minutes("e-end");
+  if (!days) return wrong("Choose at least one day.");
+  if (start === null || end === null) return wrong("Set both times.");
+  send([days, start, end, $("e-base").value]);
+});
+setInterval(() => { if (planning && !document.hidden && $("editor").hidden) week(); }, 60000);
 
 // --- buttons
 for (const b of document.querySelectorAll("[data-does]")) b.addEventListener("click", () => press({ does: b.dataset.does, base: b.dataset.base }));

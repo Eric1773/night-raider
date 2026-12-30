@@ -2,6 +2,7 @@
 import re
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,28 +11,30 @@ from PySide6.QtGui import QDesktopServices, QFont, QIcon, QLinearGradient, QPain
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMainWindow,
                                QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import NAME, VERSION, anywhere, history, phone, reports, story, update
+from . import NAME, VERSION, anywhere, history, phone, reports, schedule, story, update
 from .about import About
 from .accounts import Account
 from .board import Board, free_quarter
 from .bot import ENOUGH
 from .config import DATA, App, Config, bring_along
+from . import comeback
 from .control import Control, Table
 from .dates import DAY
-from .farm import HOUR, Farm, coming, next_time
-from .fields import SETTINGS, OnOff
+from .farm import HOUR, Farm, coming
+from .fields import REPORTS as REPORTED, OnOff
 from .forge import dye
 from .look import (CYAN, DIM, FORGE, HOME, INK, LILAC, MAGENTA, MUTED, STYLE, VIOLET, Backdrop, Button, ByKey, Light, Panel, clear, colour,
                    cut, dress, label, load_fonts, rule, titles)
 from .online import Online
 from .past import Life, Past, head
+from .planner import Planner, Player
 from .plots import short
 from .remote import Remote
 from .session import SENDING, Session, areas, hand_out, open_windows, stay_awake
 from .village import TABS, Village
 
 ICON = Path(__file__).with_name("icon.ico")
-CONTROL, EVERY, HISTORY, LIFETIME = "Control", "All settings", "History", "Lifetime"
+CONTROL, PLAN, EVERY, HISTORY, LIFETIME = "Control", "Schedule", "All settings", "History", "Lifetime"
 REPORTS, PHONE, WEB, APP = "Reports", "Phone", "Web", "App"
 CLOSING = 5             # seconds at most until the app is closed: the last report may still be on its way
 AGAIN = 10                                      # seconds until the next try, if another program has the port of the page Web
@@ -169,10 +172,11 @@ class Window(QMainWindow):
         outer.setSpacing(0)
         self.pages, self.choice = QStackedWidget(), QButtonGroup(self)
         self.control, self.table, self.past, self.life = Control(self.farms), Table(self.farms), Past(), Life()
+        self.planner = Planner(self._players, self._keep_plan, self._let)
         self.remote, self.phone, self.about = Remote(self.app), None, About(self.app, self.updater)
         self.online, self.server, self.tunnel, self.away, self.opened = Online(self.app), None, None, "", 0.0
-        self.desk = anywhere.Desk(self.farms, self._changed, self._new_version, lambda: self.updater.says)
-        for page in (self.control, self.table, self.past, self.life, self._reports_page(), self.remote, self.online, self.about):
+        self.desk = anywhere.Desk(self.farms, self._changed, self._new_version, lambda: self.updater.says, self.planner)
+        for page in (self.control, self.planner, self.table, self.past, self.life, self._reports_page(), self.remote, self.online, self.about):
             self.pages.addWidget(page)
         self.whole = self._side(), QWidget()
         inside = QVBoxLayout(self.whole[1])
@@ -208,7 +212,7 @@ class Window(QMainWindow):
         box.addWidget(Logo())
         self.accounts_box = QVBoxLayout()
         self.accounts_box.setSpacing(2)
-        for text in (CONTROL, EVERY, None, HISTORY, LIFETIME, REPORTS, PHONE, WEB, APP):
+        for text in (CONTROL, PLAN, EVERY, None, HISTORY, LIFETIME, REPORTS, PHONE, WEB, APP):
             if text:
                 self.ways[text] = Way(text)
                 self.choice.addButton(self.ways[text])
@@ -234,13 +238,13 @@ class Window(QMainWindow):
         return side
 
     def _connect(self) -> None:
-        pages = {CONTROL: self.control, EVERY: self.table, HISTORY: self.past, LIFETIME: self.life,
+        pages = {CONTROL: self.control, PLAN: self.planner, EVERY: self.table, HISTORY: self.past, LIFETIME: self.life,
                  REPORTS: self.reports_page, PHONE: self.remote, WEB: self.online, APP: self.about}
         for name, page in pages.items():
             self.ways[name].toggled.connect(lambda on, page=page: on and self._show(page))
         self.control.opened.connect(self.go)
-        self.table.opened.connect(self.go)
         self.table.changed.connect(self._changed)
+        self.planner.changed.connect(self._changed)
         for picker in (self.past.period.edited, self.past.whose.chosen, self.life.whose.chosen):
             picker.connect(self._again)
         self.life.changed.connect(self._goal_changed)
@@ -354,6 +358,7 @@ class Window(QMainWindow):
         while self.history.read():
             if self.history.read_to % history.PIECE == 0:           # a long log: the rest comes with the next look
                 break
+        self.planner.runs = self.history.runs
         for farm in self.farms:
             if news := farm.news():
                 self.villages[farm].add_news(news)
@@ -362,7 +367,7 @@ class Window(QMainWindow):
             if farm.recognise():
                 self._arrange()
             if farm.session.accounts.open and farm.account and (due := self.dues.pop(farm.account.number, 0)) and farm.due:
-                farm.due = min(farm.due, due)                       # it was to start, but its game was not open
+                farm.due = min(farm.due, due)                   # it was to start, but its game was not open
             farm.on_time()
             farm.look_back(self.history.runs)
             way, now = self.ways[farm], farm.forge() if farm.there else farm.results()
@@ -390,6 +395,8 @@ class Window(QMainWindow):
             page.refresh()
         elif page is self.table:
             page.load()
+        elif page is self.planner:
+            page.refresh()
         elif isinstance(page, Village):
             page.refresh()
         elif page is self.remote:
@@ -429,7 +436,7 @@ class Window(QMainWindow):
 
     def _show_history(self, page: QWidget) -> None:
         """Write the page again if what is new in the log changes a number on it."""
-        if page not in (self.control, self.past, self.life) and not isinstance(page, Village):
+        if page not in (self.control, self.planner, self.past, self.life) and not isinstance(page, Village):
             return
         runs = self.history.runs
         now = page, len(runs), [farm.session.busy for farm in self.farms], int(time.time() // 60), sum(
@@ -444,6 +451,9 @@ class Window(QMainWindow):
         self.told = now
         if isinstance(page, Village):
             page.show_upgrades(runs)
+            return
+        if page is self.planner:
+            page.show_runs(runs)
             return
         names = {known.number: f"{known.name}, level {known.level}".lstrip(", ") for known in self._known()}
         page.whose.show_accounts([(number, names[number]) for number in history.by_account(runs) if number in names])
@@ -466,6 +476,35 @@ class Window(QMainWindow):
         farm = self._farm_of(account)
         return farm.cfg if farm else self.farms[0].session.accounts.settings(account) or Config()
 
+    def _players(self) -> list[Player]:
+        """All that can have a schedule: the open ones first, also those that nobody has recognised yet, and then the others."""
+        there = [Player(farm.account.number if farm.account else -farm.number, farm.name, farm.cfg, farm.visits()) for farm in self.farms]
+        return there + [Player(one.number, one.name or f"Level {one.level}", self._settings_of(one), self._visits(one)) for one in self._known()
+                        if not self._farm_of(one)]
+
+    def _visits(self, account: Account) -> list[comeback.Visit]:
+        """Those of an account whose game is not open."""
+        cfg = self._settings_of(account)
+        return comeback.visits(account.notes, cfg, {}, time.time()) if cfg.auto else []
+
+    def _let(self, key: int, on: bool) -> None:
+        """This account plays by itself from now on, or not any more."""
+        farm = next((farm for farm in self.farms if key == (farm.account.number if farm.account else -farm.number)), None)
+        account = next((one for one in self._known() if one.number == key), None)
+        if farm:
+            farm.use(auto=on)
+        elif account:
+            new = dict.fromkeys(comeback.ALL_OF_IT, True) if on else {}
+            self.farms[0].session.accounts.keep(account, replace(self._settings_of(account), **new, auto=on))
+
+    def _keep_plan(self, key: int, plan: tuple) -> None:
+        farm = next((farm for farm in self.farms if key == (farm.account.number if farm.account else -farm.number)), None)
+        account = next((one for one in self._known() if one.number == key), None)
+        if farm:
+            farm.use(plan=plan)
+        elif account:
+            self.farms[0].session.accounts.keep(account, replace(self._settings_of(account), plan=plan))
+
     def _goal_changed(self, goal: float) -> None:
         account = next((one for one in self._known() if one.number == self.life.whose.number()), None)
         if account and goal != self._settings_of(account).goal:
@@ -480,7 +519,7 @@ class Window(QMainWindow):
 
     def _changed(self) -> None:
         """The player has changed a setting: all pages show the same."""
-        stay_awake(any(farm.cfg.daily for farm in self.farms))
+        stay_awake(any(farm.cfg.plan for farm in self.farms))
         for village in self.villages.values():
             village.load()
         self.table.load()
@@ -497,6 +536,7 @@ class Window(QMainWindow):
         self.villages[farm], self.ways[farm] = village, way
         way.toggled.connect(lambda on: on and self._show(village))
         village.changed.connect(self._changed)
+        village.planned.connect(lambda: self.go(PLAN))
         self.choice.addButton(way)
         self.accounts_box.insertWidget(self.farms.index(farm), way)
         self.pages.addWidget(village)
@@ -522,15 +562,18 @@ class Window(QMainWindow):
         """The accounts are others than before, or have other names."""
         self.control.arrange()
         self.table.arrange()
+        self.ways[EVERY].setVisible(len(self.farms) > 1)            # there is nothing to compare with only one
+        if len(self.farms) == 1 and self.ways[EVERY].isChecked():
+            self.go(CONTROL)
         clear(self.reported)
         self.report_switches = {}
         for farm in self.farms:
-            switch = self.report_switches[farm] = OnOff(SETTINGS["reports"])
+            switch = self.report_switches[farm] = OnOff(REPORTED)
             switch.setText(farm.title)
             switch.put(farm.cfg.reports)
             switch.edited.connect(lambda farm=farm, switch=switch: (farm.use(reports=switch.get()), self._changed()))
             self.reported.addWidget(switch)
-        stay_awake(any(farm.cfg.daily for farm in self.farms))
+        stay_awake(any(farm.cfg.plan for farm in self.farms))
 
     def _find_games(self) -> None:
         """Each window of the game that is open has a place here."""
@@ -555,12 +598,16 @@ class Window(QMainWindow):
         self.dues = {}
         for account in self._known():
             farm, due = self._farm_of(account), before.get(account.number, 0)
-            if farm or not (cfg := self._settings_of(account)).daily:
+            if not farm and (visits := self._visits(account)) and now < visits[0].start < now + DAY:
+                waiting.append((account.name or f"Level {account.level}", visits[0].start))
+            if farm or not (plan := self._settings_of(account).plan):
                 if farm and due:
                     self.dues[account.number] = due                 # refresh() takes it as soon as its village shows up
                 continue
-            self.dues[account.number] = due = due if now < due + HOUR else next_time(cfg.daily_at)
-            waiting.append((account.name or f"Level {account.level}", due))
+            late = due <= now < due + HOUR and (on := schedule.on(plan, due)) and now < on.end
+            self.dues[account.number] = due = due if late else (comes := schedule.following(plan, now)) and comes.start
+            if due and due < now + DAY:
+                waiting.append((account.name or f"Level {account.level}", due))
         late = coming([one for one in waiting if one[1] <= now])
         if late and late != self.late:
             self.farm.session.log(late)
@@ -594,7 +641,8 @@ class Window(QMainWindow):
                 farm.session.stop_after_battle(True)
         if any(farm.session.busy or farm.due and farm.due - time.time() < SOON for farm in self.farms):
             return
-        going = {farm.account.number: farm.spent for farm in self.asked if farm.account and farm.session.reason == ENOUGH}
+        going = {farm.account.number: farm.spent for farm in self.asked if farm.account and farm.session.reason == ENOUGH
+                 and farm.session.bot.notes.visit is None}          # one that came back for an upgrade does so again by itself
         self.asked = []
         if self.updater.change(going):
             self.changing = True                        # the address for the browser stays

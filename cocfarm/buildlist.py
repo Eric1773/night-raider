@@ -33,6 +33,7 @@ FILTER, FILTERS = (0.764, 0.032), (0.4, 0.09, 0.79, 0.63)       # the button bes
 SEARCHES = 100_000                      # gold that nothing is ever bought with: the game takes some for each base it shows
 ORES = "shiny ore", "glowy ore", "starry ore"
 BLUE, PINK, ORANGE = (88, 112), (135, 168), (8, 34)            # the hues of the ores. An elixir drop is pink too
+VIOLET = 124, 168                       # and that of the Builder Base is anything from here on
 LIGHT = {BLUE: dict(saturation=110, value=150), PINK: dict(saturation=110), ORANGE: dict(saturation=150, value=170)}
 
 
@@ -64,8 +65,11 @@ def _price(text: str) -> int:
     return int(digits.translate(screen.LOOKS_LIKE)) if re.fullmatch(r"[\doODQCilISB]*\d[\doODQCilISB]*", digits) else 0
 
 
-def _kind(image, box) -> str | None:
-    """What is drawn here: a coin, a drop, a dark drop, or one of the three ores."""
+def _kind(image, box, night=False) -> str | None:
+    """What is drawn here: a coin, a drop, a dark drop, or one of the three ores. `night`: in the Builder Base, where there are only
+    a coin and a drop, which is more blue."""
+    if night and screen.share(image, box, VIOLET, **LIGHT[PINK]) > 0.12:
+        return "elixir"
     if screen.share(image, box, (18, 34), saturation=150, value=170) > 0.2:
         return "gold"
     if screen.share(image, box, BLUE, **LIGHT[BLUE]) > 0.2:
@@ -92,7 +96,7 @@ def _ore_prices(reader, image, box) -> dict[str, int]:
     return costs if all(costs.values()) else {}
 
 
-def cards(reader, image, words, ores=False) -> list[Card]:
+def cards(reader, image, words, ores=False, night=False) -> list[Card]:
     """The cards that are in full view and have a price, on the page for equipment in `ores`. That leaves out upgrades that
     are running, or that are locked."""
     names = sorted((w for w in words if NAMES_FROM[0] < w.x - w.w / 2 < NAMES_FROM[1] and w.y > 0.06
@@ -105,7 +109,7 @@ def cards(reader, image, words, ores=False) -> list[Card]:
         for w in words:
             if not _price(w.text) or w.x + w.w / 2 < 0.965 or not -0.015 < w.y - name.y < 0.05:
                 continue
-            kind = _kind(image, (COINS[0], w.y - 0.012, COINS[1], w.y + 0.012))
+            kind = _kind(image, (COINS[0], w.y - 0.012, COINS[1], w.y + 0.012), night)
             if ores and kind == "elixir":
                 kind = "glowy ore"                                          # both are pink
             # Read once more on its own: one of the two can miss a digit.
@@ -172,7 +176,7 @@ def begun(reader, image) -> tuple[str, int | None] | None:
     return (title[2], int(title[3]) if title[3] else None) if title else None
 
 
-def offer(reader, image) -> Offer | None:
+def offer(reader, image, night=False) -> Offer | None:
     """The window "Upgrade ... to Level ...?" with its price. The same window can have a second Confirm on the left, which
     would use up a hammer: only the green one with the price counts. The old price below it, crossed out, does not."""
     if not screen.window_open(image):
@@ -189,7 +193,7 @@ def offer(reader, image) -> Offer | None:
         costs = _ore_prices(reader, image, (x - 0.115, y + 0.036, x + 0.12, y + 0.066))
     else:                                                                   # the coin has its place at the right end
         prices = [w for w in words if 0.02 < w.y - y < 0.07 and abs(w.x - x) < 0.08 and _price(w.text)]
-        kind = _kind(image, (x + 0.05, y + 0.041, x + 0.068, y + 0.065))
+        kind = _kind(image, (x + 0.05, y + 0.041, x + 0.068, y + 0.065), night)
         costs = {kind: _price(min(prices, key=lambda w: w.y).text)} if prices and kind else {}
     return Offer(title[1], int(title[2]), costs, confirm) if costs else None
 

@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import NAME, VERSION, web
+from .dates import day_of, minute_of
 from .history import amount
 
 HERE = Path(__file__).parent
@@ -40,9 +41,6 @@ HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Refe
            "X-Robots-Tag": "noindex, nofollow", "Content-Security-Policy":
            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' blob:; "
            "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}
-TITLES = {**dict.fromkeys(("stop_at_gold", "builder_stop_gold"), "Stop when both storages have reached: gold"),
-          **dict.fromkeys(("stop_at_elixir", "builder_stop_elixir"), "And elixir"),
-          "upgrades_keep": "All but walls leave at least: gold and elixir", "dark_keep": "And dark elixir"}     # nothing stands above them there
 OTHER = "Another account is open in that window now. Look at the page again."
 
 
@@ -177,11 +175,11 @@ def small(frame) -> bytes:
 # --- what the page gets --------------------------------------------------------------------------------------------
 def settings() -> list[dict]:
     """Every setting of an account, for the page to make its fields of."""
-    from .fields import GROUPS, UPGRADES
+    from .fields import GROUPS, SHORT
     return [{"name": group, "settings": [
-        {"name": one.name, "title": TITLES.get(one.name, one.title), "kind": one.kind, "step": one.step, "low": one.low, "high": one.high, "zero": one.zero,
-         "suffix": one.suffix, "options": [list(option) for option in one.options] if one.kind != "order" else
-         [[name, words[0]] for name, words in UPGRADES.items()]} for one in those]} for group, those in GROUPS.items()]
+        {"name": one.name, "title": one.short if one.name in SHORT else one.title, "kind": one.kind,
+         "step": one.step, "low": one.low, "high": one.high, "zero": one.zero, "suffix": one.suffix, "options": [list(option) for option in one.options]}
+        for one in those]} for group, those in GROUPS.items()]
 
 
 def in_short(farm) -> dict:
@@ -199,16 +197,10 @@ def in_full(farm) -> dict:
     home, there, ends = farm.results(), farm.forge(), farm.ends()
     here = there if farm.there else home
     return {**in_short(farm), "home": home, "forge": {**there, "raids": [list(one[:4]) for one in there["raids"][-60:]]},
-            "seconds": here["seconds"], "walls": _night_walls(farm) if farm.there else farm.walls(), "nights": _held(farm),
+            "seconds": here["seconds"], "walls": _night_walls(farm) if farm.there else farm.walls(), "nights": farm.held(),
             "jobs": [list(job) for job in farm.jobs()], "ends": list(ends) if ends else None, "comes": farm.comes(),
             "period": farm.period(), "news": [list(line) for line in farm.past[-LINES:]],
-            "settings": {name: getattr(farm.cfg, name) for name in _names()}}
-
-
-def _held(farm) -> str:
-    """Why the bot does not attack in the Builder Base any more."""
-    held = getattr(getattr(farm.session.bot, "builder", None), "held", "")
-    return held[:1].upper() + held[1:] if farm.there and held else ""
+            "settings": _set(farm.cfg)}
 
 
 def _night_walls(farm) -> str:
@@ -217,40 +209,33 @@ def _night_walls(farm) -> str:
     return "" if left is None else f"{left[0]:,} walls left at {left[1]:,}" if left[0] else "No wall is left to upgrade"
 
 
-def _names() -> list[str]:
+def _set(cfg) -> dict:
     from .fields import SETTINGS
-    return list(SETTINGS)
+    return {name: one.of(cfg) for name, one in SETTINGS.items()}
 
 
-def right(name, value):
-    """The value for a setting as the app keeps it. Refuses whatever its own field would not take."""
+def right(name, value) -> dict:
+    """What a setting changes in config.py. Refuses whatever its own field would not take."""
     from .fields import SETTINGS
-    from .config import UPGRADES
     one = SETTINGS.get(name)
     if one is None:
         raise Refused("There is no such setting.")
     number = isinstance(value, (int, float)) and not isinstance(value, bool)
     if one.kind == "switch" and isinstance(value, bool):
-        return value
+        return one.sets(value)
     if one.kind == "choice" and value in [option for option, _ in one.options]:
-        return value
-    if one.kind == "time" and number and 0 <= value < 24 * 60:
-        return int(value)
-    if one.kind == "order" and isinstance(value, str) and sorted(value.split()) == sorted(UPGRADES):
-        return " ".join(value.split())
-    if one.kind == "names" and isinstance(value, str) and len(value) <= 500:
-        return " ".join(value.split())
+        return one.sets(value)
     if one.kind == "number" and number and one.low <= value <= one.high:
-        return round(value)
+        return one.sets(round(value))
     raise Refused(f"\u201c{one.title}\u201d cannot be set to that.")
 
 
 class Desk:
     """Answers the page. `farms`: the accounts of the app, `changed()` tells its own pages that a setting is another one now,
-    `update()` looks for a new version and `version_says()` what is known about new versions."""
+    `update()` looks for a new version and `version_says()` what is known about new versions. `planner`: the page Schedule."""
 
-    def __init__(self, farms: list, changed=lambda: None, update=lambda: "", version_says=lambda: ""):
-        self.farms, self.changed, self.update, self.version_says = farms, changed, update, version_says
+    def __init__(self, farms: list, changed=lambda: None, update=lambda: "", version_says=lambda: "", planner=None):
+        self.farms, self.changed, self.update, self.version_says, self.planner = farms, changed, update, version_says, planner
         self.looked = {}                    # when somebody has last looked at the picture of an account
 
     def watches(self, farm) -> bool:
@@ -264,6 +249,10 @@ class Desk:
             return {"groups": settings()}
         if does == "update":
             return {"says": self.update()}
+        if does == "schedule":
+            return self.schedule(asked.get("ahead"))
+        if does == "plan":
+            return self.plan(asked)
         if does in ("start all", "stop all"):
             for farm in self.farms:
                 if does == "stop all" and farm.mode == "running" or does == "start all" and farm.mode == "idle":
@@ -281,7 +270,7 @@ class Desk:
         if asked.get("whose") != (farm.account.number if farm.account else 0):
             raise Refused(OTHER)
         if does == "set":
-            farm.use(**{asked.get("name"): right(asked.get("name"), asked.get("value"))})
+            farm.use(**right(asked.get("name"), asked.get("value")))
             self.changed()
         elif does in ("start", "stop", "stop now", "go on"):
             self.press(farm, does, asked.get("base"))
@@ -293,6 +282,43 @@ class Desk:
         farm = next((one for one in self.farms if one.number == asked.get("number")), self.farms[0])
         return {"version": VERSION, "at": time.time(), "accounts": [in_short(one) for one in self.farms], "one": in_full(farm),
                 "new": self.version_says()}
+
+    def schedule(self, ahead) -> dict:
+        """A week of all accounts: so many weeks from now, or before now."""
+        from . import planner, schedule
+        if isinstance(ahead, bool) or not isinstance(ahead, int) or abs(ahead) > planner.FURTHEST:
+            raise Refused("I cannot show that week.")
+        now = time.time()
+        week = schedule.monday(now, ahead)
+        rows = self.planner.look_ahead(self.planner.players(), now)
+        return {"ahead": ahead, "which": planner.which_week(week, ahead), "days": [
+                    [schedule.DAYS[day], day_of(schedule.midnight(week, day))] for day in range(7)],
+                "today": round((schedule.midnight(now) - week) / 86400), "now": (now - schedule.midnight(now)) / 86400,
+                "accounts": [{"key": one.key, "name": one.name, "base": one.cfg.base, "comes": comes, "hours": hours,
+                              "week": amount(soon.loot) if soon else "", "month": amount(month.loot) if month else "",
+                              "walls": round(month.walls) if month else 0, "plan": [[*block, planner.says(block)] for block in one.cfg.plan],
+                              "visits": [f"{visit.what} {minute_of(visit.until)}" for visit in one.visits if visit.what],
+                              "bars": [[bar.day, bar.left, bar.right, bar.base, bar.played, planner.about(bar), planner.block_at(one, bar.start)
+                                        if not (bar.played or bar.what) else None, bar.what] for bar in self.planner.bars_of(one, week, now)]}
+                             for one, comes, hours, soon, month in rows]}
+
+    def plan(self, asked: dict) -> dict:
+        """Put a time in, or in the place of the `old` one, or take that one out."""
+        from . import planner, schedule
+        self.schedule(asked.get("ahead"))
+        old, block, key = asked.get("old"), asked.get("block"), asked.get("key")
+        try:
+            old = (old[0], schedule.blocks([old[1:5]])[0]) if old else None
+            block = schedule.blocks([block])[0] if block else None
+        except (TypeError, ValueError, IndexError, KeyError):
+            raise Refused("There is something wrong with this time.") from None
+        players = self.planner.players()
+        if block and key not in [one.key for one in players] or not (block or old):
+            raise Refused("I do not know this account any more.")
+        if why := planner.change(players, self.planner.keep, old, key, block):
+            raise Refused(why)
+        self.changed()
+        return self.schedule(asked.get("ahead"))
 
     def press(self, farm, does: str, base) -> None:
         """What the buttons of the app do, too."""

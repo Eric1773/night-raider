@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QMenu, QScrollAr
 from .config import Config
 from .dates import lately
 from .farm import HOUR, Farm
-from .fields import GROUPS, UPGRADES, field
+from .fields import GROUPS, SETTINGS, field
 from .forge import dye, in_all
 from .look import (AMBER, CYAN, DARK, DIM, ELIXIR, GOLD, INK, MAGENTA, Button, Light, Line, Meter, Panel, Switch, figures, label,
                    rule)
@@ -59,7 +59,7 @@ class Card(Panel):
         words.addWidget(self.title)
         words.addWidget(self.status)
         self.settings = Button("Settings")
-        self.settings.clicked.connect(lambda: self.opened.emit("Attack"))
+        self.settings.clicked.connect(lambda: self.opened.emit("Settings"))
         top.addWidget(self.light)
         top.addLayout(words, 1)
         top.addWidget(self.settings)
@@ -301,8 +301,8 @@ def colour_of(farm: Farm) -> str:
 
 class Table(QWidget):
     """Every setting of every account. The first column changes it for all accounts, the others only for theirs. `changed` is
-    emitted after the player has changed something here, `opened` as on the control page."""
-    changed, opened = Signal(), Signal(object, str)
+    emitted after the player has changed something here."""
+    changed = Signal()
 
     def __init__(self, farms: list[Farm]):
         super().__init__()
@@ -365,15 +365,12 @@ class Table(QWidget):
                 free.setHeightForWidth(True)
                 name.setSizePolicy(free)
                 grid.addWidget(name, row, 0)
-                if setting.kind == "order":
-                    self._orders(grid, row)
-                else:
-                    if several:
-                        self.all[setting.name] = self._cell(setting.name)
-                        self._put(grid, self.all[setting.name], row, 1)
-                    for n, farm in enumerate(self.farms):
-                        self.cells[farm, setting.name] = self._cell(setting.name, farm)
-                        self._put(grid, self.cells[farm, setting.name], row, n + 2)
+                if several:
+                    self.all[setting.name] = self._cell(setting.name)
+                    self._put(grid, self.all[setting.name], row, 1)
+                for n, farm in enumerate(self.farms):
+                    self.cells[farm, setting.name] = self._cell(setting.name, farm)
+                    self._put(grid, self.cells[farm, setting.name], row, n + 2)
                 row += 1
             grid.setRowMinimumHeight(row, 10)
             row += 1
@@ -395,15 +392,6 @@ class Table(QWidget):
         around.setContentsMargins(4, 0, 4, 0)
         around.addWidget(cell, 1 if not isinstance(cell, Switch) else 0, middle)
         grid.addLayout(around, row, column)
-
-    def _orders(self, grid, row: int) -> None:
-        """What comes first is changed on the page of each account."""
-        for n, farm in enumerate(self.farms):
-            button = Button("")
-            button.clicked.connect(lambda _, farm=farm: self.opened.emit(farm, "Upgrades"))
-            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-            self.cells[farm, "order"] = button
-            self._put(grid, button, row, n + 2)
 
     def _copies(self, farm: Farm) -> Button:
         """The name of an account, with the way to give its settings to another one."""
@@ -428,7 +416,7 @@ class Table(QWidget):
 
     def _changed(self, name: str, value, farms) -> None:
         for farm in list(farms):
-            farm.use(**{name: value})
+            farm.use(**SETTINGS[name].sets(value))
         self.load()
         self.changed.emit()
 
@@ -439,15 +427,11 @@ class Table(QWidget):
             return
         self.seen = now
         for (farm, name), cell in self.cells.items():
-            value = getattr(farm.cfg, name)
-            if name == "order":
-                names = [UPGRADES[kind][0] for kind in value.split()]
-                cell.setText(names[0])
-                cell.setToolTip(f"First {', then '.join(names).lower()}. Click to change it.")
-            elif cell.get() != value:
+            value = SETTINGS[name].of(farm.cfg)
+            if cell.get() != value:
                 cell.put(value)
         for name, cell in self.all.items():
-            values = {getattr(farm.cfg, name) for farm in self.farms}
+            values = {SETTINGS[name].of(farm.cfg) for farm in self.farms}
             if len(values) > 1:
                 cell.put_mixed()
             elif cell.get() != (value := values.pop()) or getattr(cell, "mixed", False):
