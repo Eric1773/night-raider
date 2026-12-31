@@ -53,8 +53,9 @@ def test_looks_again_only_when_something_has_changed():
     page = [Item("Cannon", {GOLD: 1_600_000}), Item("Bomb", {ELIXIR: 9_000_000})]
     game = FakeGame([RICH], menu={VILLAGE: page}, builders=3, storages=(100_000, 100_000))
     play(game, max_attacks=4, **ALL)
-    # 100,000 gold and 960,000 more with every battle: enough for the cannon after two of them.
-    assert names(game) == ["Cannon"] and game.opened.count(VILLAGE) == 3 and len(game.attacked) == 4
+    # 100,000 gold and 960,000 more with every battle: enough for the cannon after two of them. It opens the menu twice more
+    # to be sure that there is no page for pets and none for equipment.
+    assert names(game) == ["Cannon"] and game.opened.count(VILLAGE) == 5 and len(game.attacked) == 4
 
 
 def test_takes_a_break_while_nothing_can_be_bought(capsys):
