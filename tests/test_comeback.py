@@ -71,6 +71,7 @@ def test_a_look_that_loses_the_hours_does_not_count():
     assert see({"Cannon": now + 40 * 60}) == {"Cannon": now + 40 * 60}                  # somebody has made it faster
     assert see({"Cannon": done - HOUR + 20}) == {"Cannon": done}                       # a 6 that looked like a 5
     assert see({"Cannon": done + 30}) == {"Cannon": done + 30} and see({}) == {}
+    assert see({"Cannon": done + 240 * HOUR}) == {"Cannon": done}                       # 1d that looked like 11d
     days = now + 27.5 * HOUR
     assert see({"Cannon": now + 3 * HOUR}, before=days) == {"Cannon": days}
     assert see({"Cannon": now + 9 * HOUR}, before=days) == {"Cannon": now + 9 * HOUR}

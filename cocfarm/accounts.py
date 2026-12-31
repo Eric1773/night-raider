@@ -21,6 +21,7 @@ class Account:
     also: list = field(default_factory=list)        # other numbers that it had by mistake: they are in the log
     window: str = ""            # who plays in the window of the game in which it was last open
     last_wall: int = 0          # what its last walls cost, once none was left to upgrade. 0: there are some, or nobody knows
+    spent: str = ""             # which of gold and elixir its last upgrade in the village took
     notes: dict = field(default_factory=dict)       # by base, when the upgrades are done that are under way: see comeback.py
     room: dict = field(default_factory=dict)        # how much its storages in the village hold, once that was seen: {"gold": 24000000}
     quiet: float = 0.0          # the player has stopped it, so it does not come back by itself before that
@@ -121,6 +122,12 @@ class Accounts:
             if account.last_wall != price:
                 account.last_wall = price
                 self._save()
+
+    def spend(self, account: Account, kind: str) -> None:
+        """Next time that both storages are full, it is the turn of the other kind."""
+        with self.lock:
+            account.spent = kind
+            self._save()
 
     def note(self, account: Account, base: str, note: dict) -> None:
         """What is under way in this base."""

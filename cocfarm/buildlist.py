@@ -8,6 +8,8 @@ import re
 import time
 from dataclasses import dataclass
 
+import cv2
+
 from . import screen
 
 STEP = 0.65                 # how far one drag moves the list, in parts of the screen's height
@@ -130,9 +132,12 @@ def cards(reader, image, words, ores=False, night=False) -> list[Card]:
 def running(words) -> dict[str, int]:
     """What is being upgraded, and for how many more seconds, 0 if that cannot be read. These come first on each page, on a
     green bar, and their names begin further to the left."""
-    return {name.key: time_left([w for w in words if w.x > 0.92 and abs(w.y - name.y) < 0.02])
-            for name in sorted(words, key=lambda w: w.y) if RUNNING[0] < name.x - name.w / 2 < RUNNING[1] and name.y > 0.06
-            and sum(c.isalpha() for c in name.text) > 2}
+    found = {}
+    for name in sorted(words, key=lambda w: w.y):
+        if RUNNING[0] < name.x - name.w / 2 < RUNNING[1] and name.y > 0.06 and sum(c.isalpha() for c in name.text) > 2:
+            left = time_left([w for w in words if w.x > 0.92 and abs(w.y - name.y) < 0.02])
+            found[name.key] = min(left, found.get(name.key, left)) or max(left, found.get(name.key, 0))    # of two Cannons, the next one
+    return found
 
 
 # How long an upgrade takes, in one or two halves. Without a unit between them, it is two if there are more than two digits.
@@ -153,19 +158,27 @@ def seconds(text: str) -> int:
     if not found:
         return 0
     first, last, unit = found[1] or found[2], found[3], found[4]
-    much = int(last.translate(DIGITS)) * UNITS[unit]
+    much = _number(last, unit) * UNITS[unit]
     if first is None:
         return much
     larger = {"h": "d", "m": "h", "s": "m"}.get(unit)
-    return int(first.translate(DIGITS)) * UNITS[larger] + much if larger else 0
+    return _number(first, larger) * UNITS[larger] + much if larger else 0
+
+
+def _number(text: str, unit: str) -> int:
+    """The thin 1 of "1D 23H" can be read twice. With 11 days nobody can tell, so it counts as one: to look too early does no harm, but
+    a builder would stand idle for ten days."""
+    number = int(text.translate(DIGITS))
+    return 1 if unit == "d" and number == 11 else number
 
 
 def _counter(reader, image, box):
     """A "1/6" there. On a small window a "1" is thin, and the reader is not sure of it. There is nothing but a counter there, so
     a number that it is less sure of counts too, and then what looks like a 1 is one."""
     small = screen.part(image, box)
-    for picture, sure in ((small, 0.8), (screen.just_white(small), 0.8), (small, 0.5)):
-        if found := re.fullmatch(r"([\doOfilI|]).([\dfilI|])", reader.line(picture, sure)):
+    large = cv2.resize(small, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)      # the laboratory's one in the Builder Base needs this
+    for picture, sure in ((small, 0.8), (screen.just_white(small), 0.8), (small, 0.5), (screen.just_white(large), 0.5)):
+        if found := re.fullmatch(r"([\doOfilIíì|]).([\dfilIíì|])", reader.line(picture, sure)):
             return [int(re.sub(r"\D", "1", re.sub("[oO]", "0", n))) for n in found.groups()]
     return None
 

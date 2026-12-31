@@ -33,9 +33,10 @@ LOST_WORDS = ("inactive", "inactivity", "connection lost", "connection error", "
 # Never press anything on a dialog that talks about spending.
 MONEY_WORDS = ("gem", "buy", "purchase", "price", "missing resources", "not enough")
 CURRENCY = re.compile(r"[$€£¥](?! ?[a-z]{3})|\b(usd|cad|eur|gbp)\b", re.IGNORECASE)     # not the "&" of "Buildings & Heroes"
-OFFER = re.compile("youneedmore|buythemissing|extragems|laboratoryisbusy")     # what it says when something costs more than there is,
+BUSY = "extragems|laborator[a-z]{1,3}isbusy|buildersarebusy|completetheprevious|startthisone"
+OFFER = re.compile("youneedmore|buythemissing|" + BUSY)     # what it says when something costs more than there is,
 #                             or when only the goblin is free to do the work, who wants gems for it. Without spaces
-GOBLIN = re.compile("extragems|laboratoryisbusy")
+GOBLIN = re.compile(BUSY)
 SEVERAL = "upgradetheselected"      # in the question about several walls, without spaces: only walls.py says yes to it
 ENDING = re.compile("wantto(end|surrender)|endthefight")        # in the question whether to end a battle, without spaces
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
@@ -208,14 +209,20 @@ def about_money(words) -> bool:
         or any(CURRENCY.search(w.text) for w in words if not _own(w))
 
 
+def _says(pattern, words) -> bool:
+    """A window in the middle, also if the words of a menu beside it stand on the same lines."""
+    words = said(words)
+    return any(pattern.search(_together(some)) for some in (words, [w for w in words if 0.25 < w.x < 0.72 and w.key != "x"]))
+
+
 def offers_gems(words) -> bool:
     """The game says that there is too little gold or elixir, and offers to sell what is missing for gems."""
-    return bool(OFFER.search(_together(said(words))))
+    return _says(OFFER, words)
 
 
 def wants_gems_for_work(words) -> bool:
     """Nobody is free but the goblin of an event, who works for gems."""
-    return bool(GOBLIN.search(_together(said(words))))
+    return _says(GOBLIN, words)
 
 
 def find_all(words, *labels, x=(0, 1), y=(0, 1)) -> list[tuple[float, float]]:

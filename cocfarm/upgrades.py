@@ -25,6 +25,7 @@ BRIM = 0.975                # of its bar at the top right, which is the same in 
 LITTLE = 0.05               # with less than that in it, its bar says nothing about how much the storage holds
 NEARLY = 0.975              # of what a storage holds, and it counts as full
 DAY = 24 * 3600
+ONE_AT_WORK = "lab", "pets"  # they do one upgrade at a time
 COUNTS = 8                  # looks until the numbers of the storages stand still
 TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
 
@@ -127,6 +128,8 @@ class Upgrades:
         self.peak = 0, 0                    # the most gold and elixir that there was at one
         self.holds = [(0, 0), (0, 0)]               # (how full it was, what the whole storage holds by that) of gold and elixir
         self.brim = set()                           # of what its bar is full
+        self.working = {}                           # {laboratory or pet house: the visit in which it started something there}
+        self.idle = {}                              # {page: how many are free there, counted along in case that nobody can read it}
         self.unread = set()                         # what is being upgraded, but nobody can read how long
         self.told = {}
         self.only = ()                              # while it looks for upgrades that cost one of these kinds of loot
@@ -214,10 +217,16 @@ class Upgrades:
             free, (last, had) = self._free(step), self.spilled.get(step, (-AGAIN, 0))
             if not free or free < 1 or self.visits - last < AGAIN and free <= had:
                 continue
-            self.spilled[step], look, self.only = (self.visits, free), self.looks.get(step), full
+            self.spilled[step], look = (self.visits, free), self.looks.get(step)
             self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {" or ".join(full)}, because {"its storage is" if len(full) == 1 else "both storages are"} full.")
+            last = self.bot.account.spent if self.bot.account and not self.bot.stranger else ""
+            turn = [kind for kind in full if kind != last]
             try:
+                self.only = turn or full                    # with both full, they take turns: else one of them stays full for days
                 started = self._start(step)
+                if not started and turn and turn != full:
+                    self.only = full
+                    started = self._start(step)
             finally:
                 self.only = ()
                 self.looks.pop(step, None)                  # it has looked at one kind of loot only
@@ -256,6 +265,11 @@ class Upgrades:
         if step != "pets" and free is None:
             self.bot.trace(f"{self.NAMES[step]}: I cannot read how many are free to do the work.")
             return False
+        if step in self.working:                            # it has just started one there: a counter that says something else is misread
+            if free == 0:
+                del self.working[step]
+            elif self.visits - self.working[step] < AGAIN:
+                return False
         finished = last and free is not None and free > last.free
         if last and free is not None:
             last.free = free
@@ -265,6 +279,7 @@ class Upgrades:
         if last and not finished and not self._worth_a_look(last):
             self._save_for(step)
             return False
+        self.idle[step] = 1 if free is None else free
         self.bot.log(f"{self.LOOKS}{NAMES[step].lower()}.")
         while self._start(step):
             pass
@@ -280,6 +295,10 @@ class Upgrades:
         self.bot.trace(f"{self.NAMES[step]}: tapping {card}")
         self.trying = card.name
         free, budget = self._free(step), self._budget()
+        if (self.idle.get(step, 1) if free is None else free) < 1:
+            self.bot.trace(f"{self.NAMES[step]}: nobody is free for {card.name}")       # then the game wants gems for it
+            self.trying = ""
+            return False
         self.bot.frame = self.bot.game.grab()               # beside the menu, in the village, is the way to the gem shop
         if not screen.list_open(self.bot.frame):
             raise Unsure("the Build menu closed before I could tap a card.")
@@ -305,9 +324,16 @@ class Upgrades:
         self.trying = ""
         self.started, self.failures = self.started + 1, 0
         self.bot.log(self._done(step, offer))
+        if WORKERS.get(step) == "builders" and not self.NIGHT and self.bot.account and not self.bot.stranger:
+            for kind in {*KINDS[:2]} & {*offer.costs}:
+                self.bot.accounts.spend(self.bot.account, kind)
         self.told.pop(step, None)
         if self._window_open():
             self._close()
+        if step in ONE_AT_WORK:                             # that one is busy now, whatever its counter looks like
+            self.working[step] = self.visits
+            return False
+        self.idle[step] = self.idle.get(step, 1) - (step != "equipment")
         return True
 
     def _find(self, step) -> buildlist.Card | None:
@@ -322,7 +348,7 @@ class Upgrades:
             return self._tell(step, "the Build menu has no page for this yet.")
         self.missing.pop(step, None)
         free = self._free(step)
-        if free is not None and free < 1:
+        if (self.idle.get(step, 1) if free is None else free) < 1:         # its counter cannot always be read
             self.looks[step] = Look(self.visits, 0, {}, {})
             self._busy(step)
             return None

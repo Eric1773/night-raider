@@ -149,6 +149,9 @@ class NightUpgrades(Upgrades):
     def _unselect(self) -> None:
         if self.selected:
             self.selected = False
+            if screen.offers_gems(self.list.read()):        # that window has a button that takes gems: it is not touched at all
+                self.list.close()
+                return
             self.bot.tap(GROUND)
             self.bot.wait(0.5)
             self.bot.frame = self.bot.game.grab()

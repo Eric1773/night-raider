@@ -11,6 +11,7 @@ from cocfarm import buildlist, screen
 from cocfarm.accounts import Accounts
 from cocfarm.config import Config
 from cocfarm.marks import Marks
+from cocfarm.night_upgrades import NightUpgrades
 from cocfarm.screen import Word
 from cocfarm.walls import BAR, NightWalls
 from tests.fake_builder import BuilderGame
@@ -649,6 +650,16 @@ def test_searches_again_when_the_game_finds_nobody(capsys):
     assert capsys.readouterr().out.count("I cancel that and search again") == 7
 
 
+@pytest.mark.parametrize("faint", [True, "cancel"])
+def test_cancels_a_hanging_search_that_is_hard_to_read(monkeypatch, capsys, faint):
+    """Seen: it began to count again with each look that missed the words, and stood there for more than four minutes."""
+    monkeypatch.setattr(BuilderGame, "faint", faint)
+    game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True, hangs_there=1)
+    bot, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, accounts=of_ember())
+    assert reason == "2 attacks in the Builder Base done." and game.gave_up == 1 and not bot.troubles
+    assert "do not recognise" not in capsys.readouterr().out
+
+
 def test_closes_the_window_of_a_wall_there_that_does_nothing(capsys):
     game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, stuck_walls=True, night_walls=([120_000, 1],))
     _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, builder_walls=True)
@@ -793,6 +804,46 @@ def test_the_window_of_the_star_laboratory(monkeypatch, capsys, stays, stuck):
     assert ("Star Laboratory: I stopped here, because Confirm did nothing for Raged Barbarian." in out) == stuck
     assert ("Builder Base: started the upgrade of Raged Barbarian for 420,000 builder elixir." in out) != stuck
     assert not game.in_hall and len(game.battles) == 12
+
+
+@pytest.mark.parametrize("free", [1, None])
+def test_the_star_laboratory_gets_one_upgrade_at_a_time(monkeypatch, free):
+    """Seen: it went on to a second one, for which the game wanted gems. The counter can be misread."""
+    menu = {ARMY: [Item("Bomber", {"elixir": 100_000}), Item("Boxer Giant", {"elixir": 110_000})]}
+    seen = NightUpgrades._free
+    monkeypatch.setattr(NightUpgrades, "_free", lambda self, step: free if self.started and step == "lab" else seen(self, step))
+    monkeypatch.setattr(FakeGame, "stays", True)
+    game, bot, started = upgrading(menu=menu, picks=True, builder_buildings=False, battles=4)
+    assert started[:1] == ["Bomber"] and bot.builder.upgrades.started == 1 and not game.in_hall
+
+
+def test_knows_the_window_that_wants_gems_for_a_busy_laboratory():
+    """As it was read, with the menu beside it on the same lines."""
+    says = [Word(*w) for w in (("Your LaboratoRy is", 0.498, 0.320), ("x", 0.670, 0.335), ("busy!", 0.498, 0.361),
+                               ("Complete the previous upgrade and start this", 0.499, 0.457), ("one now?", 0.499, 0.489), ("134", 0.483, 0.610))]
+    menu = [Word(*w) for w in (("Beta Minion", 0.817, 0.293), ("SH", 0.977, 0.292), ("220 000", 0.958, 0.317), ("CANNDN CaRt", 0.819, 0.374),
+                               ("12H", 0.971, 0.371), ("1000 000", 0.946, 0.399), ("Baby DragoN", 0.820, 0.452), ("18H", 0.975, 0.450))]
+    for some in says, says[:3], says[3:5]:
+        words = sorted(some + menu, key=lambda w: w.y)
+        assert screen.offers_gems(words) and screen.wants_gems_for_work(words)
+    assert not screen.offers_gems(menu)
+
+
+@pytest.mark.parametrize("says, count", [("0/1", [0, 1]), ("1/1", [1, 1]), ("01\u00ed", [0, 1]), ("or\u00ed", [0, 1]), ("ol\u00ed", [0, 1]), ("\u00ed\u00ed", None)])
+def test_reads_the_counter_of_the_laboratory_there_enlarged(says, count):
+    """As it is, nothing could be read there: seen in 34 of 35 pictures."""
+    box = 0.9125, 0.945, 0.9555, 0.973
+    reader = SimpleNamespace(line=lambda picture, sure: says if picture.shape[0] > 30 else "\u00ed\u00ed")
+    assert buildlist._counter(reader, np.zeros((483, 859, 3), np.uint8), box) == count
+
+
+@pytest.mark.parametrize("builders", [2, 3])
+def test_counts_along_when_the_counters_in_the_menu_cannot_be_read(monkeypatch, builders):
+    crew = buildlist.crew
+    monkeypatch.setattr(buildlist, "crew", lambda reader, image, night=False: dict.fromkeys(("builders", "laboratory"))
+                        if screen.list_open(image) else crew(reader, image, night))
+    game, bot, started = upgrading(builders=builders, picks=True)
+    assert game.hall.builders == 1 and game.hall.lab == 0 and len(started) == builders
 
 
 def test_reads_the_window_of_the_star_laboratory(reader):

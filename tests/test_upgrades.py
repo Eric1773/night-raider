@@ -163,6 +163,29 @@ def test_a_building_comes_before_the_next_hero_once_no_wall_is_left():
     assert names(game) == ["Cannon"]
 
 
+@pytest.mark.parametrize("spent, started", [("", "Blacksmith"), ("gold", "Blacksmith"), ("elixir", "Inferno Tower")])
+def test_gold_and_elixir_take_turns_when_both_are_full(spent, started):
+    """Seen: the dearest one was for elixir, and the gold stayed full."""
+    those = {VILLAGE: [Item("Archer Queen", {DARK: 112_000}, busy=True, takes=9_000), Item("Blacksmith", {ELIXIR: 5_000_000}),
+                       Item("Inferno Tower", {GOLD: 3_400_000})]}
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    accounts.note(account, HOME, comeback.written(None, {"Archer Queen": time.time() + 9_000}, (0, 0), time.time()))
+    accounts.spend(account, spent)
+    game = FakeGame([RICH], menu=those, builders=1, storages=(24_000_000, 24_000_000), most=24_000_000, dark_elixir=120_000, players=[(50, "n-one")])
+    play(game, max_attacks=1, accounts=accounts, **ALL | dict(lab=False, pets=False, equipment=False, walls=True, last_builder=True))
+    assert names(game) == [started] and account.spent == ("elixir" if started == "Blacksmith" else "gold")
+
+
+def test_eleven_days_can_be_one():
+    assert [buildlist.seconds(text) for text in ("11D 23H", "1ID 23H", "11D", "11H 5M", "12D 3H")] == [169_200, 169_200, 86_400, 39_900, 1_047_600]
+
+
+def test_of_two_that_are_the_same_the_next_one_counts():
+    rows = [Word(*w) for y, left in ((0.1, "2d 3H"), (0.13, "5H 10M"), (0.16, "??")) for w in (("Cannon", 0.77, y, 0.05), (left, 0.96, y, 0.04))]
+    assert buildlist.running(rows) == {"cannon": 18_600} == buildlist.running(rows[::-1])
+
+
 def test_waits_for_what_the_player_wants_first(capsys):
     """And nothing else takes the loot or the builder in the meantime, not the walls either."""
     page = [Item("Cannon", {GOLD: 1_000_000}), Item("Archer Tower", {GOLD: 3_000_000}), Item("Wall x 9", {GOLD: 1_000_000})]
@@ -326,10 +349,10 @@ def test_spends_nothing_on_upgrades_that_nobody_asked_for():
 @pytest.mark.parametrize("researcher", [True, "hidden"])
 def test_never_pays_the_goblin_researcher(reader, capsys, researcher):
     """During an event, a goblin is counted in the laboratory, and works for gems."""
-    game = FakeGame([RICH], menu=menu(), builders=1, lab=1, storages=(6_000_000, 9_000_000), dark_elixir=370_000)
+    game = FakeGame([RICH], menu=menu(), builders=1, lab=researcher is True, storages=(6_000_000, 9_000_000), dark_elixir=370_000)
     game.researcher = researcher
     bot, reason = play(game, reader, max_attacks=2, lab=True, walls=False)
-    assert reason == "Reached the attack limit." and names(game) == ["Bat Spell"] and not game.spent_gems and not game.missing
+    assert reason == "Reached the attack limit." and names(game) == ["Bat Spell"] * (researcher is True) and not game.spent_gems and not game.missing
     said = capsys.readouterr().out
     assert ("Laboratory: it is busy." in said) == (researcher is True)
     assert ("only the goblin is free for it, and it wants gems" in said) == (researcher == "hidden")

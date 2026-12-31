@@ -36,7 +36,10 @@ USELESS = 2                             # attacks in a row without any damage, b
 STARLESS = 3                            # and without a star, which bring no gold
 PRESSES = 4                             # of Attack! without a battle that follows, before it stays in the village
 PUZZLED = 4                             # seconds after that press, until it keeps a picture of a page that it does not know
-HUNG = 45                               # seconds that the game looks for an opponent, before the bot cancels that and tries again
+HUNG = 30                               # seconds that the game looks for an opponent, before the bot cancels that and tries again
+BLINK = 8                               # seconds without its words, after which it is no longer the same search
+SEEKS = re.compile("searchingfor|foropponent")
+CANCEL = 0.5, 0.808                     # its button, if only the words above it can be read
 BREAK = 60                              # seconds until it goes on after three such searches in a row
 FIND = "find now", "find a match", "find match", "find", "search", "battle now"         # what the button there may say
 VILLAGE_MENU = "ranked", "multiplayer", "single player", "practice"     # only the page of the village has these
@@ -163,6 +166,7 @@ class Builder:
     def _arrive(self) -> None:
         self.here, self.battle, self.searching = False, None, None
         self.nobody = 0                                 # searches in a row without an opponent
+        self.sought = 0.0                               # when its words were seen last
         self.seeks = None                               # since when the page is there on which the game looks for an opponent
         self.cleared = False                            # it has tried to close a window that it does not know there
         self.pressed, self.pressed_at = 0, 0.0          # times that it has pressed Attack! without a battle, and the last time
@@ -616,14 +620,19 @@ class Builder:
 
     def hangs(self, seen) -> bool:
         """Now and then the game never finds an opponent, and the back key does not close that page. Its Cancel does."""
-        there = self.here and any("searching for opp" in w.key for w in seen.words)
-        at = there and screen.find(seen.words, "cancel", x=(0.4, 0.6), y=(0.7, 0.9))
-        if not at or screen.offers_gems(seen.words):
-            self.seeks = None
+        now = self.bot.clock()
+        at = screen.find(seen.words, "cancel", x=(0.4, 0.6), y=(0.7, 0.9))
+        there = self.here and any(SEEKS.search(w.key.replace(" ", "")) for w in seen.words)
+        if not there or screen.offers_gems(seen.words):
+            if self.seeks is not None and now - self.sought > BLINK:        # one look can miss the words
+                self.seeks = None
             return False
-        self.seeks = self.seeks or self.bot.clock()
-        if self.bot.clock() - self.seeks < HUNG:
+        if self.seeks is None or now - self.sought > BLINK:
+            self.seeks = now
+        self.sought = now
+        if now - self.seeks < HUNG:
             return False
+        at = at or CANCEL
         self.nobody += 1
         pause = BREAK * (self.nobody % 3 == 0)
         self.bot.log("The game finds no opponent in the Builder Base. I cancel that and search again" + " in a minute" * bool(pause) + ".")

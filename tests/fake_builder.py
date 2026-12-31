@@ -31,6 +31,8 @@ def draw_sign(im, x, y):
 
 
 class BuilderGame(FakeGame):
+    faint = False                               # the page of the search: its words are there now and then, or "cancel" never is
+
     """`army`: a number for each camp. `small`: these are small troops, and the cards say how many are left, but
     for a camp with a single large troop. Other cards have no counters, as in the real game. `mixed`: the last camp has another troop. `more`: camps that come in the second
     half. `survive`: how many of the first ones are left then, the others are grey. `machine`: whether there is a hero.
@@ -407,8 +409,10 @@ class BuilderGame(FakeGame):
                 text(self.greets, 640, 300)
                 text(*BUTTONS["confirm"])
         elif self.state == "night search":
-            text("Searching for opponents...", 0.5 * W, 0.45 * H)
-            text("Cancel", 0.5 * W, 0.808 * H)
+            if not self.faint or int(self.now) % 4:                 # then it cannot be read in each look
+                text("Searching for opponents...", 0.5 * W, 0.45 * H)
+            if self.faint != "cancel":
+                text("Cancel", 0.5 * W, 0.808 * H)
         elif self.state == "night menu":
             if self.now < self.free_at:
                 left, faint = int(self.free_at - self.now), int(self.now) % 3 == 0      # then it cannot be read well

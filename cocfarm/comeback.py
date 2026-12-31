@@ -41,6 +41,8 @@ def steady(jobs: dict[str, float], unread, before: dict[str, float], now: float)
     for what, done in before.items():
         if what in unread and done > now:
             made[what] = done
+        elif what in jobs and now < done < jobs[what] - 1.5 * HOUR:     # nothing takes longer than before: a digit too many
+            made[what] = done
         elif what in jobs and done > jobs[what]:
             for less, whole, about in ((HOUR, HOUR, 90), (24 * HOUR, 24 * HOUR, HOUR + 90)):       # "18m" of "2h 18m", "3h" of "1d 3h"
                 off = (done - jobs[what] + about) % whole
