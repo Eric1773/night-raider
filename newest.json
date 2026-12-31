@@ -1,7 +1,7 @@
 {
-  "version": "2.17.2",
-  "commit": "b7395e716b83ee95173c907f47498e39228936d0",
-  "checksum": "8e08dbc034d4bb69043b3141caa8c059c45e4ec0b026d865140ee7bf38d401d9",
+  "version": "2.17.3",
+  "commit": "4dc96c8f3ace3e7a14d46a8ab6838daeb359d518",
+  "checksum": "097573debcf4bac0de8f3838a55c996e83880e93f89e4bcf28ee9e049b39b96a",
   "libraries": 1,
-  "says": "New in 2.17.2: accounts that play by themselves stay stopped after you press Stop, start late if the app was closed when their time began, and move on to the other base when the storages are full."
+  "says": "New in 2.17.3: accounts that play by themselves leave at once when the storages are full and go on in the other base, and the last free builder works once no wall is left."
 }
