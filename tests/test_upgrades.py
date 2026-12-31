@@ -151,6 +151,18 @@ def test_heroes_and_buildings_take_turns_if_both_storages_are_full(busy, was, st
     assert names(game) == started
 
 
+def test_a_building_comes_before_the_next_hero_once_no_wall_is_left():
+    """Seen: each run looks for walls first, and only then the last builder may work. It went to the next hero, and the gold stayed full."""
+    those = {VILLAGE: [Item("Archer Queen", {DARK: 112_000}, busy=True, takes=9_000), Item("Minion Prince", {DARK: 40_000}),
+                       Item("Cannon", {GOLD: 1_600_000})]}
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    accounts.note(account, HOME, comeback.written(None, {"Archer Queen": time.time() + 9_000}, (0, 0), time.time()))
+    game = FakeGame([RICH], menu=those, builders=1, storages=(24_000_000, 24_000_000), most=24_000_000, dark_elixir=120_000, players=[(50, "n-one")])
+    play(game, max_attacks=2, accounts=accounts, **ALL | dict(lab=False, pets=False, equipment=False, walls=True, last_builder=True))
+    assert names(game) == ["Cannon"]
+
+
 def test_waits_for_what_the_player_wants_first(capsys):
     """And nothing else takes the loot or the builder in the meantime, not the walls either."""
     page = [Item("Cannon", {GOLD: 1_000_000}), Item("Archer Tower", {GOLD: 3_000_000}), Item("Wall x 9", {GOLD: 1_000_000})]

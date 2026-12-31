@@ -135,6 +135,8 @@ class Pace(NamedTuple):
     loot: float = 0
     attacks: float = 0
     walls: float = 0
+    gold: float = 0
+    elixir: float = 0
 
 
 def there(run) -> bool:
@@ -144,14 +146,15 @@ def there(run) -> bool:
 
 def paces(runs, number: int) -> dict[str, Pace]:
     """By the last hours that this account has played in each of its bases. Nothing for a base without any."""
-    made = {HOME: [0, 0, 0, 0], BUILDER: [0, 0, 0, 0]}
+    made = {HOME: [0] * 6, BUILDER: [0] * 6}
     for run in reversed(only(runs, number)):
         builder = there(run)
         sums = made[BUILDER if builder else HOME]
         if sums[0] < LEARNED and (run.raids or run.battles):
-            loot = sum(one[3] + one[4] for one in run.nights) if builder else sum(one[1] + one[2] for one in run.battles)
+            gold, elixir = (sum(one[n] for one in (run.nights if builder else run.battles)) for n in ((3, 4) if builder else (1, 2)))
             walls = run.night_walls if builder else run.walls
-            for n, much in enumerate((run.end - run.start, loot, len(run.raids if builder else run.battles), sum(one[1] for one in walls))):
+            for n, much in enumerate((run.end - run.start, gold + elixir, len(run.raids if builder else run.battles),
+                                       sum(one[1] for one in walls), gold, elixir)):
                 sums[n] += much
     return {base: Pace(*(much * 3600 / sums[0] for much in sums[1:])) for base, sums in made.items() if sums[0] > 600}
 

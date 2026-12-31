@@ -61,12 +61,13 @@ def written(note, jobs: dict[str, float], stored, now: float, problem: bool = Fa
 
 def lead(note: dict, pace: Pace | None) -> float:
     """So many seconds before an upgrade is done it comes back, to fill both storages by then."""
-    missing = sum(max(0, most - much) for most, much in zip(note["most"], note["stored"]))
+    missing = [max(0, most - much) for most, much in zip(note["most"], note["stored"])]
     if any(note["most"]) and all(much >= ENOUGH * most for much, most in zip(note["stored"], note["most"])):
         return 0                                    # both are full: a battle before that would be for nothing
     if not pace or not pace.loot or not any(note["most"]):
         return USUALLY
-    return min(MOST, max(LEAST, missing / pace.loot * HOUR * SPARE))
+    hours = max(much / kind for much, kind in zip(missing, (pace.gold, pace.elixir))) if pace.gold and pace.elixir else sum(missing) / pace.loot
+    return min(MOST, max(LEAST, hours * HOUR * SPARE))         # the storage that takes longer counts
 
 
 def visits(notes: dict, cfg, paces: dict[str, Pace], now: float) -> list[Visit]:
@@ -181,6 +182,7 @@ class Notes:
         self.made[base] = upgrades.started, tuple(jobs.values())
         bot.trace(f"Under way in the {base} base: {({what: round(end - now) for what, end in jobs.items()})}")
         self._keep(base, jobs, stored, upgrades)
+        bot.trace(f"The storages of the {base} base hold about {bot.account.notes[base]["most"]}")
         return True
 
     def leave(self, base: str, upgrades, stored) -> None:

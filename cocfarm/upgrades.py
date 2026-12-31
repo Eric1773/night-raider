@@ -185,6 +185,8 @@ class Upgrades:
             if ready and had_walls and self.walls.finished:     # now the last builder can work too, and not only after a battle
                 self.bot.wait(0.5)
                 self.bot.frame = self.bot.game.grab()
+                spilled = self._spill(steps)                    # each run finds out again that no wall is left
+                done = done or spilled
                 for step in steps:
                     done = WORKERS.get(step) == "builders" and self._visit(step) or done
         except Unsure as problem:                           # the rest has time until after the next battle

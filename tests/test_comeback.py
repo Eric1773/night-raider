@@ -40,6 +40,8 @@ def test_the_time_it_takes_to_fill_the_storages():
     filled = lambda missing, loot: comeback.lead(note([], (10_000_000 - missing, 10_000_000), (10_000_000, 10_000_000)), Pace(loot)) / 60
     assert filled(5_000_000, 5_000_000) == pytest.approx(69) and filled(10_000_000, 5_000_000) == pytest.approx(138)
     assert filled(400_000, 5_000_000) == 30 and filled(200_000, 5_000_000) == 0 and filled(10_000_000, 1_000_000) == 180          # never less, never more
+    one_kind = note([], (10_000_000, 4_000_000), (10_000_000, 10_000_000))      # only elixir is missing, and it comes more slowly
+    assert comeback.lead(one_kind, Pace(8_000_000, gold=5_000_000, elixir=3_000_000)) == pytest.approx(2 * HOUR * 1.15)
     assert comeback.lead(note([], (0, 0), (9, 9)), None) == HOUR                        # nobody knows how fast it farms
 
 
