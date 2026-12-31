@@ -202,6 +202,8 @@ class Builder:
         for _ in range(TRIES):
             at = self._find_boat()
             if at is None:
+                if bot.look().state not in (HOME, BUILDER_BASE, UNKNOWN):
+                    return                              # a message is in front, another device has taken over: the bot answers that first
                 continue
             before = bot.frame
             bot.tap(at)
@@ -214,11 +216,14 @@ class Builder:
                 self.visiting, self.cart_at = True, self.cart_at if again else 0
                 self.here = seen.state in (HOME, BUILDER_BASE)
                 return
-        self.here = again or bot.look().state == BUILDER_BASE or screen.which_base(bot.frame) == BUILDER_BASE
+        state, shown = bot.look().state, screen.which_base(bot.frame)
+        self.here = BUILDER_BASE in (state, shown) or again and shown != HOME
         if self.here:                                   # the game was loaded again, there and not in the village
             self.visiting = True
             return
         self._show("builder_boat.png")
+        if again and self.only:                         # it was there before, so this can only be the picture: try again in a while
+            raise Problem("I do not find the boat that goes to the Builder Base.")
         self.hold("I do not find the boat that goes there.")
 
     def _other_base(self, before) -> bool:
@@ -340,6 +345,9 @@ class Builder:
             self.blank += 1
             bot.wait(1)
             return True
+        if bot.notes.early(min(self.full) >= FULL):
+            bot.notes.leave(schedule.BUILDER, self.upgrades, self.stored)
+            raise Stop(UNDER_WAY)
         if bot.notes.saving and min(self.full) >= FULL:
             bot.rest_for_upgrade()
             self.walled, self.cart_at = -1, self.fought
@@ -372,16 +380,16 @@ class Builder:
 
     def _enough(self, stars) -> str:
         """Why it does not attack there again now, if that is so."""
-        cfg = self.bot.cfg
+        cfg, full = self.bot.cfg, min(self.full) >= FULL
         if self.bot.notes.visit is not None:            # it goes when nothing more can begin, and not before
-            if self.bot.notes.over(self.upgrades):
+            if self.bot.notes.over(self.upgrades, full):
                 self.bot.notes.leave(schedule.BUILDER, self.upgrades, self.stored)
                 return UNDER_WAY
             return ""
-        if self.only and self.bot.notes.in_vain(self.upgrades, min(self.full) >= FULL):
+        if self.only and self.bot.notes.in_vain(self.upgrades, full):
             self.bot.notes.leave(schedule.BUILDER, self.upgrades, self.stored)
             return UNDER_WAY
-        if cfg.builder_full and min(self.full) >= FULL and (self.walls.finished or not cfg.builder_walls):
+        if cfg.builder_full and full and (self.walls.finished or not cfg.builder_walls or self.bot.notes.vain(self.upgrades, full)):
             return "Both storages of the Builder Base are full."
         goals = cfg.builder_stop_gold, cfg.builder_stop_elixir
         if any(goals) and all(much is not None and much >= goal for much, goal in zip(self.stored, goals)):
@@ -411,6 +419,8 @@ class Builder:
         if not (cfg.builder_walls or cfg.builder_lab or cfg.builder_buildings):
             return False
         built, stored = self.walls.built, screen.read_storages(self.bot.reader, self.bot.frame)
+        if stored:
+            self._store(stored)
         self.upgrades.paid.clear()
         did = bool(self.upgrades.visit(stored and stored[:2], last_look=True))
         paid = self.upgrades.paid | (self.walls.paid if self.walls.built > built else set())

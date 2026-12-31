@@ -20,8 +20,8 @@ HEROES = "barbarian king", "archer queen", "minion prince", "grand warden", "roy
 AGAIN = 20                  # battles until it looks through a page again, although nothing that it knows of has changed
 FULL = 5                    # battles that bring no more of a kind of loot: its storage is full
 SAME = 3                    # the same after so many battles, to the last digit
-BRIM = 0.985                # of its bar at the top right. It is the same in both bases
-NEARLY = 0.99               # of what a storage holds, and it counts as full
+BRIM = 0.975                # of its bar at the top right, which is the same in both bases: less room than half a battle brings
+NEARLY = 0.975              # of what a storage holds, and it counts as full
 TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
 
 
@@ -172,7 +172,8 @@ class Upgrades:
             return True
         finally:
             if self.started + self.walls.built > bought:
-                self.same = dict.fromkeys(KINDS, 0)
+                self.same, self.brim = dict.fromkeys(KINDS, 0), set()       # there is room again
+                self.have |= {kind: min(self.have[kind], much) for kind, much in zip(KINDS, self.stored or ()) if much is not None}
         self._close()
         return done
 
@@ -376,7 +377,7 @@ class Upgrades:
         a problem that is not so sure."""
         steps = [step for step in USES if getattr(self.cfg, step) and not (step == "walls" and self.walls.finished)]
         kinds = {kind for step in steps for kind in USES[step]} or set(KINDS[:2])
-        return not (self.failures or self.pause or self.walls.failures) \
+        return (not (self.failures or self.pause or self.walls.failures) or self.bot.notes.vain(self, self.all_full)) \
             and all(self.full(kind) for kind in kinds if kind != "dark elixir" or self.dark)
 
     def next_done(self) -> tuple[str, float] | None:

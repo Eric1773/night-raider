@@ -78,6 +78,7 @@ def start(farm) -> str:
     if farm.mode != "idle":
         return f"{farm.says()}."
     farm.session.note("Your phone says: start.")
+    farm.aim()
     farm.start()
     return "Starts now."
 

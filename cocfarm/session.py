@@ -229,7 +229,7 @@ class Session:
             if self.mode == "starting":
                 self.mode = "running"
             self.report_to(self.address)
-            self.log(f"Started, version {VERSION}.")
+            self.log(f"Started, version {VERSION}.{" I farm in the Builder Base." * (cfg.builder == "only")}")
             try:
                 reason = self.reason = self.bot.run()
             except RuntimeError as error:

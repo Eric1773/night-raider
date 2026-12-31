@@ -101,7 +101,7 @@ def farm(name, mode="idle", **more):
     done = []
     session = SimpleNamespace(note=done.append, stop_after_battle=lambda yes: done.append(yes))
     return SimpleNamespace(name=name, title=f"{name}, level 90", mode=mode, farming=mode in ("starting", "running"), session=session, done=done,
-                           start=lambda: done.append("started"), stop=lambda: done.append("stopped"), says=lambda: "Not farming",
+                           aim=lambda: None, start=lambda: done.append("started"), stop=lambda: done.append("stopped"), says=lambda: "Not farming",
                            tells=lambda: "Farming, 40 attacks, 88.7 million loot", walls=lambda: "140 walls left at 4 million",
                            comes=lambda: "5 h 54 min left", results=lambda: {"an_hour": 44_350_000}, **more)
 

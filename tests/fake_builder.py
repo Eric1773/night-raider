@@ -285,6 +285,8 @@ class BuilderGame(FakeGame):
             self.my_turn()
             self.far = self.moved = self.upper = False
             return
+        if self.state == "offline":
+            return
         if self.state == "builder base" and start[0] > 0.8 and end[1] - start[1] > 0.4:
             self.my_turn()
             if self.far:

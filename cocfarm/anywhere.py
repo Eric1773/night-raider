@@ -328,6 +328,8 @@ class Desk:
             if base in ("home", "builder"):
                 farm.use(builder="only" if base == "builder" else "never")
                 self.changed()
+            else:
+                farm.aim()
             farm.session.note("From your browser: start.")
             farm.start()
         elif does == "stop" and farm.mode == "running":

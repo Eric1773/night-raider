@@ -268,6 +268,11 @@ class Farm:
             self._until()
             self.session.start(self.cfg, on_time, spent, visit)
 
+    def aim(self) -> None:
+        """Before a start that does not say in which base: an account that plays by itself goes where there is something to do."""
+        if self.account and self.cfg.auto and not schedule.on(self.cfg.plan, time.time()):
+            self.use(builder="only" if comeback.best(self.account.notes, self.cfg, time.time()) == schedule.BUILDER else "never")
+
     def stop(self) -> None:
         self.session.stop()
 

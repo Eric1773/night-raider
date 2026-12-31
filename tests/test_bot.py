@@ -1251,3 +1251,43 @@ def test_wakes_a_game_that_ignores_presses(reader):
     game = FakeGame([RICH])
     bot, reason = play(game, reader, max_attacks=2, keep_record=lambda row: setattr(game, "numb", len(game.attacked) == 1))
     assert reason == "Reached the attack limit." and bot.troubles == 0 and len(game.attacked) == 2
+
+
+class Stubborn(FakeGame):
+    """After each battle, the village ignores every press until the back key."""
+    def wake(self):
+        pass
+
+    def key(self, k):
+        self.numb = False
+        super().key(k)
+
+    def tap(self, x, y):
+        before = self.state
+        super().tap(x, y)
+        self.numb = self.numb or before == "results" and self.state == "home"
+
+
+def test_learns_that_only_the_back_key_helps():
+    """Seen: 300 battles in a row, each with five presses for nothing before the back key."""
+    game, starts = Stubborn([RICH]), []
+    bot, reason = play(game, max_attacks=6, keep_record=lambda row: starts.append(len(game.taps)))
+    ignored = [sum(state == "home" for state, *_ in game.taps[a:b]) for a, b in zip(starts, starts[1:])]
+    assert reason == "Reached the attack limit." and bot.troubles == 0 and ignored[0] > ignored[-1]
+
+
+def test_a_message_that_comes_up_in_front_of_the_build_button(reader):
+    """Seen: the star bonus came some seconds after the village, and the bot left the walls alone."""
+    class Late(FakeGame):
+        came = False
+
+        def tap(self, x, y):
+            if self.state == "home" and y > 0.8 and x > 0.85 and len(self.attacked) == 1 and not (self.came or self.listed):
+                self.popup = self.shown = "New season started"
+                self.state, self.came = "popup", True
+                return
+            super().tap(x, y)
+
+    game = Late([RICH], walls=[(200_000, 9)], storages=(900_000, 900_000))
+    bot, reason = play(game, reader, walls=True, max_attacks=2)
+    assert reason == "Reached the attack limit." and game.came and len(game.upgraded) > 1 and not bot.walls.failures

@@ -11,6 +11,8 @@ USUALLY, LEAST, MOST = HOUR, HOUR // 2, 3 * HOUR    # seconds before the end of 
 SPARE = 1.15                                    # by its pace. The next hour can bring a little less than the last ones
 LOOK = 24 * HOUR                                # with nothing under way, it looks again after so long
 AGAIN = 3 * HOUR                                # and after a problem
+ENOUGH = 0.97                                   # so much of what a storage has held, and there is nothing to fill any more
+WAITS = 600                                     # so many seconds it waits with full storages. For longer it leaves, and the other base can use the time
 KINDS = "heroes", "lab", "buildings", "pets"    # what takes time in the village
 NIGHT_KINDS = "builder_lab", "builder_buildings"
 ALL_OF_IT = *KINDS, "walls", "equipment", *NIGHT_KINDS, "builder_walls"         # what it does by itself
@@ -41,6 +43,8 @@ def written(note, jobs: dict[str, float], stored, now: float, problem: bool = Fa
 def lead(note: dict, pace: Pace | None) -> float:
     """So many seconds before an upgrade is done it comes back, to fill both storages by then."""
     missing = sum(max(0, most - much) for most, much in zip(note["most"], note["stored"]))
+    if any(note["most"]) and all(much >= ENOUGH * most for much, most in zip(note["stored"], note["most"])):
+        return 0                                    # both are full: a battle before that would be for nothing
     if not pace or not pace.loot or not any(note["most"]):
         return USUALLY
     return min(MOST, max(LEAST, missing / pace.loot * HOUR * SPARE))
@@ -60,6 +64,20 @@ def visits(notes: dict, cfg, paces: dict[str, Pace], now: float) -> list[Visit]:
             made += [Visit(max(note["at"], done - early), done, base, what) for what, done in note["jobs"]]
     made.sort(key=lambda one: one.start)
     return made
+
+
+def best(notes: dict, cfg, now: float) -> str:
+    """Where a run is of most use now, if the player has not said where: where an upgrade can begin or is done soon, else where the
+    storages have room."""
+    here, there = cfg.base, HOME if cfg.base == BUILDER else BUILDER
+    if there not in bases(cfg):
+        return here
+    due = {one.base for one in visits(notes, cfg, {}, now) if one.start <= now}
+    if due:
+        return here if here in due else there
+    full = {base for base, note in notes.items() if any(note["most"]) and all(
+        much >= ENOUGH * most for much, most in zip(note["stored"], note["most"]))}
+    return there if here in full and there not in full else here
 
 
 def understood(notes) -> dict:
@@ -85,22 +103,39 @@ class Notes:
 
     def forget(self) -> None:
         self.made = {}                          # {base: (upgrades started, their ends)} at the last note of this run
+        self.full_since = None                  # (battles, things bought) when it first saw both storages full
 
     @property
     def saving(self) -> bool:
         """It fills the storages for the upgrades that come next, so nothing goes into walls until then."""
         return bool(self.visit) and time.time() < self.visit
 
-    def over(self, upgrades) -> bool:
+    def vain(self, upgrades, full: bool) -> bool:
+        """The last battle has brought nothing: both storages were full before it, and nothing was bought since. Whatever the reason is,
+        and even if the bot does not know it, another one would be for nothing, too."""
+        battles, bought = upgrades.battles, upgrades.started + upgrades.walls.built
+        if not full:
+            self.full_since = None
+        elif self.full_since is None or self.full_since[1] != bought:
+            self.full_since = battles, bought
+        return full and battles > self.full_since[0]
+
+    def over(self, upgrades, full: bool) -> bool:
         """It has seen all since that upgrade was done, and nothing more can begin now."""
-        return self.visit is not None and not self.bot.cfg.planned(time.time()) and upgrades.looked > self.visit and upgrades.settled()
+        vain = self.vain(upgrades, full)
+        return self.visit is not None and not self.bot.cfg.planned(time.time()) and upgrades.looked > self.visit \
+            and (vain or upgrades.settled())
+
+    def early(self, full: bool) -> bool:
+        """Both storages are full long before the upgrade is done for which it fills them."""
+        return self.saving and full and self.visit - time.time() > WAITS and self.bot.account is not None
 
     def in_vain(self, upgrades, full: bool) -> bool:
         """The player has started this run, but it plays by itself: with full storages and nothing that can begin, it goes on in
         the other base, and comes back for the next upgrade."""
-        bot = self.bot
+        bot, vain = self.bot, self.vain(upgrades, full)
         return self.visit is None and bot.cfg.auto and bot.account is not None and not bot.stranger and full \
-            and not bot.cfg.planned(time.time()) and bool(upgrades.looked) and upgrades.settled()
+            and not bot.cfg.planned(time.time()) and bool(upgrades.looked) and (vain or upgrades.settled())
 
     def write(self, base: str, upgrades, stored) -> bool:
         """After a look at the upgrades. True if it had to open the Build menu for that."""
@@ -118,8 +153,10 @@ class Notes:
 
     def leave(self, base: str, upgrades, stored) -> None:
         """What is in the storages when it goes, for the time that it takes to fill them."""
-        if self.bot.account and (note := self.bot.account.notes.get(base)):
-            self._keep(base, dict(note["jobs"]), stored, upgrades.peak)
+        if self.bot.account:
+            note = self.bot.account.notes.get(base) or {"jobs": ()}
+            self._keep(base, dict(note["jobs"]), stored, upgrades.peak, not upgrades.settled() and not self.saving)
 
-    def _keep(self, base, jobs, stored, peak) -> None:
-        self.bot.accounts.note(self.bot.account, base, written(self.bot.account.notes.get(base), jobs, stored, time.time(), peak=peak))
+    def _keep(self, base, jobs, stored, peak, problem=False) -> None:
+        self.bot.accounts.note(self.bot.account, base,
+                               written(self.bot.account.notes.get(base), jobs, stored, time.time(), problem, peak))

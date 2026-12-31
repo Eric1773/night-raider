@@ -71,6 +71,7 @@ class Bot:
         self.lost = 0                   # times in a row that the game lost its connection
         self.passing = 0                # looks in a row at a message that goes away by itself
         self.boats = 0                  # tries in a row to leave the Builder Base
+        self.hung = 0                   # times that only the back key made the village react again
         self.ways = -1                  # which way it tried last to get away from a page that it does not know
         self.troubles = 0               # problems since the last battle
         self.normal = False             # this search was started by the bot, so it is not a ranked battle
@@ -312,13 +313,15 @@ class Bot:
                 continue
             if repeats and repeats % 3 == 2:
                 self.game.wake()                # it can take the back key, and still no presses: seen in two windows at once
-            if seen.state in (HOME, MENU, ARMY, DIALOG) and repeats == HANGING - 1 and (at := screen.any_x(self.frame)):
+            hanging = 2 if seen.state == HOME and self.hung >= 2 else HANGING       # it does not have to find that out after each battle
+            if seen.state in (HOME, MENU, ARMY, DIALOG) and repeats == hanging - 1 and (at := screen.any_x(self.frame)):
                 self.trace("Something is in the way. I press its X.")
                 self.tap(at)
                 self.wait(1)
                 continue
-            if seen.state in (RESULTS, HOME, MENU, ARMY) and repeats == HANGING or \
+            if seen.state in (RESULTS, HOME, MENU, ARMY) and repeats == hanging or \
                     seen.state == DIALOG and repeats == (2 * HANGING if seen.button == (0.5, 0.5) else HANGING + 1):    # a chest takes more
+                self.hung += seen.state == HOME
                 self.press("back")              # after a long wait on the results, only this key leaves them. It also closes
                 self.wait(5)                    # a window in front of the village that the bot does not know, and buys nothing
                 continue
@@ -346,6 +349,11 @@ class Bot:
                 self.lost, self.normal = self.lost + 1, False
                 self.log(f"The game lost its connection. I load it again{f" in {seconds} seconds" * bool(seconds)}.")
                 self.wait(seconds)
+            if seen.state == SCOUT and not self.normal and (self.builder.visiting or self.cfg.builder == "only"):
+                if now - known_at < 20:                     # the end of a battle there was once taken for a base of the village
+                    self.wait(1)
+                    continue
+                raise Problem("I do not know this page of the Builder Base.")
             if seen.state == SCOUT and not self.normal:
                 raise Stop("Go back to your village and start there, so that I do not use up a ranked attack.")
             if seen.state == ARMY and not self.normal:
@@ -678,7 +686,7 @@ class Bot:
         if c.max_attacks and self.attacks + self.spent[0] >= c.max_attacks:
             return "Reached the attack limit."
         if self.notes.visit is not None:                # it goes when nothing more can begin, and not before
-            if self.notes.over(self.upgrades):
+            if self.notes.over(self.upgrades, self.upgrades.all_full) or self.notes.early(self.upgrades.all_full):
                 self.notes.leave(schedule.HOME, self.upgrades, have)
                 return UNDER_WAY
             return self._late()

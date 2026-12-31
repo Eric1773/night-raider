@@ -39,7 +39,7 @@ def test_comes_back_before_the_next_upgrade_is_done():
 def test_the_time_it_takes_to_fill_the_storages():
     filled = lambda missing, loot: comeback.lead(note([], (10_000_000 - missing, 10_000_000), (10_000_000, 10_000_000)), Pace(loot)) / 60
     assert filled(5_000_000, 5_000_000) == pytest.approx(69) and filled(10_000_000, 5_000_000) == pytest.approx(138)
-    assert filled(0, 5_000_000) == 30 and filled(10_000_000, 1_000_000) == 180          # never less, never more
+    assert filled(400_000, 5_000_000) == 30 and filled(200_000, 5_000_000) == 0 and filled(10_000_000, 1_000_000) == 180          # never less, never more
     assert comeback.lead(note([], (0, 0), (9, 9)), None) == HOUR                        # nobody knows how fast it farms
 
 
@@ -81,6 +81,7 @@ def test_starts_what_can_begin_and_leaves(monkeypatch, capsys):
 
 
 def test_fills_the_storages_until_the_upgrade_is_done(monkeypatch, capsys):
+    monkeypatch.setattr(comeback, "WAITS", HOUR)
     those = menu()
     game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=those, builders=1, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]], most=3_000_000)
     those[VILLAGE][0].takes = HOUR
@@ -150,6 +151,7 @@ def test_goes_on_while_the_schedule_says_so(monkeypatch):
 
 @pytest.mark.parametrize("wait", [0, HOUR])
 def test_the_same_in_the_builder_base(monkeypatch, wait, capsys):
+    monkeypatch.setattr(comeback, "WAITS", HOUR)
     there = {VILLAGE: [Item("Archer Tower", busy=True, locked=True, takes=wait or 5 * HOUR), Item("Crusher", {"gold": 450_000})],
              ARMY: [Item("Bomber", busy=True, locked=True, takes=8 * HOUR)]}
     game = BuilderGame([RICH], players=[(50, "n-one")], day=(8, 8), hides=True, icons=True, night_menu=there, night_builders=1 if wait else 2)
@@ -159,6 +161,43 @@ def test_the_same_in_the_builder_base(monkeypatch, wait, capsys):
     assert reason == UNDER_WAY and [name for name, _ in game.hall.started] == ["Crusher"]
     assert set(dict(notes[BUILDER]["jobs"])) >= {"Bomber", "Crusher"} and HOME not in notes
     assert ("I wait until" in out) == bool(wait)
+
+
+def test_leaves_if_the_storages_are_full_long_before_that(monkeypatch):
+    """The other base can use the time. It comes back when the upgrade is done, and not before."""
+    those = menu()
+    those[VILLAGE][0].takes = 2 * HOUR
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=those, builders=1, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]], most=2_000_000)
+    bot, reason, notes = alone(monkeypatch, game, NOW + 2 * HOUR)
+    assert reason == UNDER_WAY and game.attacked and not game.started and game.now < HOUR and not notes[HOME]["problem"]
+    first = comeback.visits(notes, Config(lab=True, buildings=True), {}, NOW + game.now)[0]
+    assert first.what == "Archer Tower" and first.start == first.until
+
+
+@pytest.mark.parametrize("visit", [0, None])
+def test_never_fights_twice_for_nothing(monkeypatch, visit):
+    """Both storages are full and nothing is bought, for a reason that it does not know: here it cannot see who is free."""
+    monkeypatch.setattr("cocfarm.upgrades.Upgrades._free", lambda self, step: None)
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=0, lab=0, storages=(1_990_000, 1_990_000), most=2_000_000)
+    monkeypatch.setattr("cocfarm.screen.night_bars", lambda image: (1.0, 1.0))
+    bot, reason, notes = alone(monkeypatch, game, visit)
+    assert reason == UNDER_WAY and len(game.attacked) == 1 and notes[HOME]["problem"]
+
+
+def test_there_is_room_again_after_a_wall(monkeypatch):
+    monkeypatch.setattr("cocfarm.screen.night_bars", lambda image: (game.have["gold"] / 2_000_000, game.have["elixir"] / 2_000_000))
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=1, lab=0, storages=(2_000_000, 2_000_000), walls=[[200_000, 30]], most=2_000_000)
+    bot, reason, _ = alone(monkeypatch, game, None, walls=True, max_attacks=2)
+    assert reason == "Reached the attack limit." and game.upgraded and not bot.upgrades.all_full
+
+
+def test_a_start_goes_where_there_is_something_to_do():
+    cfg = Config(auto=True, lab=True, builder_lab=True)
+    soon, late = note([("Yeti", NOW + 60)]), note([("Yeti", NOW + 90 * HOUR)], (99, 99), (100, 100))
+    empty = note([("Yeti", NOW + 90 * HOUR)], (5, 5), (100, 100))
+    best = lambda home, there, cfg=cfg: comeback.best({HOME: home, BUILDER: there}, cfg, NOW)
+    assert best(late, soon) == best(late, empty) == BUILDER and best(empty, late) == best(late, late) == best(soon, soon) == HOME
+    assert best(late, soon, replace(cfg, builder_lab=False)) == HOME and comeback.best({HOME: late}, cfg, NOW) == BUILDER
 
 
 # --- the app ----------------------------------------------------------------------------------------------------------

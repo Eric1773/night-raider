@@ -698,7 +698,9 @@ def night_cart(image) -> tuple[float, float] | None:
 
 
 # --- the way to the Builder Base --------------------------------------------------------------------------------
-TIP = (86, 55, 165), (108, 200, 255)                    # the lower edge of a sign: light blue, with a point in its middle
+# The lower edge of a sign: light blue, with a point in its middle. The sea can have nearly the same colour, and then the two become one
+# large area. So it is looked for with narrower ranges, too.
+TIPS = ((86, 55, 165), (108, 200, 255)), ((88, 80, 165), (103, 200, 255)), ((90, 100, 165), (102, 200, 255)), ((90, 55, 195), (102, 200, 255))
 PALE = (0, 0, 165), (180, 80, 255)
 
 
@@ -708,8 +710,8 @@ def boat(image) -> tuple[float, float] | None:
     high, wide = image.shape[:2]
     scale, found, hsv = high / 700, [], cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     close = np.ones((round(5 * scale) | 1,) * 2, np.uint8)
-    tips = cv2.morphologyEx(cv2.inRange(hsv, *TIP), cv2.MORPH_CLOSE, close)
-    for x, y, w, h, area in cv2.connectedComponentsWithStats(tips, connectivity=8)[2][1:].tolist():
+    tips = [cv2.morphologyEx(cv2.inRange(hsv, *tip), cv2.MORPH_CLOSE, close) for tip in TIPS]
+    for x, y, w, h, area in (row for one in tips for row in cv2.connectedComponentsWithStats(one, connectivity=8)[2][1:].tolist()):
         if not (20 < w / scale < 31 and 7 < h / scale < 13 and area > 0.35 * w * h and x < 0.45 * wide):
             continue
         above = hsv[max(0, y - round(0.7 * w)):y, x:x + w].copy()

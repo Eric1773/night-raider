@@ -237,14 +237,20 @@ class BuildList:
 
     def open(self) -> bool:
         """Open the list. True if it was closed: then it starts at its top."""
-        for number in range(3):                             # the first press can go to closing another window
+        back = 2 if self.bot.hung >= 2 else 4               # it does not have to find out each time that only this key helps
+        for number in range(5):                             # the first press can go to closing another window
             if screen.list_open(self.bot.frame):
+                self.bot.hung += number > back
                 return number > 0
+            if number > 1:
+                self._clear(number == back)
             button = screen.find(self.read(CORNER), "build")
             if button is None and screen.window_open(self.bot.frame):
                 self.bot.trace("The window of an upgrade is in the way. The game took a drag for a tap. I close it.")
                 self.close()
                 button = screen.find(self.read(CORNER), "build")
+            if button is None and self._clear():
+                continue
             if button is None:
                 raise Unsure("I did not find the Build button.")
             self.bot.tap((button[0], button[1] - 0.05))
@@ -252,7 +258,30 @@ class BuildList:
             self.settle()
         if not screen.list_open(self.bot.frame):
             raise Unsure("the Build list did not open.")
+        self.bot.hung += 1
         return True
+
+    def _clear(self, back: bool = False) -> bool:
+        """Build did nothing. A message can have come up a few seconds after the village, for example about the star bonus. Or the
+        game ignores presses, and then the back key can help. In front of the village it only asks whether to quit. True if a
+        message was there."""
+        self.bot.game.wake()
+        if back:
+            self.bot.press("back")
+            self.bot.wait(2)
+            self.bot.frame = self.bot.game.grab()
+        seen = screen.classify(self.read())
+        if seen.state == screen.DIALOG and seen.button:
+            self.bot.trace("A message is in front of the Build button. I answer it.")
+            self.bot.tap(seen.button)
+            self.bot.wait(2)
+            self.bot.frame = self.bot.game.grab()
+            return True
+        if back:                                            # that has closed an offer, and what was selected behind it still is
+            self.bot.tap(GROUND)
+            self.bot.wait(0.5)
+            self.bot.frame = self.bot.game.grab()
+        return False
 
     def show(self, page: str) -> bool | None:
         """Open the menu on this page. True if it is at its top for sure, None if there is no such page in this village."""

@@ -149,6 +149,42 @@ def test_goes_on_after_the_player_was_there_on_another_device(there):
     assert reason == "2 attacks in the Builder Base done." and len(game.battles) == 3 and not game.attacked
 
 
+def test_does_not_go_round_when_the_boat_is_not_found_again():
+    """Seen: the game was loaded again in the village, and the bot believed that it was there. It went round without a word."""
+    def cut(g):
+        g.nowhere = g.nowhere or bool(g.night and g.night["landed"] and len(g.battles) == 1)
+        return g.nowhere
+
+    def kept(name, image):
+        game.nowhere = game.nowhere and name != "last_problem.png"
+
+    game = BuilderGame([RICH], cut=cut, offline=1, why="Another device is connecting to this Village", icons=True)
+    _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, resume_minutes=1, keep_picture=kept)
+    assert reason == "2 attacks in the Builder Base done." and not game.attacked and game.trips == 2
+
+
+def test_sees_a_message_while_it_looks_for_the_boat():
+    """Another device takes the game over just then."""
+    class Twice(BuilderGame):
+        again = False
+
+        def tap(self, x, y):
+            before = self.state
+            super().tap(x, y)
+            if before == "offline" and self.state == "home":
+                self.nowhere = self.again = not self.again
+                if self.again:
+                    since = self.now
+                    self.cut, self.offline = lambda g: g.now > since + 5, 1
+
+    game = Twice([RICH], cut=lambda g: g.night and g.night["landed"] and len(g.battles) == 1, offline=1,
+                 why="Another device is connecting to this Village", icons=True)
+    game.troubled = []
+    _, reason = play(game, builder="only", builder_attacks=2, max_minutes=600, resume_minutes=1,
+                     keep_picture=lambda name, image: game.troubled.append(name))
+    assert reason == "2 attacks in the Builder Base done." and game.trips == 2 and "last_problem.png" not in game.troubled
+
+
 def test_closes_a_message_on_arrival():
     game = BuilderGame([RICH], greets="Your base was attacked!")
     play(game, builder="between", builder_attacks=1, max_attacks=1)
