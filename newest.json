@@ -1,7 +1,7 @@
 {
-  "version": "2.17.13",
-  "commit": "795a250d83412b46b4fa26ebecb1e5e651fa628c",
-  "checksum": "026657e1a9d0a434ca9ac4eee72fe0dd0b283a9530bdcd58f0c2db8b686f3c8b",
+  "version": "2.17.14",
+  "commit": "9fd0499a72c173cf28cdadd1de21a6b6dc8e0b79",
+  "checksum": "30bcd932dea146e98bf9b8546c5ecbdc392c939251a83e31700dafc883493237",
   "libraries": 1,
-  "says": "New in 2.17.13: with the storages of gold and elixir both full, heroes and buildings take turns with the builders, so that this loot gets spent, too."
+  "says": "New in 2.17.14: with the storages of gold and elixir both full, heroes and buildings take turns also where a single builder does all of it."
 }
