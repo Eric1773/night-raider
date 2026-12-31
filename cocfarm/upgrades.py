@@ -123,6 +123,8 @@ class Upgrades:
         self.peak = 0, 0                    # the most gold and elixir that there was at one
         self.brim = set()                           # of what its bar is full
         self.told = {}
+        self.only = ""                              # while it looks for upgrades that cost this kind of loot
+        self.spilled = {}                           # {page: the visit of the last such look, and how many were free}
         self.have = dict.fromkeys(KINDS, 0)
         self.still = dict.fromkeys(KINDS, 0)        # battles in a row that brought no more of it
         self.same = dict.fromkeys(KINDS, 0)         # and after which there was exactly as much
@@ -157,6 +159,8 @@ class Upgrades:
                 self.same = {kind: self.same[kind] * (self.have[kind] >= before[kind]) for kind in KINDS}
         self.saved, done, had_walls = dict.fromkeys(KINDS, 0), False, not self.walls.finished
         try:
+            if ready:
+                done = self._spill(steps)
             for step in steps:
                 if step == "walls" and self.bot.notes.saving:
                     continue
@@ -182,6 +186,32 @@ class Upgrades:
                 self.have |= {kind: min(self.have[kind], much) for kind, much in zip(KINDS, self.stored or ()) if much is not None}
         self._close()
         return done
+
+    def _spill(self, steps) -> bool:
+        """The storage of one kind of loot is full, and the other one is not: what costs that kind gets a builder first, before one
+        goes to something for the other kind and all further loot of this one is lost. Walls would take it, too."""
+        full = [kind for kind in KINDS[:2] if self.full(kind)]
+        if len(full) != 1 or self.cfg.first.strip() or "walls" in steps and not self.walls.finished:
+            return False
+        for step in steps:
+            if WORKERS.get(step) != "builders" or full[0] not in USES[step] or self.visits < self.missing.get(step, 0):
+                continue
+            free, (last, had) = self._free(step), self.spilled.get(step, (-AGAIN, 0))
+            if not free or free < 1 or self.visits - last < AGAIN and free <= had:
+                continue
+            self.spilled[step], look, self.only = (self.visits, free), self.looks.get(step), full[0]
+            self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {full[0]}, because its storage is full.")
+            try:
+                started = self._start(step)
+            finally:
+                self.only = ""
+                self.looks.pop(step, None)                  # it has looked at one kind of loot only
+                if look:
+                    self.looks[step] = look
+            if started:
+                self.brim.discard(full[0])
+                return True
+        return False
 
     def _leave(self, step, problem) -> None:
         """Something is not as it should be. Go back to the village."""
@@ -336,6 +366,8 @@ class Upgrades:
         return None, there
 
     def _wanted(self, step, card) -> bool:
+        if self.only and self.only not in card.costs:
+            return False
         if any(self.visits < until and same_name(card.name, name) for name, until in self.avoid.items()):
             return False
         if step == "equipment":
@@ -497,6 +529,8 @@ class Upgrades:
     # --- what it says -------------------------------------------------------------------------------------------
     def _tell(self, step, reason: str) -> None:
         """Tell the player why there is no upgrade of this kind now, once until the reason changes."""
+        if self.only:
+            return
         if self.told.get(step) != reason:
             self.told[step] = reason
             self.bot.log(f"{self.NAMES.get(step, step)}: {reason}")

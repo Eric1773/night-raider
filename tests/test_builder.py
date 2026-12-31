@@ -67,6 +67,20 @@ def test_small_troops_land_one_by_one_all_around_the_base(machine):
     assert max(gaps) < 62                              # there is no room right below this base
 
 
+def test_small_and_large_troops_in_one_army_all_land():
+    game = BuilderGame([RICH], army=(4, 1, 1, 1), small=True, strength=0.1)
+    play(game, builder="between", builder_attacks=1, max_attacks=1, builder_pekka=False)
+    fight = game.battles[0]
+    assert not any(fight["cards"]) and fight["hero"] == "down"
+    assert [spot[0] for spot in fight["spots"]].count(1) == 7
+
+
+def test_stays_away_after_attacks_without_a_star(capsys):
+    game = BuilderGame([RICH], army=(1,) * 6, strength=0.004)
+    play(game, builder="between", builder_attacks=5, max_attacks=2)
+    assert len(game.battles) == 3 and "have not brought a single star" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("camps", [6, 4])
 def test_both_bases_are_attacked_from_all_around(camps):
     game = BuilderGame([RICH], army=(1,) * camps)

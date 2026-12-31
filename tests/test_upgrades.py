@@ -128,6 +128,14 @@ def test_starts_what_the_player_wants_first(first, started):
     assert names(game) == started
 
 
+@pytest.mark.parametrize("gold, most, started", [(24_000_000, 24_000_000, ["Inferno Tower x 2"]), (6_000_000, 24_000_000, ["Grand Warden"]),
+                                                 (12_000_000, 24_000_000, ["Grand Warden"])])
+def test_the_only_builder_spends_the_loot_that_has_no_room_any_more(gold, most, started):
+    game = FakeGame([RICH], menu=menu(), builders=2, storages=(gold, 8_000_000), most=most)
+    play(game, max_attacks=1, **ALL | dict(lab=False, pets=False, equipment=False))
+    assert names(game) == started
+
+
 def test_waits_for_what_the_player_wants_first(capsys):
     """And nothing else takes the loot or the builder in the meantime, not the walls either."""
     page = [Item("Cannon", {GOLD: 1_000_000}), Item("Archer Tower", {GOLD: 3_000_000}), Item("Wall x 9", {GOLD: 1_000_000})]

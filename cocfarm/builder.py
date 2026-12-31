@@ -33,6 +33,7 @@ HIDDEN = 0.87                           # the lower edge of the village has butt
 # selected, such as the wall that was upgraded last, would move that building.
 DRAGS = ((0.13, 0.66), (0.13, 0.31)), ((0.13, 0.3), (0.48, 0.3)), ((0.88, 0.32), (0.38, 0.32))
 USELESS = 2                             # attacks in a row without any damage, before it stays away
+STARLESS = 3                            # and without a star, which bring no gold
 PRESSES = 4                             # of Attack! without a battle that follows, before it stays in the village
 PUZZLED = 4                             # seconds after that press, until it keeps a picture of a page that it does not know
 HUNG = 45                               # seconds that the game looks for an opponent, before the bot cancels that and tries again
@@ -54,7 +55,9 @@ CART_X = 0.838, 0.100                   # of the window that opens there
 BRIM = 0.985                            # so much of its bar, and a storage is full
 FULL = 2                                # times that nothing came in, before a storage counts as full
 
-HERO, FIRST, STEP, CARD_Y = 0.168, 0.242, 0.0659, 0.92          # where the cards are
+HERO, FIRST, STEP = 0.168, 0.242, 0.0659                        # where the cards are
+PRESS = -0.008, 0.885                   # there a card is pressed. Before the first troop is down, two arrows at its lower right, from
+                                        # 0.942 on, change the troop of the camp for good, and that button may be larger than it looks
 CARDS, CAMPS, MORE = 10, 6, 2           # places on the troop bar; how many are assumed when none can be seen
 FACE = 0.02, 0.875, 0.965               # of the picture on a card: half its width, top and bottom
 ALIKE = 26                              # the most by which the pictures of two cards of the same troop differ
@@ -152,7 +155,7 @@ class Builder:
         """This is another village than before, or the first one."""
         self.visited, self.visiting = None, False       # when it came back the last time, and whether it is there now
         self.held = ""                                  # why it does not go there any more in this run
-        self.slips = self.useless = 0                   # attacks in a row that have destroyed nothing
+        self.slips = self.useless = self.starless = 0   # attacks in a row that have destroyed nothing
         self.walls.forget()
         self.upgrades.forget()
         self._arrive()
@@ -661,10 +664,13 @@ class Builder:
                      + (f", {stars} star{"s" * (stars != 1)}" if stars is not None else "") + ", both halves" * (battle.half > 1) + ".")
         self.percent = percent                          # of the last battle
         self.useless = self.useless + 1 if percent == 0 else 0
+        self.starless = self.starless + 1 if stars == 0 else 0
         if battle.wrong and self.bot.cfg.builder_pekka:
             self.hold(battle.wrong)
         elif self.useless == USELESS:
             self.hold(f"{USELESS} attacks in a row have destroyed nothing there. Look whether your camps are full.")
+        elif self.starless == STARLESS:
+            self.hold(f"{STARLESS} attacks in a row have not brought a single star there. Look whether your army is still the right one.")
 
 
 class Fight:
@@ -686,6 +692,7 @@ class Fight:
         self.missing, self.rounds, self.machine = [], 0, False
         self.down = set()                               # cards whose troop was seen on the map
         self.many = {}                                  # how many small troops each card still has, if its cards say so
+        self.alone = set()                              # those of them without a number, which have one large troop
         self.first_at, self.next_ability, self.refused = None, 0.0, False
         self.fast, self.faster = False, 0               # whether it runs at 4x, and presses for that
 
@@ -741,7 +748,7 @@ class Fight:
             self.refused = refused
             if self.hero and bot.cfg.builder_ability and now > self.next_ability:   # its card is the button for the ability, which loads again and again
                 self.next_ability = now + MACHINE[1] / (4 if self.fast else 1)
-                self.tap((HERO, CARD_Y))
+                self._press(HERO)
             if bot.cfg.builder_idle and self.percent is not None and seen.button and \
                     self.clock() - max(self.changed_at, self.first_at) > bot.cfg.builder_idle:
                 bot.log("Nothing is being destroyed any more, ending the battle in the Builder Base.")
@@ -770,9 +777,11 @@ class Fight:
         self.hero = card_at(image, HERO) == "troop"
         said = numbers(screen.read_part(self.bot.reader, image, NUMBERS))
         if len(said) > 1 or max(said.values(), default=0) > 1:           # without a hero, the first of them has its place
-            self.many = {x: many for x, many in said.items() if many}
-            there = self.cards = list(self.many)
             self.hero = self.hero and min(abs(x - HERO) for x in said) > STEP / 2
+            # a card without a number is a large troop that is alone in its camp
+            self.alone = {x for x in self.cards if min(abs(x - other) for other in said) > STEP / 2}
+            self.many = dict(sorted(({x: many for x, many in said.items() if many} | dict.fromkeys(self.alone, 1)).items()))
+            there = self.cards = list(self.many)
         if not self.cards:
             if self.clock() - self.half_since < BLIND:
                 return False
@@ -872,6 +881,9 @@ class Fight:
 
     def _count_again(self, card: float) -> None:
         """It only goes down, so a number that was read wrongly does little harm."""
+        if card in self.alone:
+            self.many[card] = 0 if on_map(self.bot.frame, card) else self.many[card]
+            return
         if none_left(self.bot.frame, card):
             self.many[card] = 0
             return
@@ -964,9 +976,12 @@ class Fight:
             self.tap(FASTER)
             self.wait(1)
 
+    def _press(self, card: float) -> None:
+        self.tap((card + PRESS[0], PRESS[1]))
+
     def _use(self, card: float, spots) -> None:
         with self.bot.game.turn:
-            self.tap((card, CARD_Y))
+            self._press(card)
             self.wait(0.15)
             for spot in spots:
                 self.tap(spot)

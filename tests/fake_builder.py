@@ -31,7 +31,8 @@ def draw_sign(im, x, y):
 
 
 class BuilderGame(FakeGame):
-    """`army`: a number for each camp. `small`: these are small troops, and the cards say how many are left.  The cards have no counters, as in the real game. `mixed`: the last camp has another troop. `more`: camps that come in the second
+    """`army`: a number for each camp. `small`: these are small troops, and the cards say how many are left, but
+    for a camp with a single large troop. Other cards have no counters, as in the real game. `mixed`: the last camp has another troop. `more`: camps that come in the second
     half. `survive`: how many of the first ones are left then, the others are grey. `machine`: whether there is a hero.
     `strength`: percent per second that one troop destroys. `closed`: sides that take no troops ("left", "right", "top", "low").
     `day`: stars for the bonus so far, and how many it takes. `hides`: the counter is gone once it is reached.
@@ -228,6 +229,8 @@ class BuilderGame(FakeGame):
             card = next((c for c, end in self.card_places() if abs(end - x) < 0.032), None)
             if card is None:
                 return
+            middle = dict(self.card_places())[card]
+            assert fight["landed"] or fight["hero"] == "down" or y < 0.9 or x < middle, "pressed the arrows that change the army"
             if card == "hero":
                 if fight["hero"] == "down":
                     if self.now < fight["loaded"]:
@@ -451,7 +454,7 @@ class BuilderGame(FakeGame):
                 if used:                                    # as a button for its ability, it looks different
                     colour = tuple(min(255, c + 90) for c in colour)
                     d.rectangle((x - 37, 615 - up, x + 37, 709 - up), colour, (20, 20, 20), 2)
-                if self.small and card != "hero":           # how many are left, and its top gets grey with none
+                if self.small and card != "hero" and self.camps[card:card + 1] != [1]:      # how many are left, and its top gets grey with none
                     many = fight["cards"][card]
                     d.rectangle((x - 33, 611, x + 33, 632), (60, 150, 60) if many else (110, 110, 110))
                     text(f"{many}x", x + 0.0145 * W, 0.862 * H, 20)
