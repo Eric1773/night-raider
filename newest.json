@@ -1,7 +1,7 @@
 {
-  "version": "2.17.18",
-  "commit": "ea2f6424a290a9676a9ef0d2239d601dfdb4798a",
-  "checksum": "92f277586b911e3bb67fdf91a7445f260806a690709896e7e207f86a075084cf",
+  "version": "2.17.19",
+  "commit": "b113b4b187bafef876e63b06a6f1e499b04ac0b1",
+  "checksum": "7f06b7eb6dd860464c91a1422062cd8bd386c28b299f4c7fcf7024e90946c946",
   "libraries": 1,
-  "says": "New in 2.17.18: never tries a second upgrade while the laboratory is busy, cancels a hanging search after 30 seconds, and with both storages full gold and elixir take turns."
+  "says": "New in 2.17.19: remembers which walls of the Builder Base take no elixir, so each visit there is about 2 minutes shorter."
 }
