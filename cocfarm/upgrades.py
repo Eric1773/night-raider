@@ -224,6 +224,9 @@ class Upgrades:
         self.bot.trace(f"{self.NAMES[step]}: tapping {card}")
         self.trying = card.name
         free, budget = self._free(step), self._budget()
+        self.bot.frame = self.bot.game.grab()               # beside the menu, in the village, is the way to the gem shop
+        if not screen.list_open(self.bot.frame):
+            raise Unsure("the Build menu closed before I could tap a card.")
         self.bot.tap(card.at)
         offer = self._offer(card)
         if not offer:

@@ -11,6 +11,9 @@ from .buildlist import GROUND, KINDS
 from .upgrades import NAMES, Upgrades, nice
 from .walls import BAR, TITLE
 
+LAB_TITLE = (0.25, 0.02, 0.75, 0.12)        # the top of the window for a troop in the Star Laboratory
+LAB_BUTTON = (0.66, 0.8, 0.84, 0.94)        # and its button
+
 
 class NightUpgrades(Upgrades):
     NAMES = NAMES | {"lab": "Star Laboratory", "buildings": "Buildings in the Builder Base", "Builders": "Builders in the Builder Base"}
@@ -74,7 +77,23 @@ class NightUpgrades(Upgrades):
         return super()._wanted(step, card) and not self._is_hero(card.name) and set(card.costs) <= set(KINDS[:2])
 
     def _window_open(self) -> bool:
-        return super()._window_open() or screen.night_window_open(self.bot.frame, self.list.read(TITLE))
+        return super()._window_open() or screen.night_window_open(self.bot.frame, self.list.read(TITLE)) or self._in_the_lab()
+
+    def _in_the_lab(self) -> bool:
+        """The window of the Star Laboratory is open."""
+        return screen.lab_window_open(self.bot.frame, self.list.read(LAB_TITLE))
+
+    def _paid(self, step, offer, free) -> bool:
+        """Nobody knows yet whether the window of the Star Laboratory stays open after that. If it does, and asks for nothing any
+        more, it is closed, and then the storages tell."""
+        if self._in_the_lab():
+            self.doubt = f"{self.NAMES[step]}: the window to upgrade it is still there"
+            words = self.list.read()
+            pays = screen.lab_payment(self.bot.frame, words)
+            if not pays and not screen.offers_gems(words):
+                self.bot.tap(screen.LAB_X)
+            return False
+        return super()._paid(step, offer, free)
 
     def _shown(self, card) -> buildlist.Offer | None:
         """The window that asks, in either way."""
@@ -82,6 +101,13 @@ class NightUpgrades(Upgrades):
         if found := buildlist.offer(self.bot.reader, image, night=True):
             return found
         words = self.list.read()
+        if self._in_the_lab():
+            (kind, price), = card.costs.items()
+            pays = screen.lab_payment(image, words)
+            if not pays:                            # small words can be missed on the whole screen
+                pays = screen.lab_payment(image, self.list.read(LAB_TITLE) + self.list.read(LAB_BUTTON))
+            same = pays and pays[1] == kind and pays[0] <= price and screen.like_price(pays[0], price)    # it has no name to compare
+            return buildlist.Offer(card.name, pays[3], {kind: price}, pays[2]) if same else None
         pays, about = screen.night_payment(image, words), screen.night_subject(words)
         if not pays:                                # small words can be missed on the whole screen
             words = [w for w in words if not (0.4 < w.x < 0.62 and 0.76 < w.y < 0.87)] + self.list.read((0.4, 0.76, 0.62, 0.87))

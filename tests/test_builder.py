@@ -769,6 +769,32 @@ def test_a_window_about_something_else_there(capsys):
         assert "the window is about something else" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("stays, stuck", [(True, False), (False, False), (True, True)])
+def test_the_window_of_the_star_laboratory(monkeypatch, capsys, stays, stuck):
+    """It does not name the troop, and its button is at another place. After the start, a button there could take gems."""
+    monkeypatch.setattr(FakeGame, "stays", stays)
+    game, bot, started = upgrading(picks=True, stuck=stuck, builder_buildings=False)
+    assert started == [] if stuck else started == ["Raged Barbarian"]
+    out = capsys.readouterr().out
+    assert ("Star Laboratory: I stopped here, because Confirm did nothing for Raged Barbarian." in out) == stuck
+    assert ("Builder Base: started the upgrade of Raged Barbarian for 420,000 builder elixir." in out) != stuck
+    assert not game.in_hall and len(game.battles) == 12
+
+
+def test_reads_the_window_of_the_star_laboratory(reader):
+    hall = FakeGame([RICH], menu=night_menu(), night="question", picks=True, builders=3, lab=1)
+    hall.listed, hall.page, hall.asking = True, ARMY, night_menu()[ARMY][1]
+    image = hall.grab()
+    words = reader.words(image)
+    price, kind, at, level = screen.lab_payment(image, words)
+    assert (price, kind, level) == (200_000, "elixir", 6) and abs(at[0] - 0.745) < 0.02 and abs(at[1] - 0.866) < 0.01
+    x, y = screen.close_button(image, words)
+    assert abs(x - 0.824) < 0.01 and abs(y - 0.068) < 0.01
+    hall.under_way = hall.asking                        # and now the button takes gems
+    image = hall.grab()
+    assert screen.lab_payment(image, reader.words(image)) is None
+
+
 def test_reads_the_menu_there(reader):
     """With real character recognition."""
     hall = FakeGame([RICH], menu=night_menu(), night="question", picks=True, builders=3, lab=1)

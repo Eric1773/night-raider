@@ -29,6 +29,7 @@ class Menu:
     `reduced`: prices are lower for now, and the window also shows the old one.
     `researcher`: the goblin of an event is counted in the laboratory too, or it is there and "hidden": it wants gems."""
     researcher = False
+    stays = True
 
     def set_up(self, menu, lab, pets, dark_elixir, ores, reduced):
         self.menu, self.lab, self.pets, self.reduced = menu, lab, pets, reduced
@@ -77,6 +78,8 @@ class Menu:
     def tap_window(self, x, y):
         """The window that asks before an upgrade. A tap outside closes it."""
         item, wide = self.asking, self.page == EQUIPMENT
+        if self.star_laboratory:
+            return self.tap_star(x, y)
         if self.under_way:
             if not (0.12 < x < 0.88 and 0.04 < y < 0.95) or x > 0.86 and y < 0.11:
                 self.asking = self.under_way = None
@@ -107,6 +110,39 @@ class Menu:
             raise AssertionError("pressed the button for a hammer")
         elif not (0.12 < x < 0.88 and 0.04 < y < 0.95) or x > 0.86 and y < 0.11:
             self.asking = None
+
+    @property
+    def star_laboratory(self):
+        """The window that is open is that of the Star Laboratory."""
+        return self.picks and self.asking and self.page == ARMY
+
+    def tap_star(self, x, y):
+        """As seen on Dec 31, 2026. What it looks like once the upgrade has begun is a guess: it `stays`, or not."""
+        item, ((kind, amount),) = self.asking, self.asking.costs.items()
+        if abs(x - 0.824) < 0.02 and abs(y - 0.068) < 0.03 or not 0.15 < x < 0.85:
+            self.asking = self.under_way = None
+        elif 0.67 < x < 0.83 and 0.81 < y < 0.93:
+            assert not self.under_way, "pressed the button that takes gems"
+            assert self.lab > 0, f"the laboratory is busy, and {item.name} would take gems"
+            if self.stuck:
+                return
+            self.lab, item.busy = self.lab - 1, True
+            self.have[kind] -= amount
+            self.started.append((item.name, dict(item.costs)))
+            self.asking = self.under_way = item if self.stays else None
+
+    def draw_star(self, d, text, price, red_x, font, w, h):
+        item, ((kind, amount),) = self.asking, self.asking.costs.items()
+        d.rectangle((0.16 * w, 0.02 * h, 0.84 * w, 0.96 * h), (225, 220, 210))
+        text(f"Upgrade to level {item.level + 1}?" if not self.under_way else f"Upgrading to level {item.level + 1}", 0.496 * w, 0.071 * h)
+        red_x(0.824 * w, 0.068 * h, 40)
+        text("Upgrade benefits:", 0.586 * w, 0.151 * h, 20)
+        text("Damage per second: 80+10", 0.639 * w, 0.537 * h, 18)
+        text("Upgrade time", 0.608 * w, 0.757 * h, 18)
+        text("10H", 0.679 * w, 0.757 * h, 18)
+        d.rectangle((0.67 * w, 0.81 * h, 0.83 * w, 0.93 * h), (130, 210, 60))
+        text("33" if self.under_way else f"{amount:,}".replace(",", " "), 0.73 * w, 0.866 * h, 28)
+        d.ellipse((0.788 * w, 0.843 * h, 0.812 * w, 0.89 * h), COLOURS["gems" if self.under_way else kind], (0, 0, 0))
 
     def tap_picked(self, x, y):
         """The building that a card has selected, and the window that its button opens."""
@@ -188,6 +224,8 @@ class Menu:
 
     def draw_window(self, d, text, price, red_x, font, w, h):
         item = self.asking
+        if self.star_laboratory:
+            return self.draw_star(d, text, price, red_x, font, w, h)
         d.rectangle((0.09 * w, 0.03 * h, 0.91 * w, 0.95 * h), (225, 220, 210))
         name = item.asks or item.name.split(" x ")[0]
         text(f"Upgrade {name} to Level {item.level + 1}?" if not self.under_way else f"Upgrading {name} to Level {item.level + 1}"
