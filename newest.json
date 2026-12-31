@@ -1,7 +1,7 @@
 {
-  "version": "2.17.14",
-  "commit": "9fd0499a72c173cf28cdadd1de21a6b6dc8e0b79",
-  "checksum": "30bcd932dea146e98bf9b8546c5ecbdc392c939251a83e31700dafc883493237",
+  "version": "2.17.15",
+  "commit": "cc521ad495ed292570f5fcd0d6274b4799686b96",
+  "checksum": "520226fdf67afd8d1387c256001ea9334773d3d8a0bbf02363d24fd79653c4cf",
   "libraries": 1,
-  "says": "New in 2.17.14: with the storages of gold and elixir both full, heroes and buildings take turns also where a single builder does all of it."
+  "says": "New in 2.17.15: while the gold is full, a free builder goes to a building also after the search for walls. It comes back early enough for the storage that takes longer to fill."
 }
