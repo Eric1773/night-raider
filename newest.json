@@ -1,7 +1,7 @@
 {
-  "version": "2.17.7",
-  "commit": "be88249ce56dbace500a0f2573c16aca836105c6",
-  "checksum": "f2597bc165b3db1843456d81eadc1c56a0ad3c10a35554c4739f5bf2a51111e5",
+  "version": "2.17.8",
+  "commit": "9e9e203d882444d0e11554119f719b51094c20c8",
+  "checksum": "6a117271899bb0b6c28747a54e2af5dd8b6c914dd2e31019198185f274bb7583",
   "libraries": 1,
-  "says": "New in 2.17.7: the Star Laboratory of the Builder Base is used (its page could not be opened before), and playing by itself finishes the star bonus of the day before it leaves."
+  "says": "New in 2.17.8: starts upgrades in the Star Laboratory of the Builder Base, whose window looks different from all others."
 }
