@@ -111,6 +111,8 @@ class FakeGame(Menu):
         self.filters, self.filtering = set(), False         # what is selected in the window with the filters, and whether it is open
         self.quick = 0                              # drags through a list whose rows nobody looks at
         self.upgraded, self.spent_gems = [], False
+        self.numb = False                       # presses do nothing until it is activated again, keys do
+        self.surprise, self.surprised, self.wrong = None, False, 0      # a page that nobody knows after the first battle: see draw
         self.bases, self.start_troops, self.start_spells, self.blocked, self.popup = bases, troops, spells, blocked, popup
         self.event = False                                  # its chest comes after a battle, before "Return Home"
         self.claimed = False
@@ -164,6 +166,8 @@ class FakeGame(Menu):
 
     def switch_input(self): self.deaf -= 1
 
+    def wake(self): self.numb = False
+
     def back(self): return self.now >= max(self.away_until, self.elsewhere_until)
 
     def seen(self):
@@ -185,7 +189,7 @@ class FakeGame(Menu):
     def tap(self, x, y):
         self.my_turn()
         self.taps.append((self.state, x, y))
-        if self.deaf:
+        if self.deaf or self.numb:
             return
         if self.lag and self.state in BUTTONS and near(x, y, self.state):
             self.hasty += self.now < self.late          # the picture does not show yet what the last press has done
@@ -217,6 +221,12 @@ class FakeGame(Menu):
             if self.upper and abs(x - self.boat[0]) < 0.03 and abs(y - self.boat[1]) < 0.05:
                 self.state, self.clouds = "home", self.now + 3
         elif s == "popup" and near(x, y, "confirm"): self.state = "home"
+        elif s == "surprise":
+            way = self.surprise["way"]
+            if way == "x" and abs(x - 0.72) < 0.03 and abs(y - 0.21) < 0.05 or way not in ("x", "back") and any(
+                    way in line.lower() and abs(x - 0.5) < 0.2 and abs(y - 0.3 - 0.12 * n) < 0.04 for n, line in enumerate(self.surprise["words"])):
+                self.state, self.home_at = "home", self.now
+            else: self.wrong += 1
         elif s == "war":
             self.at_war |= abs(y * H - 545) < 50                    # Start War! or Send War Sign-up
             if near(x, y, "war") and self.war != "nameless": self.state, self.war = "home", None
@@ -247,6 +257,7 @@ class FakeGame(Menu):
                 self.have[kind] = min(self.have[kind], self.most or self.have[kind])
             self.state, self.home_at = "chest" if self.chest else self.bonus if self.bonus else "popup" if self.popup else "home", self.now
             if self.war: self.state = "war"
+            if self.surprise and not self.surprised: self.state, self.surprised = "surprise", True
             if self.state == "popup": self.shown, self.popup = self.popup, None
             self.dark_until, self.dark = self.now + self.dark, 0
 
@@ -466,6 +477,9 @@ class FakeGame(Menu):
             self.state = "quit"
         elif k == "back" and self.state == "raid x":
             pass
+        elif k == "back" and self.state == "surprise":
+            if self.surprise["way"] == "back":
+                self.state, self.home_at = "home", self.now
         elif k == "back" and self.state in ("offer", "raid"):
             self.state, self.bonus = "home", None
         elif k == "back":
@@ -548,7 +562,7 @@ class FakeGame(Menu):
         cooling = self.state == "menu" and self.now < self.lost_at + self.cooldown
         if cooling:
             text(f"Attack available in: {self.lost_at + self.cooldown - self.now:.0f}s", 164, 488, 18)
-        for name in {"popup": ["confirm"], "bonus": ["home", "claim"], "offer": ["home", "buy"], "daily": ["home"], "raid": [], "raid x": [], "quit": ["confirm", "stay"], "confirm": ["battle", "confirm"], "offline": [self.behind, "offline"], "war": ["war"] if self.war != "nameless" else [],
+        for name in {"popup": ["confirm"], "bonus": ["home", "claim"], "offer": ["home", "buy"], "daily": ["home"], "raid": [], "raid x": [], "surprise": [], "quit": ["confirm", "stay"], "confirm": ["battle", "confirm"], "offline": [self.behind, "offline"], "war": ["war"] if self.war != "nameless" else [],
                      "menu": ["ranked"] if cooling else ["ranked", "menu"], "glow": []}.get(self.state, [self.state]):
             text(*(("Claim Reward", 640, 617) if name == "results" and self.event else BUTTONS[name]))
         def price(amount, kind, x, y, size=22, coin=0, colour=(255, 255, 255), coin_size=0):
@@ -712,6 +726,12 @@ class FakeGame(Menu):
             text("Your clan Ready? Take them to war!", 643, 443, 20)
             text("Send War\nSign-up", 534, 544)
             text("Start War!", 801, 543)
+        if self.state == "surprise":
+            d.rectangle((0.2 * W, 0.15 * H, 0.8 * W, 0.9 * H), (120, 60, 160))
+            for n, line in enumerate(self.surprise["words"]):
+                text(line, 0.5 * W, (0.3 + 0.12 * n) * H, 24)
+            if self.surprise["way"] == "x":
+                red_x(0.72 * W, 0.21 * H, 40)
         if self.state in ("popup", "offline"):
             text(self.shown if self.state == "popup" else self.why, 640, 300)
         if self.state == "menu":

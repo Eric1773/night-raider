@@ -20,6 +20,7 @@ HEROES = "barbarian king", "archer queen", "minion prince", "grand warden", "roy
 AGAIN = 20                  # battles until it looks through a page again, although nothing that it knows of has changed
 FULL = 5                    # battles that bring no more of a kind of loot: its storage is full
 SAME = 3                    # the same after so many battles, to the last digit
+BRIM = 0.985                # of its bar at the top right. It is the same in both bases
 NEARLY = 0.99               # of what a storage holds, and it counts as full
 TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
 
@@ -119,6 +120,7 @@ class Upgrades:
         self.visits = self.failures = self.pause = 0
         self.looked = 0.0                   # the time of the last visit
         self.peak = 0, 0                    # the most gold and elixir that there was at one
+        self.brim = set()                           # of what its bar is full
         self.told = {}
         self.have = dict.fromkeys(KINDS, 0)
         self.still = dict.fromkeys(KINDS, 0)        # battles in a row that brought no more of it
@@ -141,6 +143,7 @@ class Upgrades:
         bought = self.started + self.walls.built
         if stored:
             self.peak = tuple(map(max, self.peak, stored))
+            self.brim = {kind for kind, part in zip(KINDS, screen.night_bars(self.bot.frame)) if part and part >= BRIM}
             before, dark = self.have, self._dark()
             self.have, self.dark = dict(zip(KINDS, (*stored, dark or 0))), dark is not None
             if self.counted != self.battles:                # else this is another look after the same battle
@@ -345,12 +348,14 @@ class Upgrades:
     def _kept(self) -> int:
         """Builders that stay free. A wall needs one for a moment, so the player can say that all of them work once no wall is
         left to upgrade."""
-        return 0 if self.cfg.last_builder and self.walls.finished else self.cfg.builders_free
+        account = self.bot.account                  # with walls switched off, it goes by what it saw before
+        none = self.walls.finished or not self.cfg.walls and account and not self.bot.stranger and account.last_wall
+        return 0 if self.cfg.last_builder and none else self.cfg.builders_free
 
     def full(self, kind) -> bool:
         """The storage for this kind of loot is full: battles bring some, and there is as much as before. Or there is as much as when
         it was full the last time, but for what the searches have cost since then."""
-        return self.same[kind] >= SAME or 0 < NEARLY * self._room().get(kind, 0) <= self.have[kind]
+        return self.same[kind] >= SAME or kind in self.brim or 0 < NEARLY * self._room().get(kind, 0) <= self.have[kind]
 
     def _room(self) -> dict:
         """How much the storages hold, as far as this account has filled them before."""
@@ -360,7 +365,7 @@ class Upgrades:
         """Remember it for the next run. If there is more now, a storage was upgraded."""
         for kind in KINDS[:2] if self.bot.account and not self.bot.stranger else ():
             much, room = self.have[kind], self._room().get(kind, 0)
-            if self.same[kind] >= SAME and much != room:
+            if (self.same[kind] >= SAME or kind in self.brim) and much != room:
                 self.bot.accounts.holds(self.bot.account, kind, much)
             elif room and much > room:
                 self.bot.accounts.holds(self.bot.account, kind, 0)

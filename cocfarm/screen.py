@@ -40,6 +40,8 @@ SEVERAL = "upgradetheselected"      # in the question about several walls, witho
 ENDING = re.compile("wantto(end|surrender)|endthefight")        # in the question whether to end a battle, without spaces
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
 ENDS = "whether to end the battle"
+LEAVES = ("not now", "later", "maybe later", "no thanks", "skip", "close", "dismiss", "got it", "tap to continue", "tap anywhere to continue",
+          "cancel", "back")        # the words that lead away from a message
 NEWS = "news of the game"         # it only tells something, like the results of the raid weekend on several pages, or asks to be
 #                                 allowed to: whether to turn on notifications
 DAILY = "the reward of the day"          # its window. The back key closes it: its X is grey, and close to the way to the gem shop
@@ -964,7 +966,11 @@ def night_bars(image) -> tuple[float | None, float | None]:
     cannot be seen: the first part of it is behind the coin and the drop."""
     made, (left, right, zero) = [], NIGHT_BAR
     for (top, bottom), (low, high) in NIGHT_BARS:
-        hsv = cv2.cvtColor(part(image, (left, top, right, bottom)), cv2.COLOR_BGR2HSV)
+        piece = part(image, (left, top, right, bottom))
+        if not piece.size:                      # a tiny window of the game
+            made.append(None)
+            continue
+        hsv = cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)
         filled = (cv2.inRange(hsv, (low, 150, 70), (high, 255, 255)) > 0).mean(axis=0) > 0.5
         lit = np.cumsum(filled[::-1]) / np.arange(1, filled.size + 1) > 0.95        # from the right up to each column
         many = int(np.flatnonzero(lit & filled[::-1]).max(initial=-1)) + 1
@@ -1026,6 +1032,36 @@ def way_home(words: list[Word]) -> tuple[float, float] | None:
     """The "Return Home" at the bottom left of a page that is not for farming, such as the one of the clan war."""
     at = find(words, "return home", x=(0, 0.15), y=(0.85, 1))
     return at and (at[0], at[1] - 0.03)                 # the words are at the lower edge of the button
+
+
+def any_x(image) -> tuple[float, float] | None:
+    """The red X in the corner of a window that nobody knows: a red square with something white in its middle, in the upper right.
+    The largest one counts."""
+    x0, y0, x1, y1 = box = (0.5, 0, 1, 0.5)
+    high, wide = image.shape[:2]
+    piece = part(image, box)
+    hsv = cv2.cvtColor(piece, cv2.COLOR_BGR2HSV)
+    red = ((hsv[..., 0] <= 8) | (hsv[..., 0] >= 172)) & (hsv[..., 1] > 70) & (hsv[..., 2] > 100)
+    white = (hsv[..., 1] < 60) & (hsv[..., 2] > 190)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(red.astype(np.uint8))
+    found = []
+    for x, y, w, h, area in stats[1:]:
+        if 0.03 < h / high < 0.1 and 0.75 < w / h < 1.35 and area > 0.4 * w * h:
+            inside = white[y + h // 4:y + h - h // 4, x + w // 4:x + w - w // 4]
+            if 0.12 < inside.mean() < 0.85:
+                found.append((w * h, (x0 + (x + w / 2) / wide, y0 + (y + h / 2) / high)))
+    return max(found)[1] if found else None
+
+
+def dismissal(words: list[Word]) -> tuple[float, float] | None:
+    """What to press to get rid of a message that nobody knows: "Later", for example. Or what the helper of the game says: he goes on
+    with a press on his words. Nothing if it is about money."""
+    if about_money(words):
+        return None
+    for label in LEAVES:
+        if at := find(said(words), label):
+            return at
+    return next(((w.x, w.y) for w in said(words) if re.search(r"\bchief\b", w.key) and 0.05 < w.y < 0.95), None)
 
 
 def close_button(image, words: list[Word]) -> tuple[float, float] | None:

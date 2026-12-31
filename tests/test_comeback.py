@@ -113,15 +113,23 @@ def test_knows_at_once_that_the_storages_are_full(monkeypatch, tmp_path):
     assert Accounts(path).all[0].room == {"gold": 2_400_000, "elixir": 2_400_000}
 
 
-def test_the_last_builder_works_at_once_if_no_wall_is_left(monkeypatch):
+def test_the_bars_say_that_the_storages_are_full(monkeypatch):
+    monkeypatch.setattr("cocfarm.screen.night_bars", lambda image: (0.99, 1.0))
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=0, lab=0, storages=(2_000_000, 2_000_000), most=2_000_000)
+    _, reason, _ = alone(monkeypatch, game, None)
+    assert reason == UNDER_WAY and not game.attacked
+
+
+@pytest.mark.parametrize("walls", [True, False])
+def test_the_last_builder_works_at_once_if_no_wall_is_left(monkeypatch, walls):
     those = {VILLAGE: menu()[VILLAGE][:3], ARMY: menu()[ARMY]}
     game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=those, builders=1, lab=0, storages=(2_000_000, 500_000), most=2_000_000)
     monkeypatch.setattr(time, "time", lambda: NOW + game.now)
     accounts = Accounts()
     account = accounts.meet((50, "n-one"))
-    accounts.keep(account, Config(walls=True, **ALONE))
+    accounts.keep(account, Config(walls=walls, **ALONE))
     accounts.no_wall_left(account, 300_000)
-    _, reason = play(game, accounts=accounts, visit=0, max_minutes=20, walls=True, **ALONE)
+    _, reason = play(game, accounts=accounts, visit=0, max_minutes=20, walls=walls, **ALONE)
     assert reason == UNDER_WAY and [name for name, _ in game.started] == ["Cannon"] and len(game.attacked) <= 1
 
 

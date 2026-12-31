@@ -248,6 +248,7 @@ class GameWindow:
 
     def __init__(self, find):
         self.find = find
+        self.asleep = False                     # see wake
         self.barred = False                     # the last picture had black bars around the game
         self._attach()
 
@@ -262,6 +263,10 @@ class GameWindow:
     def switch_input(self) -> None:
         """The game does not react: try the next way of sending input."""
         self.inputs.append(self.inputs.pop(0))
+
+    def wake(self) -> None:
+        """The game does not react, although this window seems to be the active one: activate it again before the next press."""
+        self.asleep = True
 
     def back(self) -> bool:
         """The game can be seen again after an Unseen. Closed and opened again, it has a new window, and a moment later
@@ -293,6 +298,14 @@ class GameWindow:
         others = self._others()
         if others and user32.GetForegroundWindow() in others and _idle() < QUIET:
             raise NotItsTurn("You use another window of the game, and a press always goes to the one that was used last.")
+        if self.asleep:
+            self.asleep = False
+            self._post(WM_ACTIVATE, 0, 0)
+            user32.PostMessageW(self.hwnd, WM_ACTIVATE, 0, 0)
+            time.sleep(0.05)
+            user32.PostMessageW(self.hwnd, WM_ACTIVATE, 1, 0)
+            self._post(WM_ACTIVATE, 1, 0)
+            time.sleep(0.1)
         if self.inputs[0][1] or others and _active(self.thread) != self.hwnd:
             time.sleep(max(0, _Last.at + SETTLE - time.monotonic()) if others else 0)
             user32.PostMessageW(self.hwnd, WM_ACTIVATE, 1, 0)

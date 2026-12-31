@@ -71,6 +71,7 @@ class Bot:
         self.lost = 0                   # times in a row that the game lost its connection
         self.passing = 0                # looks in a row at a message that goes away by itself
         self.boats = 0                  # tries in a row to leave the Builder Base
+        self.ways = -1                  # which way it tried last to get away from a page that it does not know
         self.troubles = 0               # problems since the last battle
         self.normal = False             # this search was started by the bot, so it is not a ranked battle
         self.found, self.fruitless = False, 0   # it has shown a base, and how many in a row have not
@@ -268,7 +269,9 @@ class Bot:
                     continue
                 if now - known_at > UNKNOWN_LIMIT:
                     raise Problem("I do not recognise this screen, so I stopped.")
-                if now - known_at > PUZZLED and not screen.about_money(seen.words) and self.builder.searching is None:
+                if now - known_at > PUZZLED and self.builder.searching is None and self._leave(seen, last_state, now - known_at):
+                    self.wait(1)
+                elif now - known_at > PUZZLED and not screen.about_money(seen.words) and self.builder.searching is None:
                     if at := screen.close_button(self.frame, seen.words):
                         self.tap(at)            # a window or list the player left open
                     elif last_state not in (ARMY, SCOUT) and (at := screen.way_home(seen.words)):
@@ -282,6 +285,7 @@ class Bot:
                 if self.pages.next is None:
                     self.wait(0.3 if now - known_at < PUZZLED else 1)
                 continue
+            self.ways = -1
             if seen.state == last_state != SCOUT and self.pages.reacting:
                 self.wait(0.3)                  # the last press may still take effect
                 continue
@@ -306,7 +310,15 @@ class Bot:
                     self.press("back")          # there is nothing more to do with this window
                 self.wait(1)
                 continue
-            if seen.state in (RESULTS, HOME) and repeats == HANGING:
+            if repeats and repeats % 3 == 2:
+                self.game.wake()                # it can take the back key, and still no presses: seen in two windows at once
+            if seen.state in (HOME, MENU, ARMY, DIALOG) and repeats == HANGING - 1 and (at := screen.any_x(self.frame)):
+                self.trace("Something is in the way. I press its X.")
+                self.tap(at)
+                self.wait(1)
+                continue
+            if seen.state in (RESULTS, HOME, MENU, ARMY) and repeats == HANGING or \
+                    seen.state == DIALOG and repeats == (2 * HANGING if seen.button == (0.5, 0.5) else HANGING + 1):    # a chest takes more
                 self.press("back")              # after a long wait on the results, only this key leaves them. It also closes
                 self.wait(5)                    # a window in front of the village that the bot does not know, and buys nothing
                 continue
@@ -386,10 +398,48 @@ class Bot:
                 self.normal = self.normal or seen.state == MENU
             known_at = self.clock()
 
+    def _leave(self, seen, last_state, seconds) -> bool:
+        """Get away from a page or a message that nobody knows: by its X, by a word like "Later", with the back key of Android, or
+        with a press on what the helper says. One way after the other, each a few seconds after the last one. An X and the back key
+        buy nothing, so they also close an offer."""
+        if last_state in (ARMY, SCOUT) or not seen.words:
+            return False                                # clouds: the game looks for a base
+        way = int((seconds - PUZZLED) / 4)
+        if way == self.ways:
+            return False
+        self.ways = way
+        x, word = screen.any_x(self.frame), screen.dismissal(seen.words)
+        press = (x, word, None if seconds < LEAVING / 2 else "back")[way % 3]
+        if not press:
+            return False
+        self.trace(f"I do not know this page: {" | ".join(w.text for w in screen.said(seen.words))[:300]}")
+        if press == "back":
+            self.press("back")
+        else:
+            self.tap(press)
+        return True
+
+    def _close_offer(self) -> bool:
+        """An offer or a question about gems is in the way. Its X or the back key closes it, and buys nothing."""
+        for press in (screen.any_x(self.frame), "back", "back"):
+            if press == "back":
+                self.press("back")
+            elif press:
+                self.tap(press)
+            else:
+                continue
+            self.wait(2)
+            if self.look().reason != screen.MONEY:
+                self.log("The game showed an offer. I closed it and bought nothing.")
+                return True
+        return False
+
     def _give_way(self, seen) -> None:
         """A message for the player. Some are over after a while: that they play on another device, that the game wants
         them to take a break, or maintenance. One about gems is never pressed, but when nobody plays for a few minutes,
         the game wants to be loaded again, and then it is gone."""
+        if seen.reason == screen.MONEY and self._close_offer():
+            return
         minutes = self.cfg.resume_minutes if seen.reason == screen.OTHER_DEVICE else screen.PASSING.get(seen.reason)
         if not minutes or self.passing == PASSING_LIMIT:
             raise Problem(f"The game shows a message I leave to you ({seen.reason}).",

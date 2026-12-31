@@ -33,6 +33,9 @@ class StillGame:
     def grab(self):
         return np.zeros((90, 160, 3), np.uint8)
 
+    def wake(self):
+        pass
+
     def switch_input(self):
         pass
 

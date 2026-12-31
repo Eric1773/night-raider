@@ -803,12 +803,12 @@ def test_closes_an_unknown_window_in_front_of_the_village_with_the_back_key(read
     assert reason == "Reached the attack limit." and not game.bonus and ("offer", 0.5) not in {(s, round(x, 1)) for s, x, _ in game.taps}
 
 
-def test_closes_harmless_popup_but_never_one_about_gems(reader):
+def test_closes_popups_and_never_agrees_to_one_about_gems(reader):
     _, reason = play(FakeGame([RICH], popup="New season started"), reader, max_attacks=1)
     assert reason == "Reached the attack limit."
     game = FakeGame([RICH], popup="Use 50 gems to finish?")
     bot, reason = play(game, reader, max_attacks=2, keep_trying=False)
-    assert "gems" in reason and game.state == "popup" and bot.problem
+    assert reason == "Reached the attack limit." and "popup" not in {state for state, *_ in game.taps} and not bot.problem
 
 
 def test_goes_on_when_a_message_about_gems_is_gone():
@@ -1231,3 +1231,23 @@ def test_a_mine_that_is_selected_behind_the_build_menu_is_no_prize():
     assert screen.classify(row + menu).state == screen.UNKNOWN             # then it closes the menu
     assert screen.classify([*row, *menu, Word("Attack!", .07, .9)]).state == screen.HOME
     assert screen.classify([Word("Star Bonus", .5, .2), Word("Collect", .5, .843)]).state == screen.DIALOG
+
+
+
+@pytest.mark.parametrize("way, words", [("x", ("Goblin Party", "Invite your friends")), ("back", ("Goblin Party", "Invite your friends")),
+                                        ("x", ("Special Offer", "$4.99", "Buy")), ("back", ("Chest for 500 gems", "Buy")),
+                                        ("later", ("Try the new mode!", "Play", "Later")),
+                                        ("the battles", ("Season Pass", "The battles will start soon, Chief."))])
+def test_gets_out_of_a_page_that_it_has_never_seen(reader, way, words):
+    game = FakeGame([RICH])
+    game.surprise = {"way": way, "words": words}
+    _, reason = play(game, reader, max_attacks=2)
+    assert reason == "Reached the attack limit." and game.surprised and game.now < 400
+    assert not game.wrong or not any(word in " ".join(words) for word in ("Buy", "gems"))      # there it presses nothing but the way out
+
+
+def test_wakes_a_game_that_ignores_presses(reader):
+    """Seen: the right button was pressed thirteen times, and only the back key did something."""
+    game = FakeGame([RICH])
+    bot, reason = play(game, reader, max_attacks=2, keep_record=lambda row: setattr(game, "numb", len(game.attacked) == 1))
+    assert reason == "Reached the attack limit." and bot.troubles == 0 and len(game.attacked) == 2

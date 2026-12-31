@@ -50,6 +50,7 @@ PIER = 0.006, -0.169, 0.098, -0.032     # around the pier behind the cart, from 
 SHIP = 0.131, -0.100                    # from the cart to the ship that goes back to the village
 BELOW_GEMS = 0.26                       # nothing on the map is pressed on the right side above this height
 CART_X = 0.838, 0.100                   # of the window that opens there
+BRIM = 0.985                            # so much of its bar, and a storage is full
 FULL = 2                                # times that nothing came in, before a storage counts as full
 
 HERO, FIRST, STEP, CARD_Y = 0.168, 0.242, 0.0659, 0.92          # where the cards are
@@ -550,6 +551,8 @@ class Builder:
         """What is there now. How much a storage can hold is the more exact the fuller it is, so the best look counts."""
         self.stored = *stored[:2],
         for n, (much, part) in enumerate(zip(self.stored, screen.night_bars(self.bot.frame))):
+            if part and part >= BRIM:
+                self.full[n] = max(self.full[n], FULL)      # its bar says so, nobody has to fight for that
             if part and much and part > self.best[n][0]:
                 self.best[n] = part, much / part
         self.filled = tuple(1.0 if times >= FULL else min(1.0, much / room) if room else None

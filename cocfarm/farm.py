@@ -15,6 +15,7 @@ from .upgrades import nice
 
 HOUR = 3600
 SOON = 60                       # seconds
+MOMENT = 5
 PLACES = {schedule.HOME: "your home village", schedule.BUILDER: "the Builder Base"}
 RAID = 600                      # seconds from one attack in the Builder Base to the next, at most, that count as busy there
 
@@ -248,7 +249,9 @@ class Farm:
             self.quiet = max(now + HOUR, time_.end if time_ else 0)
             if self.account and self.cfg.auto:
                 s.accounts.rest(self.account, self.quiet)
-        elif s.reason != comeback.UNDER_WAY:
+        elif s.reason == comeback.UNDER_WAY:
+            self.quiet = now + MOMENT                   # on to the other base
+        else:
             if self.account and self.cfg.auto and (s.bot is None or s.bot.problem):
                 note = self.account.notes.get(self.cfg.base)
                 s.accounts.note(self.account, self.cfg.base, comeback.written(note, {}, None, now, problem=True))
