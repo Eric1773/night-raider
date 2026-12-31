@@ -138,14 +138,14 @@ def test_the_only_builder_spends_the_loot_that_has_no_room_any_more(gold, most, 
     assert names(game) == started
 
 
-@pytest.mark.parametrize("busy, started", [(True, ["Inferno Tower x 2"]), (False, ["Archer Queen"])])
-def test_heroes_and_buildings_take_turns_if_both_storages_are_full(busy, started):
+@pytest.mark.parametrize("busy, was, started", [(True, 9_000, ["Inferno Tower x 2"]), (False, -60, ["Inferno Tower x 2"]), (False, 0, ["Archer Queen"])])
+def test_heroes_and_buildings_take_turns_if_both_storages_are_full(busy, was, started):
     """Else all gold and elixir is lost as long as there are heroes for dark elixir."""
     those = menu()
     those[VILLAGE] = [Item("Archer Queen", {DARK: 112_000}, busy=busy, takes=9_000), *(one for one in those[VILLAGE][5:] if one.name != "Archer Queen")]
     accounts = Accounts()
     account = accounts.meet((50, "n-one"))
-    accounts.note(account, HOME, comeback.written(None, {"Archer Queen": time.time() + 9_000} if busy else {}, (0, 0), time.time()))
+    accounts.note(account, HOME, comeback.written(None, {"Archer Queen": time.time() + was} if was else {}, (0, 0), time.time()))
     game = FakeGame([RICH], menu=those, builders=2, storages=(24_000_000, 24_000_000), most=24_000_000, dark_elixir=120_000, players=[(50, "n-one")])
     play(game, max_attacks=1, accounts=accounts, **ALL | dict(lab=False, pets=False, equipment=False))
     assert names(game) == started

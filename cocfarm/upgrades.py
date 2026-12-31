@@ -24,6 +24,7 @@ SAME = 3                    # the same after so many battles, to the last digit
 BRIM = 0.975                # of its bar at the top right, which is the same in both bases: less room than half a battle brings
 LITTLE = 0.05               # with less than that in it, its bar says nothing about how much the storage holds
 NEARLY = 0.975              # of what a storage holds, and it counts as full
+DAY = 24 * 3600
 COUNTS = 8                  # looks until the numbers of the storages stand still
 TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
 
@@ -226,9 +227,10 @@ class Upgrades:
         return False
 
     def _hero_at_work(self) -> bool:
-        """One of the heroes is being upgraded now, as far as the last look at the Build menu knows."""
+        """One of the heroes is being upgraded, or was at the last look at the Build menu and is done since then: with a single builder
+        for all of it, the next one would always be a hero again."""
         note = self.bot.account.notes.get(HOME) if self.bot.account and not self.bot.stranger else None
-        return any(done > time.time() and self._is_hero(name) for name, done in [*(note or {"jobs": ()})["jobs"], *self.list.jobs.items()])
+        return any(done > time.time() - DAY and self._is_hero(name) for name, done in [*(note or {"jobs": ()})["jobs"], *self.list.jobs.items()])
 
     def _leave(self, step, problem) -> None:
         """Something is not as it should be. Go back to the village."""
