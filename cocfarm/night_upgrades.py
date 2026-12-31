@@ -17,6 +17,7 @@ class NightUpgrades(Upgrades):
     HEROES = "battle machine", "battle copter"
     LOOKS = "Builder Base: looking for upgrades: "
     LEAST_GOLD = 0                                  # a search costs nothing there
+    NIGHT = True
 
     def __init__(self, bot, builder):
         self.builder, self.paid, self.made = builder, set(), (None, None)

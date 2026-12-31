@@ -401,7 +401,7 @@ def read_winnings(reader, image) -> Won | None:
     return winnings([word for box in RESULT for word in read_part(reader, image, box)])
 
 
-def _white(image, light=170):
+def just_white(image, light=170):
     """Only what is as white as a number."""
     mask = cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), (0, 0, light), (180, 60, 255))
     return cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
@@ -443,7 +443,7 @@ def _stored(reader, image, y, likely=()) -> int | None:
             return amount
     if len(read) == 1:
         return read.pop()
-    white = _number(reader.line(_white(wide, 195), 0.8))
+    white = _number(reader.line(just_white(wide, 195), 0.8))
     return white if white in read else number if str(all_of_it).endswith(str(number)) else None
 
 
@@ -542,7 +542,7 @@ def counters(reader, image, places=()) -> dict[float, int]:
     found = {}
     for at in [*places, *(at for at in new if all(abs(at - known) > 0.02 for known in places))]:
         counter = part(image, (at - left, top, at + right, bottom))
-        for picture in (counter, _white(counter)):              # an unsure number can get clear without what is behind it
+        for picture in (counter, just_white(counter)):              # an unsure number can get clear without what is behind it
             if text := re.fullmatch(r"[x×]([\dil|]{1,3})\W*", reader.line(picture, sure=0.7).lower()):
                 if n := int(re.sub(r"\D", "1", text[1])):       # a 1 can look like a letter
                     found[at] = n

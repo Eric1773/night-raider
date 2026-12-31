@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 
 VILLAGE, ARMY, EQUIPMENT, PETS = "Buildings & Heroes", "Army Upgrades", "Hero Equipment", "Hero Pets"
 TABS = {VILLAGE: 0.7645, ARMY: 0.8325, EQUIPMENT: 0.8995, PETS: 0.9665}
+NIGHT_TABS = {VILLAGE: 0.799, ARMY: 0.934}               # measured in the Builder Base
 WORKERS = {VILLAGE: "builders", ARMY: "lab", PETS: "pets"}
 RED, WHITE = (255, 100, 95), (255, 255, 255)
 
@@ -56,7 +57,8 @@ class Menu:
 
     def tap_card(self, x, y):
         if y > 0.89:
-            page = min(TABS, key=lambda name: abs(TABS[name] - x))
+            tabs = NIGHT_TABS if isinstance(self.night, str) and self.night else TABS
+            page = min(tabs, key=lambda name: abs(tabs[name] - x))
             if page in self.menu:
                 self.page, self.scroll = page, 0
                 self.opened.append(page)
@@ -180,7 +182,7 @@ class Menu:
         d.rectangle((0.73 * w, 0, w, 0.06 * h), (110, 95, 85))
         text(self.page, 0.87 * w, 23, 22)
         d.rectangle((0.73 * w, 0.895 * h, w, h), (90, 75, 65))
-        for page, x in TABS.items():
+        for page, x in (NIGHT_TABS if isinstance(self.night, str) and self.night else TABS).items():
             if page in WORKERS:
                 text(self.laboratory() if page == ARMY else f"{getattr(self, WORKERS[page])}/{6 if page == VILLAGE else 1}", x * w, 0.959 * h, 18)
 

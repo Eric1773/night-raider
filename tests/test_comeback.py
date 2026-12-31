@@ -143,6 +143,17 @@ def test_the_same_run_in_the_builder_base(monkeypatch):
     assert reason == UNDER_WAY and not game.hall.started and {"Archer Tower", "Bomber"} <= set(dict(notes[BUILDER]["jobs"]))
 
 
+@pytest.mark.parametrize("day, most, fights", [((3, 8), 9_000_000, True), ((8, 8), 9_000_000, False), ((3, 8), 700_000, False)])
+def test_finishes_the_bonus_of_the_day_before_it_goes(monkeypatch, day, most, fights):
+    """On Dec 31, it left with 7 of 8 stars. With full storages the bonus would be lost."""
+    there = {VILLAGE: [Item("Archer Tower", busy=True, locked=True, takes=5 * HOUR)], ARMY: [Item("Bomber", busy=True, locked=True, takes=8 * HOUR)]}
+    game = BuilderGame([RICH], players=[(50, "n-one")], day=day, hides=True, icons=True, night_menu=there, night_builders=0)
+    game.most = game.most_gold = most
+    game.night_gold = game.night_elixir = 700_000
+    bot, reason, _ = alone(monkeypatch, game, 0, builder="only", builder_buildings=True, builder_lab=True)
+    assert reason == UNDER_WAY and bool(game.battles) == fights and (game.day[0] == 8 or not fights) and len(game.battles) <= 8
+
+
 def test_goes_on_while_the_schedule_says_so(monkeypatch):
     game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=1, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]])
     bot, reason, _ = alone(monkeypatch, game, 0, max_attacks=3, plan=((schedule.WEEK, 0, 0, HOME),))

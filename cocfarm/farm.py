@@ -118,12 +118,14 @@ class Farm:
         cfg = replace(self.cfg, **new)
         if cfg == self.cfg:
             return
+        before = self.cfg
         self._take(cfg)
         s = self.session
         if self.account:
             s.accounts.keep(self.account, cfg)
         if s.busy and s.bot and self.account in (None, s.bot.account):
             s.bot.cfg = cfg
+            s.trace(f"Settings changed: {({f.name: getattr(cfg, f.name) for f in fields(cfg) if getattr(cfg, f.name) != getattr(before, f.name)})}")
 
     def copy_from(self, cfg: Config) -> None:
         """All settings of another account, or the standard ones. The goal stays: it is no way of farming."""

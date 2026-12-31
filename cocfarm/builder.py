@@ -40,6 +40,7 @@ BREAK = 60                              # seconds until it goes on after three s
 FIND = "find now", "find a match", "find match", "find", "search", "battle now"         # what the button there may say
 VILLAGE_MENU = "ranked", "multiplayer", "single player", "practice"     # only the page of the village has these
 MINES = 3600                            # seconds until it empties the mines there again
+DAILY = 8                               # battles at most for the bonus of the day, when there is nothing else to do there
 BLANK = 3                               # looks without the counter of the stars: it is gone once the bonus is there
 
 CARTS = 3                               # attacks between two visits to the elixir cart, which gets more with each attack
@@ -387,6 +388,8 @@ class Builder:
         cfg, full = self.bot.cfg, min(self.full) >= FULL
         if self.bot.notes.visit is not None:            # it goes when nothing more can begin, and not before
             if self.bot.notes.over(self.upgrades, full):
+                if stars and stars[0] < stars[1] and not full and self.fought < DAILY:
+                    return ""                       # a battle or two more bring the bonus of the day, the best loot there is
                 self.bot.notes.leave(schedule.BUILDER, self.upgrades, self.stored)
                 return UNDER_WAY
             return ""

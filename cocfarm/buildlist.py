@@ -3,6 +3,7 @@ upgraded. A tap on a card opens the window that asks whether to upgrade it.
 
 `walls.py` and `upgrades.py` look for what they want in it. Whatever they press, they look at the screen before and after.
 """
+import difflib
 import re
 import time
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ GROUND = (0.55, 0.4)                    # somewhere in the village: a click ther
 
 VILLAGE, ARMY, EQUIPMENT, PETS = "Buildings & Heroes", "Army Upgrades", "Hero Equipment", "Hero Pets"      # their titles
 PAGES = {VILLAGE: ("building", 0.7645), ARMY: ("army", 0.8325), EQUIPMENT: ("equip", 0.8995), PETS: ("pets", 0.9665)}
+NIGHT_PAGES = {VILLAGE: ("building", 0.799), ARMY: ("", 0.934)}      # the Builder Base has two wide tabs
 TITLE, TABS, TAB_COUNT = (0.79, 0.012, 0.95, 0.052), 0.925, (0.0215, 0.945, 0.973)
 CREW = (0.908, 0.942), (0.948, 0.984), (0.796, 0.8225)      # above the Build button: the builders, and the laboratory
 NAMES_FROM, PRICES_TO, COINS = (0.765, 0.812), (0.89, 0.9805), (0.9805, 0.9935)      # on a card, from left to right
@@ -140,20 +142,31 @@ def seconds(text: str) -> int:
                for number, unit in parts)
 
 
-def crew(reader, image) -> dict[str, int | None]:
+def _counter(reader, image, box):
+    """A "1/6" there. On a small window a "1" is thin, and the reader is not sure of it. There is nothing but a counter there, so
+    a number that it is less sure of counts too, and then what looks like a 1 is one."""
+    small = screen.part(image, box)
+    for picture, sure in ((small, 0.8), (screen.just_white(small), 0.8), (small, 0.5)):
+        if found := re.fullmatch(r"([\doOfilI|]).([\dfilI|])", reader.line(picture, sure)):
+            return [int(re.sub(r"\D", "1", re.sub("[oO]", "0", n))) for n in found.groups()]
+    return None
+
+
+def crew(reader, image, night=False) -> dict[str, int | None]:
     """How many builders are free, and whether the laboratory and the pet house are: the "1/6" and the "0/1" above the Build
     button or, while the menu is open, on its tabs. The pet house has one only there."""
     left, top, bottom = TAB_COUNT
     if screen.list_open(image):
-        places = {name: (PAGES[page][1] - left, top, PAGES[page][1] + left, bottom)
-                  for name, page in (("builders", VILLAGE), ("laboratory", ARMY), ("pet house", PETS))}
+        tabs = NIGHT_PAGES if night else PAGES
+        places = {name: (tabs[page][1] - left, top, tabs[page][1] + left, bottom)
+                  for name, page in (("builders", VILLAGE), ("laboratory", ARMY), ("pet house", PETS)) if page in tabs}
     else:
         top, bottom = CREW[2]
         places = {name: (x0, top, x1, bottom) for name, (x0, x1) in zip(("builders", "laboratory"), CREW)}
     found = {}
     for name, box in places.items():
-        counter = re.fullmatch(r"([\doO]).(\d)", reader.line(screen.part(image, box)))
-        free, there = (int(n.lower().replace("o", "0")) for n in counter.groups()) if counter else (1, 0)
+        counter = _counter(reader, image, box)
+        free, there = counter or (1, 0)
         if name == "laboratory" and there > 1:      # during an event, a goblin is counted there too. It works for gems only
             free -= free <= there
         found[name] = max(0, free) if free <= there else None               # else a digit was read wrong
@@ -283,17 +296,19 @@ class BuildList:
             self.bot.frame = self.bot.game.grab()
         return False
 
-    def show(self, page: str) -> bool | None:
+    def show(self, page: str, night: bool = False) -> bool | None:
         """Open the menu on this page. True if it is at its top for sure, None if there is no such page in this village."""
-        at_top = self.open()
-        word, x = PAGES[page]
+        at_top, tabs = self.open(), NIGHT_PAGES if night else PAGES
+        if page not in tabs:
+            return None
+        word, x = tabs[page]
         for _ in range(3):
             title = self._title()
             if not any(known in title for known, _ in PAGES.values()):      # misread, or it was still moving
                 self.bot.wait(0.3)
                 self.bot.frame = self.bot.game.grab()
                 title = self._title()
-            if word in title:
+            if word in title if word else self._other(title):
                 self.page = page
                 self.unfilter()
                 return at_top
@@ -335,6 +350,10 @@ class BuildList:
     def _filters(self, words) -> tuple | None:
         on = screen.filters_on(self.bot.frame, words)
         return None if on is None else (on,)
+
+    def _other(self, title: str) -> bool:
+        """This is not the title of the first page, nor a bad look at it."""
+        return len(title) > 3 and difflib.SequenceMatcher(None, title, "buildings  heroes").ratio() < 0.6
 
     def _title(self) -> str:
         return screen.plain(self.bot.reader.line(screen.part(self.bot.frame, TITLE), 0))

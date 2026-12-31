@@ -66,6 +66,7 @@ class Upgrades:
     NAMES, HEROES = NAMES, HEROES
     LOOKS = "Looking for upgrades: "            # how that message begins
     LEAST_GOLD = buildlist.SEARCHES             # stays there whatever the player has set
+    NIGHT = False                               # the menu of the Builder Base has other tabs
 
     def __init__(self, bot):
         self.bot, self.list, self.started = bot, bot.list, 0
@@ -253,10 +254,10 @@ class Upgrades:
     def _find(self, step) -> buildlist.Card | None:
         """The first card on this page that can be paid, from its top. The game puts what it suggests first, and then what
         costs the most. If one of those that the player wants first is there, nothing else is started until it is paid."""
-        at_top = self.list.show(PAGES[step])
+        at_top = self.list.show(PAGES[step], self.NIGHT)
         if at_top is None:                                  # one bad look must not cost it for the whole run
             self._close()
-            at_top = self.list.show(PAGES[step])
+            at_top = self.list.show(PAGES[step], self.NIGHT)
         if at_top is None:
             self.missing[step] = self.visits + 2 * AGAIN
             return self._tell(step, "the Build menu has no page for this yet.")
@@ -347,7 +348,11 @@ class Upgrades:
         has its counter in the menu only."""
         if step == "equipment":
             return 1                                        # it takes nobody, and no time
-        free = buildlist.crew(self.bot.reader, self.bot.frame).get(WORKERS[step])
+        free = buildlist.crew(self.bot.reader, self.bot.frame, self.NIGHT).get(WORKERS[step])
+        if free is None and step != "pets":             # something can have been in front of it
+            self.bot.wait(1)
+            self.bot.frame = self.bot.game.grab()
+            free = buildlist.crew(self.bot.reader, self.bot.frame, self.NIGHT).get(WORKERS[step])
         return free - self._kept() if free is not None and WORKERS[step] == "builders" else free
 
     def _kept(self) -> int:
@@ -394,7 +399,7 @@ class Upgrades:
                                         if getattr(self.cfg, step) or step == "buildings")
         try:
             for page in pages:
-                if self.list.show(page) is not None:
+                if self.list.show(page, self.NIGHT) is not None:
                     jobs |= buildlist.running(self.list.read(SIDE))
             self._close()
         except Unsure:
