@@ -1,7 +1,7 @@
 {
-  "version": "2.17.6",
-  "commit": "6cc61c1c8110f1a499e7d4fa2b824b588f97c5eb",
-  "checksum": "e2859863500e75f9410809c79025931e6c51d5b837b1f9570928b483128c4495",
+  "version": "2.17.7",
+  "commit": "be88249ce56dbace500a0f2573c16aca836105c6",
+  "checksum": "f2597bc165b3db1843456d81eadc1c56a0ad3c10a35554c4739f5bf2a51111e5",
   "libraries": 1,
-  "says": "New in 2.17.6: walls in the Builder Base are bought with elixir again (a misread price on the button had stopped that), and playing by itself looks once more before a battle that would bring nothing."
+  "says": "New in 2.17.7: the Star Laboratory of the Builder Base is used (its page could not be opened before), and playing by itself finishes the star bonus of the day before it leaves."
 }
