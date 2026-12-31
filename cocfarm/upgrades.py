@@ -23,6 +23,7 @@ SAME = 3                    # the same after so many battles, to the last digit
 BRIM = 0.975                # of its bar at the top right, which is the same in both bases: less room than half a battle brings
 LITTLE = 0.05               # with less than that in it, its bar says nothing about how much the storage holds
 NEARLY = 0.975              # of what a storage holds, and it counts as full
+COUNTS = 8                  # looks until the numbers of the storages stand still
 TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
 
 
@@ -124,6 +125,7 @@ class Upgrades:
         self.peak = 0, 0                    # the most gold and elixir that there was at one
         self.holds = [(0, 0), (0, 0)]               # (how full it was, what the whole storage holds by that) of gold and elixir
         self.brim = set()                           # of what its bar is full
+        self.unread = set()                         # what is being upgraded, but nobody can read how long
         self.told = {}
         self.only = ""                              # while it looks for upgrades that cost this kind of loot
         self.spilled = {}                           # {page: the visit of the last such look, and how many were free}
@@ -454,6 +456,7 @@ class Upgrades:
             self._close()
         except Unsure:
             self._close()
+        self.unread = {nice(name) for name, left in jobs.items() if not left}
         return {nice(name): left for name, left in jobs.items() if left}
 
     @property
@@ -481,12 +484,20 @@ class Upgrades:
                 or any(last.budget[kind] < price <= budget[kind] for kind, price in last.prices.items()))
 
     def _count(self) -> None:
-        """What is in the storages now. A number can be read with a digit too many: the lower one counts."""
-        gold_and_elixir = screen.read_storages(self.bot.reader, self.bot.frame)
-        dark = self._dark()
-        for kind, amount in zip(KINDS, (*(gold_and_elixir or (None, None))[:2], dark if gold_and_elixir else None)):
-            if amount is not None:
-                self.have[kind] = min(self.have[kind], amount)
+        """What is in the storages now. A number can be read with a digit too many: the lower one counts. But the page of the equipment
+        shows the ores in that place, and after it all numbers count up for a moment: less than before must stay the same."""
+        if self.list.page == EQUIPMENT:
+            return
+        last = None
+        for _ in range(COUNTS):
+            stored = screen.read_storages(self.bot.reader, self.bot.frame)
+            now = {kind: much for kind, much in zip(KINDS, (*stored[:2], self._dark())) if much is not None} if stored else {}
+            if now == last or all(much >= self.have[kind] for kind, much in now.items()):
+                self.have |= {kind: min(self.have[kind], much) for kind, much in now.items()}
+                return
+            last = now
+            self.bot.wait(0.5)
+            self.bot.frame = self.bot.game.grab()
 
     def _budget(self) -> dict[str, int]:
         """What may be spent now of each kind of loot."""

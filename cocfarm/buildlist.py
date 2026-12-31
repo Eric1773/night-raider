@@ -130,16 +130,34 @@ def cards(reader, image, words, ores=False, night=False) -> list[Card]:
 def running(words) -> dict[str, int]:
     """What is being upgraded, and for how many more seconds, 0 if that cannot be read. These come first on each page, on a
     green bar, and their names begin further to the left."""
-    return {name.key: max((seconds(w.text) for w in words if w.x > 0.92 and abs(w.y - name.y) < 0.02), default=0)
+    return {name.key: time_left([w for w in words if w.x > 0.92 and abs(w.y - name.y) < 0.02])
             for name in sorted(words, key=lambda w: w.y) if RUNNING[0] < name.x - name.w / 2 < RUNNING[1] and name.y > 0.06
             and sum(c.isalpha() for c in name.text) > 2}
 
 
+# How long an upgrade takes, in one or two halves. Without a unit between them, it is two if there are more than two digits.
+UNITS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+DIGITS = str.maketrans("il|obzgqs", "111082695")
+TIME = re.compile(r"(?:([\dil|obzgqs]{1,2})[^\d]{1,2}?|([\dil|obzgqs]{1,2}?)(?=[\dil|obzgqs]{2}[hms]))?([\dil|obzgqs]{1,2})([dhms])")
+
+
+def time_left(words) -> int:
+    """The time in one row. Its two halves can have been read as two words."""
+    return max((seconds(text) for text in (*(w.text for w in words), " ".join(w.text for w in sorted(words, key=lambda w: w.x)))), default=0)
+
+
 def seconds(text: str) -> int:
-    """The time in "1d 3h", "19h 52m" or "4m 10s". A 1 can look like an I there, and an 8 like a B."""
-    parts = re.findall(r"([\diIlLoObB|]+) ?([dhms])(?![a-z])", text.lower())
-    return sum(int(number.translate(str.maketrans("il|ob", "11108"))) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
-               for number, unit in parts)
+    """The time in "1d 3h", "19h 52m" or "4m 10s". In the game's font a digit can look like a letter. The unit of the first half
+    can too, but the second one tells it: without that, "2h 18m" would be only 18 minutes."""
+    found = TIME.fullmatch(text.lower().replace(" ", ""))
+    if not found:
+        return 0
+    first, last, unit = found[1] or found[2], found[3], found[4]
+    much = int(last.translate(DIGITS)) * UNITS[unit]
+    if first is None:
+        return much
+    larger = {"h": "d", "m": "h", "s": "m"}.get(unit)
+    return int(first.translate(DIGITS)) * UNITS[larger] + much if larger else 0
 
 
 def _counter(reader, image, box):

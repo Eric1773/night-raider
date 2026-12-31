@@ -8,6 +8,14 @@ WORKERS = {VILLAGE: "builders", ARMY: "lab", PETS: "pets"}
 RED, WHITE = (255, 100, 95), (255, 255, 255)
 
 
+def lasts(seconds: float) -> str:
+    """As the game says it, with the two largest units."""
+    for large, small, one in (("d", "h", 3600), ("h", "m", 60), ("m", "s", 1)):
+        whole = 24 if large == "d" else 60
+        if seconds >= whole * one or large == "m":
+            return f"{int(seconds // (whole * one))}{large} {int(seconds % (whole * one) // one)}{small}"
+
+
 @dataclass
 class Item:
     """One card. `new`: a building that has to be placed first. `asks`: what the window calls it, if that is not the name on
@@ -212,7 +220,7 @@ class Menu:
             if item.busy:
                 d.rectangle((0.735 * w, y - 0.03 * h, 0.9 * w, y + 0.046 * h), (80, 180, 50))
                 at_left(item.name, 0.742 * w, y, 18)
-                at_right("{}m {}s".format(*map(int, divmod(item.takes, 60))) if item.takes else "1d 3h", 0.965 * w, y, 16)
+                at_right(lasts(item.takes) if item.takes else "1d 3h", 0.965 * w, y, 16)
                 continue
             text(str(item.level), 0.75 * w, y + 0.02 * h, 12)
             at_left(item.name, (0.804 if ores else 0.777) * w, y, 18)

@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 from cocfarm import screen
 from cocfarm.screen import Word
 from cocfarm.stop import NotItsTurn, Unseen
-from tests.fake_menu import COLOURS, VILLAGE, Menu
+from tests.fake_menu import COLOURS, EQUIPMENT, VILLAGE, Menu
 
 W, H = 1280, 720
 font_of = cache(ImageFont.load_default)
@@ -94,6 +94,7 @@ class FakeGame(Menu):
         self.castle, self.letter, self.requests, self.presses = castle, False, [], 0
         self.most, self.lost, self.bored, self.last, self.between = most, lost, bored, 0.0, between
         self.lag, self.slides, self.late, self.hasty = lag, slides, -slides, 0
+        self.ores_at = -9
         self.set_up(menu, lab, pets, dark_elixir, ores, reduced)
         self.sale, self.alone, self.selects, self.smeared, self.rings = sale, alone, selects, smeared, rings
         self.many, self.asked, self.rounds = None, None, []         # walls selected together, the question, what was upgraded
@@ -588,6 +589,10 @@ class FakeGame(Menu):
         if self.state == "home":
             if self.now >= self.home_at + self.slow:
                 shown = [self.have["gold"], self.have["elixir"], self.other["dark elixir"], 1660]
+                if self.menu and self.listed and self.page == EQUIPMENT:    # the ores have their place there, and then it counts up
+                    shown[:3], self.ores_at = [self.other[ore] for ore in ("shiny ore", "glowy ore", "starry ore")], self.now
+                elif self.now - self.ores_at < 3:
+                    shown[:3] = [int(much * (self.now - self.ores_at) / 3) for much in shown[:3]]
                 if self.glint and not self.missing:
                     self.glint, shown[0] = self.glint - 1, shown[0] * 10 + 4
                 for i, n in enumerate(shown):               # right beside the coin, which looks like a 0

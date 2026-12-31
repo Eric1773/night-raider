@@ -62,6 +62,18 @@ def test_its_bar_says_how_much_a_storage_holds(monkeypatch):
     assert account.notes[HOME]["most"] == pytest.approx([24_000_000] * 2, rel=0.03)
 
 
+def test_a_look_that_loses_the_hours_does_not_count():
+    done, now = NOW + 3 * HOUR + 180, NOW + 0.75 * HOUR
+    see = lambda jobs, unread=(), before=done: comeback.steady(jobs, unread, {"Cannon": before}, now)
+    assert see({"Cannon": now + 18 * 60}) == {"Cannon": done} == see({}, {"Cannon"})
+    assert see({"Cannon": now + 40 * 60}) == {"Cannon": now + 40 * 60}                  # somebody has made it faster
+    assert see({"Cannon": done - HOUR + 20}) == {"Cannon": done}                       # a 6 that looked like a 5
+    assert see({"Cannon": done + 30}) == {"Cannon": done + 30} and see({}) == {}
+    days = now + 27.5 * HOUR
+    assert see({"Cannon": now + 3 * HOUR}, before=days) == {"Cannon": days}
+    assert see({"Cannon": now + 9 * HOUR}, before=days) == {"Cannon": now + 9 * HOUR}
+
+
 def test_remembers_it_for_the_next_run(tmp_path):
     accounts = Accounts(tmp_path / "accounts.json")
     account = accounts.meet((50, "n-one"))

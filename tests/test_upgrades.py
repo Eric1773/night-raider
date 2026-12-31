@@ -177,6 +177,28 @@ def test_sees_what_the_builders_are_working_on(reader):
         == [71_520, 97_200, 3_600, 129_600, 250, 172_800, 0, 0, 30_300, 201_600]
 
 
+@pytest.mark.parametrize("text", ["2H 18M", "2HI8M", "2N 18M", "ZH 1BM", "2 18M", "218M", "2K18M", "2 H 18 M"])
+def test_the_hours_of_an_upgrade_do_not_get_lost(text):
+    assert buildlist.seconds(text) == 2 * 3600 + 18 * 60
+    name = Word("Grand Warden", sum(buildlist.RUNNING) / 2 + 0.05, 0.2, 0.1)
+    halves = [Word(half, 0.94 + 0.02 * n, 0.2, 0.02) for n, half in enumerate(text.split(" ", 1))]
+    assert buildlist.running([*halves[::-1], name]) == {"grand warden": 2 * 3600 + 18 * 60}
+    assert [buildlist.seconds(text) for text in ("6H19m", "GH 18M", "SH", "Id SH", "12M 5S", "45S", "SS")] == [22_740, 22_680, 18_000, 104_400, 725, 45, 5]
+    assert buildlist.seconds("H 18M") == 0                      # there is more, but nobody knows how much
+
+
+def test_the_ores_are_not_taken_for_the_loot():
+    """Seen: after the page of the equipment, a full storage counted as nearly empty, and the last builder got nothing to do."""
+    game = FakeGame([RICH], menu=menu(), builders=0, storages=(5_000_000, 6_000_000), ores=(116, 360, 86), dark_elixir=100_000)
+    bot, _ = play(game, max_attacks=1, **ALL)
+    game.state, much = "home", dict(game.have)
+    bot.upgrades.have = {GOLD: much[GOLD], ELIXIR: 10 * much[ELIXIR], DARK: game.other[DARK]}      # a digit too many
+    for page in EQUIPMENT, VILLAGE:
+        assert bot.list.show(page) is not None
+        bot.upgrades._count()
+    assert bot.upgrades.have == {GOLD: much[GOLD], ELIXIR: much[ELIXIR], DARK: game.other[DARK]}
+
+
 def test_the_last_builder_stays_free_as_long_as_there_are_walls():
     page = [Item("Archer Tower", {GOLD: 1_500_000}), Item("Wall x 9", {GOLD: 1_000_000})]
     game = FakeGame([RICH], menu={VILLAGE: page}, walls=[(1_000_000, 99)], builders=1, storages=(0, 0))

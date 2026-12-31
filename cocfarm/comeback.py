@@ -33,6 +33,22 @@ def bases(cfg) -> list[str]:
     return [base for base, kinds in ((HOME, KINDS), (BUILDER, NIGHT_KINDS)) if any(getattr(cfg, kind) for kind in kinds)]
 
 
+def steady(jobs: dict[str, float], unread, before: dict[str, float], now: float) -> dict[str, float]:
+    """The ends of the upgrades, with what the last look has seen. Its larger half can get lost when a time is read: if one ends
+    whole hours or days earlier than before, or its time cannot be read at all, what it knew counts. A 6 that is read as a 5 is one
+    hour, too."""
+    made = dict(jobs)
+    for what, done in before.items():
+        if what in unread and done > now:
+            made[what] = done
+        elif what in jobs and done > jobs[what]:
+            for less, whole, about in ((HOUR, HOUR, 90), (24 * HOUR, 24 * HOUR, HOUR + 90)):       # "18m" of "2h 18m", "3h" of "1d 3h"
+                off = (done - jobs[what] + about) % whole
+                if (jobs[what] - now < less or done - jobs[what] < 1.5 * whole) and done - jobs[what] > whole / 2 and off <= 2 * about:
+                    made[what] = done
+    return made
+
+
 def written(note, jobs: dict[str, float], stored, now: float, problem: bool = False, peak=(0, 0), holds=(0, 0)) -> dict:
     """What there is to remember about a base: when each upgrade is done, and how much its storages have held at most. `peak`: in
     this run. `holds`: what they have room for, by their bars, 0 if nobody could see that. It counts more, since a storage that was
@@ -161,6 +177,7 @@ class Notes:
         if started == upgrades.started and all(end > now for end in ends):
             return False
         jobs = {what: now + left for what, left in upgrades.under_way().items()}
+        jobs = steady(jobs, upgrades.unread, dict((bot.account.notes.get(base) or {"jobs": ()})["jobs"]), now)
         self.made[base] = upgrades.started, tuple(jobs.values())
         bot.trace(f"Under way in the {base} base: {({what: round(end - now) for what, end in jobs.items()})}")
         self._keep(base, jobs, stored, upgrades)
