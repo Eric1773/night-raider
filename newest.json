@@ -1,7 +1,7 @@
 {
-  "version": "2.17.1",
-  "commit": "fb5df4c47e204c6090f4e1f47e7322f9ab9c8f6f",
-  "checksum": "a2a4a856cf9ac87abf6548ca1c8ac5819b3d951386cc5cd80fa4a2a5ff46a14c",
+  "version": "2.17.2",
+  "commit": "b7395e716b83ee95173c907f47498e39228936d0",
+  "checksum": "8e08dbc034d4bb69043b3141caa8c059c45e4ec0b026d865140ee7bf38d401d9",
   "libraries": 1,
-  "says": "New in 2.17.1: accounts that play by themselves stay stopped after you press Stop, and start late if the app was closed when their time began."
+  "says": "New in 2.17.2: accounts that play by themselves stay stopped after you press Stop, start late if the app was closed when their time began, and move on to the other base when the storages are full."
 }
