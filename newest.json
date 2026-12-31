@@ -1,7 +1,7 @@
 {
-  "version": "2.17.9",
-  "commit": "68872f8aaad0bcc9f1f4707bf399579daea12f16",
-  "checksum": "e6a47206a1b4fdb0faafb023dbe0945f94feb524adbb7f5d86d8bfaeee380745",
+  "version": "2.17.10",
+  "commit": "f3aa18ef8e4424bfe7ab03da952085ec39907193",
+  "checksum": "942db62c05b97e6bbee3c241296ef5158428336311f6a62e5287589c5c6e6c26",
   "libraries": 1,
-  "says": "New in 2.17.9: when one storage is full, bases are chosen by the loot that still fits, the last builder starts before the next battle, and upgrades in the Star Laboratory are known at once."
+  "says": "New in 2.17.10: in the Builder Base it presses a troop card far away from the arrows that change the army, drops armies with small and large troops completely, and stays away after three attacks without a star. A free builder first spends the loot whose storage is full."
 }
