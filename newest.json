@@ -1,7 +1,7 @@
 {
-  "version": "2.17.16",
-  "commit": "ac27eac938a52b856f7f815790dfc8a0386e85b0",
-  "checksum": "c5bcaf50d54abceae892e8568ef79d63b4b1bc089dc7faa2ca152188da8d0317",
+  "version": "2.17.18",
+  "commit": "ea2f6424a290a9676a9ef0d2239d601dfdb4798a",
+  "checksum": "92f277586b911e3bb67fdf91a7445f260806a690709896e7e207f86a075084cf",
   "libraries": 1,
-  "says": "New in 2.17.16: a download that hangs gets a second try and then ends, so that it can no longer block an update."
+  "says": "New in 2.17.18: never tries a second upgrade while the laboratory is busy, cancels a hanging search after 30 seconds, and with both storages full gold and elixir take turns."
 }
