@@ -1,7 +1,7 @@
 {
-  "version": "2.17.19",
-  "commit": "b113b4b187bafef876e63b06a6f1e499b04ac0b1",
-  "checksum": "7f06b7eb6dd860464c91a1422062cd8bd386c28b299f4c7fcf7024e90946c946",
+  "version": "2.17.20",
+  "commit": "29a3fdda66f3d35497e9678f6962cfdfeeae3828",
+  "checksum": "ea709c9796b3e2f87f9405ebd9f01cb0c7026624e767ba97c62615da31d2b026",
   "libraries": 1,
-  "says": "New in 2.17.19: remembers which walls of the Builder Base take no elixir, so each visit there is about 2 minutes shorter."
+  "says": "New in 2.17.20: waits 45 seconds for an opponent in the Builder Base again, since many searches just take longer than 30."
 }
