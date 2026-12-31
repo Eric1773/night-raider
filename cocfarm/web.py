@@ -4,6 +4,7 @@ import ctypes
 import http.client
 import json
 import sys
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -15,6 +16,7 @@ from . import NAME, VERSION
 
 AGENT = f"{NAME.replace(' ', '')}/{VERSION}"
 TIMEOUT = 20                                # seconds to connect, to send and to receive
+PATIENCE, TRIES = 30, 2                     # seconds in which more of a file has to come, and how often it asks for one
 SILENCE = 120                               # seconds without a new line until a connection counts as lost
 HTTP, STATUS_AS_NUMBER = 3, 19 | 0x20000000
 QUIET = 0x80000000 | 0x04000000 | 0x00080000 | 0x00000200       # no cache, cookies or windows
@@ -47,16 +49,34 @@ def lines(address: str) -> Iterator[str]:
 
 def get(address: str, most: int, follow: bool = False) -> bytes:
     """A file of no more than so many bytes. An OSError says why there is none. `follow`: the server may send me on to another
-    one, which is only fine for a file whose checksum I know."""
-    whole = bytearray()
-    with _open("GET", address, None, TIMEOUT, follow) as (status, pieces):
-        if status != 200:
-            raise OSError(f"the server answered with {status}")
-        for piece in pieces:
-            whole += piece
-            if len(whole) > most:
-                raise OSError("the file is too large")
-    return bytes(whole)
+    one, which is only fine for a file whose checksum I know. Windows can wait for ever although it was told how long, so nobody
+    waits for it longer than PATIENCE, and there is a second try."""
+    for _ in range(TRIES):
+        whole, ended, there = bytearray(), [], -1
+
+        def ask(whole=whole, ended=ended):
+            try:
+                with _open("GET", address, None, TIMEOUT, follow) as (status, pieces):
+                    if status != 200:
+                        raise OSError(f"the server answered with {status}")
+                    for piece in pieces:
+                        whole.extend(piece)
+                        if len(whole) > most:
+                            raise OSError("the file is too large")
+                ended.append(None)
+            except Exception as problem:
+                ended.append(problem)
+
+        asking = threading.Thread(target=ask, daemon=True)
+        asking.start()
+        while asking.is_alive() and len(whole) > there:         # as long as more of it comes
+            there = len(whole)
+            asking.join(PATIENCE)
+        if ended:
+            if ended[0]:
+                raise ended[0]
+            return bytes(whole)
+    raise OSError("the server did not answer in time")
 
 
 @contextmanager
