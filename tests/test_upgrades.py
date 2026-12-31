@@ -64,9 +64,9 @@ def test_takes_a_break_while_nothing_can_be_bought(capsys):
     game = FakeGame([RICH], menu={VILLAGE: page}, builders=0, storages=(3_500_000, 3_500_000), most=4_000_000, bored=300)
     bot, reason = play(game, max_minutes=330, max_attacks=0, builders_free=0, rest_full=True, **ALL)
     said = capsys.readouterr().out
-    assert reason == "Reached the time limit." and names(game) == ["Archer Tower"] and bot.attacks == 9
+    assert reason == "Reached the time limit." and names(game) == ["Archer Tower"] and bot.attacks == 6
     assert said.count("I take a break until Cannon is done, at ") == 1 and not bot.resting
-    assert 4 * 3600 < bot.idle < 330 * 60 - 9 * 60, "the time of its breaks"
+    assert 4 * 3600 < bot.idle < 330 * 60 - 6 * 60, "the time of its breaks"
     assert said.count("I take a break and look at your village again at ") == said.count("The game lost its connection.") == 5
 
 

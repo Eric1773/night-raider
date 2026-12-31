@@ -43,6 +43,25 @@ def test_the_time_it_takes_to_fill_the_storages():
     assert comeback.lead(note([], (0, 0), (9, 9)), None) == HOUR                        # nobody knows how fast it farms
 
 
+def test_a_storage_that_was_never_full_is_not_taken_for_full():
+    pace = Pace(2_000_000)
+    seen = comeback.written(None, {}, (700_000, 1_300_000), NOW)
+    assert comeback.lead(seen, pace) == 0                                               # as far as it knows
+    known = comeback.written(seen, {}, (700_000, 1_300_000), NOW, holds=(3_000_000, 3_000_000))
+    assert known["most"] == [3_000_000, 3_000_000] and comeback.lead(known, pace) == pytest.approx(4_000_000 / 2_000_000 * HOUR * 1.15)
+    assert comeback.written(known, {}, (0, 5), NOW)["most"] == [3_000_000, 3_000_000]
+    assert comeback.written(known, {}, (3_100_000, 5), NOW, holds=(3_050_000, 0))["most"] == [3_100_000, 3_000_000]
+
+
+def test_its_bar_says_how_much_a_storage_holds(monkeypatch):
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    game = FakeGame([RICH], menu={VILLAGE: [Item("Cannon", {"gold": 1_000_000})]}, builders=2, players=[(50, "n-one")],
+                    storages=(6_000_000, 3_000_000))
+    play(game, accounts=accounts, visit=0.0, max_attacks=1, **ALONE)
+    assert account.notes[HOME]["most"] == pytest.approx([24_000_000] * 2, rel=0.03)
+
+
 def test_remembers_it_for_the_next_run(tmp_path):
     accounts = Accounts(tmp_path / "accounts.json")
     account = accounts.meet((50, "n-one"))
@@ -102,7 +121,8 @@ def test_a_run_of_the_player_moves_on_with_full_storages(monkeypatch, auto):
 
 
 def test_knows_at_once_that_the_storages_are_full(monkeypatch, tmp_path):
-    """It learns how much they hold, and the next run does not need any battles to see that they are full."""
+    """It learns how much they hold, and the next run does not need any battles to see that they are full, also without their bars."""
+    monkeypatch.setattr("cocfarm.screen.night_bars", lambda image: (None, None))
     monkeypatch.setattr(time, "time", lambda: NOW + game.now)
     path, fought = tmp_path / "a.json", []
     for most, stored in ((2_000_000, 200_000), (2_000_000, 1_985_000), (2_400_000, 2_100_000)):         # then a storage was upgraded

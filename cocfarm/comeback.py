@@ -33,12 +33,13 @@ def bases(cfg) -> list[str]:
     return [base for base, kinds in ((HOME, KINDS), (BUILDER, NIGHT_KINDS)) if any(getattr(cfg, kind) for kind in kinds)]
 
 
-def written(note, jobs: dict[str, float], stored, now: float, problem: bool = False, peak=(0, 0)) -> dict:
+def written(note, jobs: dict[str, float], stored, now: float, problem: bool = False, peak=(0, 0), holds=(0, 0)) -> dict:
     """What there is to remember about a base: when each upgrade is done, and how much its storages have held at most. `peak`: in
-    this run."""
+    this run. `holds`: what they have room for, by their bars, 0 if nobody could see that. It counts more, since a storage that was
+    never full would look full else."""
     before = note or {}
     stored = [much or 0 for much in stored or (0, 0)][:2]
-    most = [max(those) for those in zip(stored, peak, before.get("most", (0, 0)))]
+    most = [max(much, high, room or had) for much, high, room, had in zip(stored, peak, holds, before.get("most", (0, 0)))]
     return {"at": now, "jobs": sorted(jobs.items(), key=lambda job: job[1]), "stored": stored, "most": most, "problem": problem, "by": VERSION}
 
 
@@ -162,15 +163,16 @@ class Notes:
         jobs = {what: now + left for what, left in upgrades.under_way().items()}
         self.made[base] = upgrades.started, tuple(jobs.values())
         bot.trace(f"Under way in the {base} base: {({what: round(end - now) for what, end in jobs.items()})}")
-        self._keep(base, jobs, stored, upgrades.peak)
+        self._keep(base, jobs, stored, upgrades)
         return True
 
     def leave(self, base: str, upgrades, stored) -> None:
         """What is in the storages when it goes, for the time that it takes to fill them."""
         if self.bot.account:
             note = self.bot.account.notes.get(base) or {"jobs": ()}
-            self._keep(base, dict(note["jobs"]), stored, upgrades.peak, not upgrades.settled() and not self.saving)
+            self._keep(base, dict(note["jobs"]), stored, upgrades, not upgrades.settled() and not self.saving)
 
-    def _keep(self, base, jobs, stored, peak, problem=False) -> None:
+    def _keep(self, base, jobs, stored, upgrades, problem=False) -> None:
         self.bot.accounts.note(self.bot.account, base,
-                               written(self.bot.account.notes.get(base), jobs, stored, time.time(), problem, peak))
+                               written(self.bot.account.notes.get(base), jobs, stored, time.time(), problem, upgrades.peak,
+                                       upgrades.capacity()))

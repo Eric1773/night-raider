@@ -21,6 +21,7 @@ AGAIN = 20                  # battles until it looks through a page again, altho
 FULL = 5                    # battles that bring no more of a kind of loot: its storage is full
 SAME = 3                    # the same after so many battles, to the last digit
 BRIM = 0.975                # of its bar at the top right, which is the same in both bases: less room than half a battle brings
+LITTLE = 0.05               # with less than that in it, its bar says nothing about how much the storage holds
 NEARLY = 0.975              # of what a storage holds, and it counts as full
 TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
 
@@ -121,6 +122,7 @@ class Upgrades:
         self.visits = self.failures = self.pause = 0
         self.looked = 0.0                   # the time of the last visit
         self.peak = 0, 0                    # the most gold and elixir that there was at one
+        self.holds = [(0, 0), (0, 0)]               # (how full it was, what the whole storage holds by that) of gold and elixir
         self.brim = set()                           # of what its bar is full
         self.told = {}
         self.only = ""                              # while it looks for upgrades that cost this kind of loot
@@ -146,7 +148,11 @@ class Upgrades:
         bought = self.started + self.walls.built
         if stored:
             self.peak = tuple(map(max, self.peak, stored))
-            self.brim = {kind for kind, part in zip(KINDS, screen.night_bars(self.bot.frame)) if part and part >= BRIM}
+            bars = screen.night_bars(self.bot.frame)
+            self.brim = {kind for kind, part in zip(KINDS, bars) if part and part >= BRIM}
+            for n, (much, part) in enumerate(zip(stored, bars)):        # the fuller it is, the more exact this gets
+                if part and much and part > max(LITTLE, self.holds[n][0]):
+                    self.holds[n] = part, much if part >= BRIM else round(much / part)
             before, dark = self.have, self._dark()
             self.have, self.dark = dict(zip(KINDS, (*stored, dark or 0))), dark is not None
             if self.counted != self.battles:                # else this is another look after the same battle
@@ -406,6 +412,10 @@ class Upgrades:
         """The storage for this kind of loot is full: battles bring some, and there is as much as before. Or there is as much as when
         it was full the last time, but for what the searches have cost since then."""
         return self.same[kind] >= SAME or kind in self.brim or 0 < NEARLY * self._room().get(kind, 0) <= self.have[kind]
+
+    def capacity(self) -> list[int]:
+        """What the storages of gold and elixir hold, as far as this run has seen it. 0 if it cannot tell."""
+        return [self.have[kind] if self.full(kind) else room for kind, (_, room) in zip(KINDS, self.holds)]
 
     def _room(self) -> dict:
         """How much the storages hold, as far as this account has filled them before."""

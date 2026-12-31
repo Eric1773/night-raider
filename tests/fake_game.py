@@ -592,9 +592,9 @@ class FakeGame(Menu):
                     self.glint, shown[0] = self.glint - 1, shown[0] * 10 + 4
                 for i, n in enumerate(shown):               # right beside the coin, which looks like a 0
                     words, edge, y = f"{n:,}".replace(",", " "), (0.689 if self.listed else 0.959) * W, 32 + 40.5 * i
-                    full = edge + 12 - min(1, n / 24_000_000) * 190             # the bar behind it fills from the right
+                    full = edge + 24 - min(1, n / (self.most or 24_000_000)) * 203.5        # the bar behind it fills from the right
                     d.rectangle((edge - 178, y - 14, edge + 12, y + 14), (104, 128, 92), (0, 0, 0))
-                    d.rectangle((full, y - 14, edge + 12, y + 14), ((214, 170, 20), (190, 40, 210), (60, 30, 90), (90, 90, 90))[i % 4])
+                    d.rectangle((min(full, edge + 12), y - 14, edge + 12, y + 14), ((214, 170, 20), (190, 40, 210), (60, 30, 90), (90, 90, 90))[i % 4])
                     text(words, edge - d.textlength(words, font_of(22)) / 2, y, 22)
                     text("0", edge + 0.0185 * W, y, 30, (255, 212, 40))
                 text(f"{self.builders}/6", 1186, 581, 22)
