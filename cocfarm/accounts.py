@@ -22,6 +22,7 @@ class Account:
     window: str = ""            # who plays in the window of the game in which it was last open
     last_wall: int = 0          # what its last walls cost, once none was left to upgrade. 0: there are some, or nobody knows
     notes: dict = field(default_factory=dict)       # by base, when the upgrades are done that are under way: see comeback.py
+    room: dict = field(default_factory=dict)        # how much its storages in the village hold, once that was seen: {"gold": 24000000}
     quiet: float = 0.0          # the player has stopped it, so it does not come back by itself before that
 
     def __post_init__(self):
@@ -80,7 +81,7 @@ class Accounts:
         """The account with this level and name, which is open now."""
         with self.lock:
             account = next((a for a in self.all if not a.is_another(player)), None) or next(
-                (a for a in self.all if self.window and a.window == self.window and a.misread(*player)), None)
+                (a for a in self.all if self.window and a.window == self.window and a.misread(*player)), None) or self._renamed(player[0])
             if account is None:
                 account = Account(max((n for a in self.all for n in (a.number, *a.also)), default=0) + 1, *player)
             account.level, account.name = player
@@ -89,6 +90,11 @@ class Accounts:
             self.open = account
             self._save()
         return account
+
+    def _renamed(self, level: int) -> Account | None:
+        """The one that was open in this window the last time and had this level or the one below, but another name."""
+        last = next((a for a in self.all if self.window and a.window == self.window), None)
+        return last if last and 0 <= level - last.level <= 1 else None
 
     def believe(self) -> Account | None:
         """The account that is probably open, for a page that does not say whose it is."""
@@ -120,6 +126,12 @@ class Accounts:
         """What is under way in this base."""
         with self.lock:
             account.notes = {**account.notes, base: note}
+            self._save()
+
+    def holds(self, account: Account, kind: str, much: int) -> None:
+        """So much its storages can hold of this. 0: more than they could."""
+        with self.lock:
+            account.room = {name: room for name, room in account.room.items() if name != kind} | ({kind: much} if much else {})
             self._save()
 
     def rest(self, account: Account, until: float) -> None:

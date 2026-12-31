@@ -44,7 +44,7 @@ def test_the_level_of_an_account_is_misread_now_and_then(tmp_path):
     beside = accounts.beside()                                          # the other window, of another player
     beside.window = "Somebody else"
     assert beside.meet((174, "Mr. Moss")).number == 1 and beside.meet((74, "Mr. Moss")).number == 1
-    assert beside.meet((74, "Another")).number == 7                     # that is really another one
+    assert beside.meet((90, "Another")).number == 7                     # that is really another one
     assert beside.meet((62, "Q.Z")).number == 2 and accounts.open.number == 2
 
 
@@ -89,3 +89,14 @@ def test_the_old_file_stays_until_the_new_one_is_whole(tmp_path, monkeypatch):
     monkeypatch.setattr(config.Path, "replace", lambda *_: open(tmp_path / "missing" / "file"))     # as Windows refuses it
     config.App(place=[5, 6, 7, 8]).save(path)
     assert config.App.load(path)[0].place == [5, 6, 7, 8]
+
+
+def test_an_account_with_a_new_name_keeps_its_settings():
+    accounts = Accounts()
+    accounts.window = "one"
+    account = accounts.meet((50, "n-one"))
+    accounts.keep(account, config.Config(auto=True))
+    assert accounts.meet((51, "Quite Different")) is account and account.name == "Quite Different"
+    assert accounts.settings(account).auto and accounts.meet((70, "Another")) is not account
+    accounts.window = "two"
+    assert accounts.meet((51, "zzzz")) is not account

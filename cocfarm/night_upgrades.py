@@ -57,6 +57,12 @@ class NightUpgrades(Upgrades):
     def _tell_full(self) -> None:
         pass
 
+    def _room(self) -> dict:
+        return {}                                   # what is remembered is about the storages of the village
+
+    def _learn_room(self) -> None:
+        pass
+
     def _never(self, kind) -> bool:
         return kind not in KINDS[:2] or self.builder.is_full(kind)
 

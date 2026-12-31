@@ -196,12 +196,12 @@ class Farm:
             s.log("It is time by your schedule, so I farm on. The limits count from now on.")
             s.bot.start_over()
 
-    def visits(self) -> list[comeback.Visit]:
+    def visits(self, now: float | None = None) -> list[comeback.Visit]:
         """When it comes back by itself for upgrades, the next time first."""
         if not self.cfg.auto or not self.account:
             return []
         quiet = max(self.quiet, self.account.quiet)
-        return [one._replace(start=max(one.start, quiet)) for one in comeback.visits(self.account.notes, self.cfg, self.paces, time.time())]
+        return [one._replace(start=max(one.start, quiet)) for one in comeback.visits(self.account.notes, self.cfg, self.paces, now or time.time())]
 
     def next_start(self) -> tuple[float, str] | None:
         """(when it starts by itself the next time, in which base)"""
@@ -213,8 +213,8 @@ class Farm:
     def come_back(self, now: float) -> bool:
         """Start for an upgrade that is done soon. The times of the schedule come first: then only in the base where it is to be."""
         time_ = schedule.on(self.cfg.plan, now)
-        if self.session.busy or self.due and self.due <= now or not (coming := self.visits()):
-            return False
+        if self.session.busy or self.due and self.due <= now or not (coming := self.visits(now)):
+            return False                                # by the same clock: one that is due now is not a moment ahead
         if time_ and self.missed(time_, now):
             self.session.log("It is time by your schedule, so I start now.")
             self.use(builder="only" if time_.base == schedule.BUILDER else "never")
@@ -254,6 +254,8 @@ class Farm:
                 s.accounts.note(self.account, self.cfg.base, comeback.written(note, {}, None, now, problem=True))
             return
         if coming := self.visits():
+            if coming[0].start - now <= 2 * SOON:       # "Start" goes there, too, if the player is faster
+                self.use(builder="only" if coming[0].base == schedule.BUILDER else "never")
             s.log(f"{coming[0].what or "The next look"}{" is done " + soon(coming[0].until) if coming[0].until else ""}. "
                   f"I come back {soon(coming[0].start)}.")
 

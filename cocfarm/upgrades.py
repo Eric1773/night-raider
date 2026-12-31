@@ -20,6 +20,7 @@ HEROES = "barbarian king", "archer queen", "minion prince", "grand warden", "roy
 AGAIN = 20                  # battles until it looks through a page again, although nothing that it knows of has changed
 FULL = 5                    # battles that bring no more of a kind of loot: its storage is full
 SAME = 3                    # the same after so many battles, to the last digit
+NEARLY = 0.99               # of what a storage holds, and it counts as full
 TRIES, PAUSE = 3, 10        # after so many problems in a row it leaves the upgrades alone, for so many battles
 
 
@@ -146,6 +147,7 @@ class Upgrades:
                 self.counted = self.battles
                 self.still = {kind: (self.still[kind] + 1) * (self.have[kind] <= before[kind]) for kind in KINDS}
                 self.same = {kind: (self.same[kind] + 1) * (self.have[kind] == before[kind] > 0) for kind in KINDS}
+                self._learn_room()
                 self._tell_full()
             else:                                           # the player can have spent some
                 self.same = {kind: self.same[kind] * (self.have[kind] >= before[kind]) for kind in KINDS}
@@ -346,8 +348,22 @@ class Upgrades:
         return 0 if self.cfg.last_builder and self.walls.finished else self.cfg.builders_free
 
     def full(self, kind) -> bool:
-        """The storage for this kind of loot is full: battles bring some, and there is as much as before."""
-        return self.same[kind] >= SAME
+        """The storage for this kind of loot is full: battles bring some, and there is as much as before. Or there is as much as when
+        it was full the last time, but for what the searches have cost since then."""
+        return self.same[kind] >= SAME or 0 < NEARLY * self._room().get(kind, 0) <= self.have[kind]
+
+    def _room(self) -> dict:
+        """How much the storages hold, as far as this account has filled them before."""
+        return self.bot.account.room if self.bot.account and not self.bot.stranger else {}
+
+    def _learn_room(self) -> None:
+        """Remember it for the next run. If there is more now, a storage was upgraded."""
+        for kind in KINDS[:2] if self.bot.account and not self.bot.stranger else ():
+            much, room = self.have[kind], self._room().get(kind, 0)
+            if self.same[kind] >= SAME and much != room:
+                self.bot.accounts.holds(self.bot.account, kind, much)
+            elif room and much > room:
+                self.bot.accounts.holds(self.bot.account, kind, 0)
 
     @property
     def nothing_to_gain(self) -> bool:

@@ -94,10 +94,35 @@ def test_fills_the_storages_until_the_upgrade_is_done(monkeypatch, capsys):
 @pytest.mark.parametrize("auto", [True, False])
 def test_a_run_of_the_player_moves_on_with_full_storages(monkeypatch, auto):
     """All builders are busy: what more battles bring is lost."""
-    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=1, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]], most=2_000_000)
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=0, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]], most=2_000_000)
     bot, reason, notes = alone(monkeypatch, game, None, walls=True, auto=auto, max_attacks=12)
     assert not game.started and (reason == UNDER_WAY) == auto and (len(game.attacked) < 12) == auto
     assert not auto or "Archer Tower" in dict(notes[HOME]["jobs"]) and notes[HOME]["stored"] == [2_000_000, 2_000_000]
+
+
+def test_knows_at_once_that_the_storages_are_full(monkeypatch, tmp_path):
+    """It learns how much they hold, and the next run does not need any battles to see that they are full."""
+    monkeypatch.setattr(time, "time", lambda: NOW + game.now)
+    path, fought = tmp_path / "a.json", []
+    for most, stored in ((2_000_000, 200_000), (2_000_000, 1_985_000), (2_400_000, 2_100_000)):         # then a storage was upgraded
+        game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=1, lab=0, storages=(stored, stored), most=most)
+        _, reason = play(game, accounts=Accounts(path), max_attacks=12, **ALONE)
+        assert reason == UNDER_WAY
+        fought.append(len(game.attacked))
+    assert fought[0] >= 3 and fought[1] == 0 and fought[2] >= 3
+    assert Accounts(path).all[0].room == {"gold": 2_400_000, "elixir": 2_400_000}
+
+
+def test_the_last_builder_works_at_once_if_no_wall_is_left(monkeypatch):
+    those = {VILLAGE: menu()[VILLAGE][:3], ARMY: menu()[ARMY]}
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=those, builders=1, lab=0, storages=(2_000_000, 500_000), most=2_000_000)
+    monkeypatch.setattr(time, "time", lambda: NOW + game.now)
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    accounts.keep(account, Config(walls=True, **ALONE))
+    accounts.no_wall_left(account, 300_000)
+    _, reason = play(game, accounts=accounts, visit=0, max_minutes=20, walls=True, **ALONE)
+    assert reason == UNDER_WAY and [name for name, _ in game.started] == ["Cannon"] and len(game.attacked) <= 1
 
 
 def test_the_same_run_in_the_builder_base(monkeypatch):
@@ -189,6 +214,24 @@ def test_the_app_starts_it_for_each_upgrade(farm):
     farm.clock[0] += 10
     farm.on_time()
     assert farm.session.runs[2:] == [("never", NOW + 61 + 10 * HOUR)]
+
+
+def test_goes_on_in_the_other_base_with_a_clock_that_moves(farm, monkeypatch):
+    """Each look at the clock is a little later than the last one."""
+    def later():
+        farm.clock[0] += 1e-6
+        return farm.clock[0]
+    monkeypatch.setattr(time, "time", later)
+    farm.use(auto=True)
+    farm.start()
+    farm.on_time()
+    farm.session.accounts.note(farm.account, HOME, note([("Cannon", farm.clock[0] + 90 * HOUR)], at=farm.clock[0]))
+    farm.session.over(UNDER_WAY)
+    farm.on_time()
+    assert farm.cfg.builder == "only"                                       # a press on "Start" goes there, too
+    farm.clock[0] += 61
+    farm.on_time()
+    assert farm.session.runs == [("never", None), ("only", 0)]
 
 
 @pytest.mark.parametrize("reason, problem, hours", [("Stopped by you.", False, 1), ("I do not recognise this screen, so I stopped.", True, 3)])

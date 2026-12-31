@@ -105,7 +105,7 @@ def test_keeps_builders_free_and_heroes_in_battle(settings, started, builders):
 
 
 @pytest.mark.parametrize("settings, started", [
-    ({"last_builder": True}, ["Archer Tower"]), ({}, []), ({"last_builder": True, "walls": False}, []),
+    ({}, ["Archer Tower"]), ({"last_builder": False}, []), ({"last_builder": True, "walls": False}, []),
     ({"last_builder": True, "builders_free": 2}, ["Archer Tower", "Cannon"])])
 def test_the_last_builder_works_once_no_wall_is_left(settings, started):
     """And not before that. The Town Hall and its weapon stay as they are then, too."""
