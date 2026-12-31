@@ -1,7 +1,7 @@
 {
-  "version": "2.17.4",
-  "commit": "2db7dc682247786d2125034517c5c17a2c62ac5c",
-  "checksum": "e42911c31ab25e3b7f60c5926680dde1b4c7ca2153f8d1f1705a75dc2465b915",
+  "version": "2.17.5",
+  "commit": "48f014d7ec0271870435cd54d9b82f692ec530bc",
+  "checksum": "237774844e02aa9fdd2774574b867529ba12eefcd9cfd42de94f92cd904ce450",
   "libraries": 1,
-  "says": "New in 2.17.4: gets out of popups that it has never seen, goes on when the game ignores its presses, and sees full storages at once."
+  "says": "New in 2.17.5: accounts that play by themselves never fight twice for nothing and go to the base with work, and the boat is found in light blue water."
 }
