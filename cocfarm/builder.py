@@ -377,6 +377,9 @@ class Builder:
                 self.bot.notes.leave(schedule.BUILDER, self.upgrades, self.stored)
                 return UNDER_WAY
             return ""
+        if self.only and self.bot.notes.in_vain(self.upgrades, min(self.full) >= FULL):
+            self.bot.notes.leave(schedule.BUILDER, self.upgrades, self.stored)
+            return UNDER_WAY
         if cfg.builder_full and min(self.full) >= FULL and (self.walls.finished or not cfg.builder_walls):
             return "Both storages of the Builder Base are full."
         goals = cfg.builder_stop_gold, cfg.builder_stop_elixir

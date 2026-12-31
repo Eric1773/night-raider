@@ -632,6 +632,9 @@ class Bot:
                 self.notes.leave(schedule.HOME, self.upgrades, have)
                 return UNDER_WAY
             return self._late()
+        if self.notes.in_vain(self.upgrades, self.upgrades.all_full):
+            self.notes.leave(schedule.HOME, self.upgrades, have)
+            return UNDER_WAY
         if c.stop_walls and c.walls and self.walls.finished:
             return "No wall is left to upgrade."
         if c.stop_at_gold and c.stop_at_elixir and have and have[0] >= c.stop_at_gold and have[1] >= c.stop_at_elixir:

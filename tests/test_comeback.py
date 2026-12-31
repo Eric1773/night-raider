@@ -91,6 +91,24 @@ def test_fills_the_storages_until_the_upgrade_is_done(monkeypatch, capsys):
     assert "wall" not in out[:out.index("Started the upgrade of Cannon")].replace("Walls", "").lower()      # nothing for walls before that
 
 
+@pytest.mark.parametrize("auto", [True, False])
+def test_a_run_of_the_player_moves_on_with_full_storages(monkeypatch, auto):
+    """All builders are busy: what more battles bring is lost."""
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=1, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]], most=2_000_000)
+    bot, reason, notes = alone(monkeypatch, game, None, walls=True, auto=auto, max_attacks=12)
+    assert not game.started and (reason == UNDER_WAY) == auto and (len(game.attacked) < 12) == auto
+    assert not auto or "Archer Tower" in dict(notes[HOME]["jobs"]) and notes[HOME]["stored"] == [2_000_000, 2_000_000]
+
+
+def test_the_same_run_in_the_builder_base(monkeypatch):
+    there = {VILLAGE: [Item("Archer Tower", busy=True, locked=True, takes=5 * HOUR), Item("Crusher", {"gold": 450_000})],
+             ARMY: [Item("Bomber", busy=True, locked=True, takes=8 * HOUR)]}
+    game = BuilderGame([RICH], players=[(50, "n-one")], day=(8, 8), hides=True, icons=True, night_menu=there, night_builders=1)
+    game.most, game.most_gold = 1_300_000, 700_000
+    bot, reason, notes = alone(monkeypatch, game, None, builder="only", builder_buildings=True, builder_lab=True, builder_cart=True, builder_walls=True)
+    assert reason == UNDER_WAY and not game.hall.started and {"Archer Tower", "Bomber"} <= set(dict(notes[BUILDER]["jobs"]))
+
+
 def test_goes_on_while_the_schedule_says_so(monkeypatch):
     game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=1, lab=0, storages=(200_000, 200_000), walls=[[200_000, 30]])
     bot, reason, _ = alone(monkeypatch, game, 0, max_attacks=3, plan=((schedule.WEEK, 0, 0, HOME),))

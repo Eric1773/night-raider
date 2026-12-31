@@ -95,6 +95,13 @@ class Notes:
         """It has seen all since that upgrade was done, and nothing more can begin now."""
         return self.visit is not None and not self.bot.cfg.planned(time.time()) and upgrades.looked > self.visit and upgrades.settled()
 
+    def in_vain(self, upgrades, full: bool) -> bool:
+        """The player has started this run, but it plays by itself: with full storages and nothing that can begin, it goes on in
+        the other base, and comes back for the next upgrade."""
+        bot = self.bot
+        return self.visit is None and bot.cfg.auto and bot.account is not None and not bot.stranger and full \
+            and not bot.cfg.planned(time.time()) and bool(upgrades.looked) and upgrades.settled()
+
     def write(self, base: str, upgrades, stored) -> bool:
         """After a look at the upgrades. True if it had to open the Build menu for that."""
         bot, now = self.bot, time.time()

@@ -1221,3 +1221,13 @@ def test_knows_the_messages_as_the_real_game_shows_them():
     goblin = words(("Hey Chief!", .658, .268), ("Looks like your Laboratory is busy, but you know I", .659, .363),
                    ("can research that For ya, right? I'll just need a", .658, .395), ("few extra Gems for my time!", .658, .425))
     assert screen.offers_gems(goblin) and screen.wants_gems_for_work(goblin) and not screen.offers_gems(words(*village, *window))
+
+
+def test_a_mine_that_is_selected_behind_the_build_menu_is_no_prize():
+    """Its "Collect" was pressed for a minute: with the menu open, the button of the village cannot be read."""
+    row = [Word(what, x, .843) for what, x in (("Info", .205), ("Boost All", .285), ("Upgrade", .366), ("Upgrade", .446), ("Collect", .526))]
+    menu = [Word("Gold Mine (Level 2)", .366, .715), Word("700", .377, .770), Word("Buildings & Heroes", .865, .032),
+            Word("Archer Tower", .825, .601), Word("Bomb x 3", .807, .442)]
+    assert screen.classify(row + menu).state == screen.UNKNOWN             # then it closes the menu
+    assert screen.classify([*row, *menu, Word("Attack!", .07, .9)]).state == screen.HOME
+    assert screen.classify([Word("Star Bonus", .5, .2), Word("Collect", .5, .843)]).state == screen.DIALOG

@@ -301,9 +301,12 @@ def classify(words: list[Word]) -> Seen:
         return seen(DIALOG, find(words, "claim", y=(0.5, 0.9)), DAILY)
     home = find(words, "attack", "battle", x=(0, 0.2), y=(0.75, 1))
     # The star bonus: a chest to tap open, in the middle below the word "Tap!", then its reward. The village can often be
-    # read behind it. A mine that is selected there has a "Collect" of its own.
+    # read behind it. A mine that is selected there has a "Collect" of its own, in a row with "Info" and "Upgrade". With the Build
+    # menu open, the button of the village is not there.
+    mine = [w.y for w in words if w.key in ("info", "upgrade")]
     prompt = next((w for w in words if re.match(r"(tap|claim|collect)\b", w.key) and not
-                   (home and (w.key.startswith("collect") or not 0.35 < w.x < 0.65))), None)
+                   (home and (w.key.startswith("collect") or not 0.35 < w.x < 0.65)
+                    or w.key.startswith("collect") and any(abs(w.y - y) < 0.02 for y in mine))), None)
     if prompt and not money:
         return seen(DIALOG, (0.5, 0.5) if prompt.key.startswith("tap") else (prompt.x, prompt.y))
     # The Builder Base has the same buttons, and above "Battle" it counts the stars of the day, like 0/7.
