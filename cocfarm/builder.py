@@ -36,7 +36,8 @@ USELESS = 2                             # attacks in a row without any damage, b
 STARLESS = 3                            # and without a star, which bring no gold
 PRESSES = 4                             # of Attack! without a battle that follows, before it stays in the village
 PUZZLED = 4                             # seconds after that press, until it keeps a picture of a page that it does not know
-HUNG = 30                               # seconds that the game looks for an opponent, before the bot cancels that and tries again
+HUNG = 45                               # seconds that the game looks for an opponent, before the bot cancels that and tries again.
+#                                         With 30, it cancelled every fourth search, and most of those were probably only slow
 BLINK = 8                               # seconds without its words, after which it is no longer the same search
 SEEKS = re.compile("searchingfor|foropponent")
 CANCEL = 0.5, 0.808                     # its button, if only the words above it can be read
