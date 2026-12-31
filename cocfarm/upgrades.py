@@ -155,7 +155,7 @@ class Upgrades:
                 self._tell_full()
             else:                                           # the player can have spent some
                 self.same = {kind: self.same[kind] * (self.have[kind] >= before[kind]) for kind in KINDS}
-        self.saved, done = dict.fromkeys(KINDS, 0), False
+        self.saved, done, had_walls = dict.fromkeys(KINDS, 0), False, not self.walls.finished
         try:
             for step in steps:
                 if step == "walls" and self.bot.notes.saving:
@@ -168,6 +168,11 @@ class Upgrades:
                     done = done or walls
                 elif ready and self.visits >= self.missing.get(step, 0):
                     done = self._visit(step) or done
+            if ready and had_walls and self.walls.finished:     # now the last builder can work too, and not only after a battle
+                self.bot.wait(0.5)
+                self.bot.frame = self.bot.game.grab()
+                for step in steps:
+                    done = WORKERS.get(step) == "builders" and self._visit(step) or done
         except Unsure as problem:                           # the rest has time until after the next battle
             self._leave(step, problem)
             return True
@@ -498,9 +503,11 @@ class Upgrades:
 
     def _tell_full(self) -> None:
         full = [kind for kind in KINDS[:2] if self.full(kind)]
-        if full:
-            self._tell("Storages", f"{" and ".join(full)} {"are" if len(full) > 1 else "is"} full. What the next battles bring "
-                                   "of it is lost, until something is bought.")
+        if len(full) > 1:
+            self._tell("Storages", f"{" and ".join(full)} are full. What the next battles bring of it is lost, until something is bought.")
+        elif full:
+            other, = {*KINDS[:2]} - {*full}
+            self._tell("Storages", f"{full[0]} is full. Until some of it is spent, I choose bases by their {other} only.")
         elif "Storages" in self.told:
             self._tell("Storages", "there is room again.")
             del self.told["Storages"]

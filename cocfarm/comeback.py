@@ -3,6 +3,7 @@ early enough to fill both storages until that moment, starts the next upgrades, 
 import time
 from typing import NamedTuple
 
+from . import VERSION
 from .schedule import BUILDER, HOME, Pace
 
 UNDER_WAY = "All upgrades that can begin now are under way."    # why such a run ends
@@ -38,7 +39,7 @@ def written(note, jobs: dict[str, float], stored, now: float, problem: bool = Fa
     before = note or {}
     stored = [much or 0 for much in stored or (0, 0)][:2]
     most = [max(those) for those in zip(stored, peak, before.get("most", (0, 0)))]
-    return {"at": now, "jobs": sorted(jobs.items(), key=lambda job: job[1]), "stored": stored, "most": most, "problem": problem}
+    return {"at": now, "jobs": sorted(jobs.items(), key=lambda job: job[1]), "stored": stored, "most": most, "problem": problem, "by": VERSION}
 
 
 def lead(note: dict, pace: Pace | None) -> float:
@@ -58,6 +59,8 @@ def visits(notes: dict, cfg, paces: dict[str, Pace], now: float) -> list[Visit]:
         note = notes.get(base)
         if not note:
             made.append(Visit(now, 0, base, ""))
+        elif note.get("by", VERSION) != VERSION:            # the new version may start what the old one could not
+            made.append(Visit(note["at"], 0, base, ""))
         elif note["problem"] or not note["jobs"]:
             made.append(Visit(note["at"] + (AGAIN if note["problem"] else LOOK), 0, base, ""))
         else:
@@ -88,7 +91,8 @@ def understood(notes) -> dict:
         try:
             jobs = [(str(what), float(done)) for what, done in note["jobs"]]
             made[base] = {"at": float(note["at"]), "jobs": jobs, "stored": [int(one) for one in note["stored"]],
-                          "most": [int(one) for one in note["most"]], "problem": bool(note["problem"])}
+                          "most": [int(one) for one in note["most"]], "problem": bool(note["problem"]),
+                          "by": str(note.get("by", ""))}
         except (KeyError, TypeError, ValueError):
             pass
     return made

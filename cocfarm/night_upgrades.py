@@ -8,7 +8,7 @@ from dataclasses import replace
 
 from . import buildlist, screen
 from .buildlist import GROUND, KINDS
-from .upgrades import NAMES, Upgrades, nice
+from .upgrades import NAMES, Upgrades, nice, same_name
 from .walls import BAR, TITLE
 
 LAB_TITLE = (0.25, 0.02, 0.75, 0.12)        # the top of the window for a troop in the Star Laboratory
@@ -84,12 +84,17 @@ class NightUpgrades(Upgrades):
         return screen.lab_window_open(self.bot.frame, self.list.read(LAB_TITLE))
 
     def _paid(self, step, offer, free) -> bool:
-        """Nobody knows yet whether the window of the Star Laboratory stays open after that. If it does, and asks for nothing any
-        more, it is closed, and then the storages tell."""
+        """The window of the Star Laboratory stays open after that, says what has begun, and hides the storages. If it says something
+        else, but asks for nothing any more, it is closed, and then the storages tell."""
         if self._in_the_lab():
             self.doubt = f"{self.NAMES[step]}: the window to upgrade it is still there"
             words = self.list.read()
-            pays = screen.lab_payment(self.bot.frame, words)
+            begun, pays = screen.lab_begun(self.bot.frame, words), screen.lab_payment(self.bot.frame, words)
+            if begun and same_name(begun[0], offer.name):
+                for kind, price in offer.costs.items():
+                    self.have[kind] = max(0, self.have.get(kind, 0) - price)
+                self.stored = self.have["gold"], self.have["elixir"]
+                return True
             if not pays and not screen.offers_gems(words):
                 self.bot.tap(screen.LAB_X)
             return False

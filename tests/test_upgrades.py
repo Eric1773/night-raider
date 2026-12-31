@@ -165,8 +165,8 @@ def test_sees_what_the_builders_are_working_on(reader):
     bot, _ = play(game, reader, max_attacks=1, **{**ALL, "builders_free": 0})
     (name, done), = bot.list.jobs.items()
     assert name == "monolith" and 26 * 3600 < done - time.time() <= 27 * 3600
-    assert [buildlist.seconds(text) for text in ("19H 52M", "1d 3H", "IH", "Id 12H", "4m 10s", "2d", "New", "22 500")] \
-        == [71_520, 97_200, 3_600, 129_600, 250, 172_800, 0, 0]
+    assert [buildlist.seconds(text) for text in ("19H 52M", "1d 3H", "IH", "Id 12H", "4m 10s", "2d", "New", "22 500", "BH 25M", "2D BH")] \
+        == [71_520, 97_200, 3_600, 129_600, 250, 172_800, 0, 0, 30_300, 201_600]
 
 
 def test_the_last_builder_stays_free_as_long_as_there_are_walls():

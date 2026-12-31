@@ -901,10 +901,20 @@ def night_window_open(image, words: list[Word]) -> bool:
 
 def lab_window_open(image, words: list[Word]) -> bool:
     """The window for a troop in the Star Laboratory is open. It says "Upgrade to level 7?", without the name of the troop, or
-    something else about a level once the upgrade has begun."""
+    "Upgrade Units" once the upgrade has begun."""
     (x, y), says = LAB_X, _together([w for w in words if 0.3 < w.x < 0.7 and 0.04 < w.y < 0.1])
     red = share(image, (x - 0.016, y - 0.028, x + 0.016, y + 0.028), (0, 8), (172, 180), saturation=70) > 0.4
-    return "level" in says and (red or _red_x(image, x, y))
+    return ("level" in says or "upgradeunits" in says) and (red or _red_x(image, x, y))
+
+
+def lab_begun(image, words: list[Word]) -> tuple[str, int] | None:
+    """That window goes on with "Upgrading: Bomber (Level 7)" once the upgrade has begun: (the name, the level). A green button
+    beside that takes gems, and a book lies below it: only the red X may be pressed then."""
+    if not lab_window_open(image, words) or "upgrading" not in _together([w for w in words if 0.25 < w.x < 0.5 and 0.13 < w.y < 0.19]):
+        return None
+    line = " ".join(w.key for w in sorted((w for w in words if 0.25 < w.x < 0.6 and 0.187 < w.y < 0.235), key=lambda w: w.x))
+    found = re.search(rf"(.+?) ?level ?([{DIGITS}]+)", line)
+    return (found[1], _count(found[2])) if found else None
 
 
 def lab_payment(image, words: list[Word]) -> tuple[int, str, tuple[float, float], int] | None:

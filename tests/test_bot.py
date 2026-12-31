@@ -1291,3 +1291,21 @@ def test_a_message_that_comes_up_in_front_of_the_build_button(reader):
     game = Late([RICH], walls=[(200_000, 9)], storages=(900_000, 900_000))
     bot, reason = play(game, reader, walls=True, max_attacks=2)
     assert reason == "Reached the attack limit." and game.came and len(game.upgraded) > 1 and not bot.walls.failures
+
+
+def test_chooses_bases_by_the_loot_that_still_fits(capsys):
+    """Gold is full: a base with much gold and little elixir would be an attack for nothing."""
+    game = FakeGame([(900_000, 100_000), (900_000, 150_000), (200_000, 800_000)] * 8, storages=(4_000_000, 100_000), most=4_000_000)
+    play(game, max_attacks=8, walls=False, min_gold=400_000, min_elixir=400_000)
+    said = capsys.readouterr().out
+    assert "gold is full. Until some of it is spent, I choose bases by their elixir only." in said
+    assert game.attacked[-1] == (200_000, 800_000) and "is lost" not in said
+
+
+@pytest.mark.parametrize("full, loot, good", [
+    ((), (500_000, 0), True), (("gold",), (500_000, 100_000), False), (("gold",), (0, 500_000), True), (("elixir",), (0, 500_000), False),
+    (("gold", "elixir"), (500_000, 0), True)])
+def test_a_good_base(full, loot, good):
+    bot = Bot(FakeGame([RICH]), None, Config())
+    bot.upgrades.full = lambda kind: kind in full
+    assert bot.good(loot) == good

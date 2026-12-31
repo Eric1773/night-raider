@@ -792,7 +792,9 @@ def test_reads_the_window_of_the_star_laboratory(reader):
     assert abs(x - 0.824) < 0.01 and abs(y - 0.068) < 0.01
     hall.under_way = hall.asking                        # and now the button takes gems
     image = hall.grab()
-    assert screen.lab_payment(image, reader.words(image)) is None
+    words = reader.words(image)
+    assert screen.lab_payment(image, words) is None and screen.lab_begun(image, words) in (("sneaky archer", 6), ("sneakyarcher", 6))
+    assert screen.close_button(image, words) == (x, y)
 
 
 def test_reads_the_menu_there(reader):

@@ -6,7 +6,7 @@ from . import schedule, screen
 from .accounts import Accounts
 from .battle import Armies, Battle
 from .builder import Builder
-from .buildlist import BuildList
+from .buildlist import KINDS, BuildList
 from .clan import Clan
 from .comeback import CHECKS, UNDER_WAY, Notes
 from .config import Config
@@ -707,6 +707,9 @@ class Bot:
     # --- choosing a base ---------------------------------------------------------------------------------------
     def good(self, loot) -> bool:
         checks = (loot[0] >= self.cfg.min_gold, loot[1] >= self.cfg.min_elixir)
+        full = [self.upgrades.full(kind) for kind in KINDS[:2]]
+        if any(full) and not all(full):             # what is there of the other kind would be lost
+            return checks[full.index(False)]
         return all(checks) if self.cfg.loot_rule == "both" else any(checks)
 
     def _scout(self, seen) -> None:

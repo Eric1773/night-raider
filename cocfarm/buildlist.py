@@ -136,9 +136,9 @@ def running(words) -> dict[str, int]:
 
 
 def seconds(text: str) -> int:
-    """The time in "1d 3h", "19h 52m" or "4m 10s". A 1 can look like an I there."""
-    parts = re.findall(r"([\diIlLoO|]+) ?([dhms])(?![a-z])", text.lower())
-    return sum(int(number.translate(str.maketrans("il|o", "1110"))) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
+    """The time in "1d 3h", "19h 52m" or "4m 10s". A 1 can look like an I there, and an 8 like a B."""
+    parts = re.findall(r"([\diIlLoObB|]+) ?([dhms])(?![a-z])", text.lower())
+    return sum(int(number.translate(str.maketrans("il|ob", "11108"))) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
                for number, unit in parts)
 
 

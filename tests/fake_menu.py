@@ -117,12 +117,13 @@ class Menu:
         return self.picks and self.asking and self.page == ARMY
 
     def tap_star(self, x, y):
-        """As seen on Dec 31, 2026. What it looks like once the upgrade has begun is a guess: it `stays`, or not."""
+        """As seen on Dec 31, 2026. Once the upgrade has begun, it `stays` open."""
         item, ((kind, amount),) = self.asking, self.asking.costs.items()
         if abs(x - 0.824) < 0.02 and abs(y - 0.068) < 0.03 or not 0.15 < x < 0.85:
             self.asking = self.under_way = None
+        elif self.under_way:
+            raise AssertionError("pressed something that can take gems or a book")
         elif 0.67 < x < 0.83 and 0.81 < y < 0.93:
-            assert not self.under_way, "pressed the button that takes gems"
             assert self.lab > 0, f"the laboratory is busy, and {item.name} would take gems"
             if self.stuck:
                 return
@@ -134,15 +135,26 @@ class Menu:
     def draw_star(self, d, text, price, red_x, font, w, h):
         item, ((kind, amount),) = self.asking, self.asking.costs.items()
         d.rectangle((0.16 * w, 0.02 * h, 0.84 * w, 0.96 * h), (225, 220, 210))
-        text(f"Upgrade to level {item.level + 1}?" if not self.under_way else f"Upgrading to level {item.level + 1}", 0.496 * w, 0.071 * h)
+        text(f"Upgrade to level {item.level + 1}?" if not self.under_way else "Upgrade Units", 0.496 * w, 0.071 * h)
         red_x(0.824 * w, 0.068 * h, 40)
+        if self.under_way:
+            text("Upgrading:", 0.375 * w, 0.164 * h, 18)
+            text(f"{item.name} (Level {item.level + 1})", 0.436 * w, 0.207 * h, 18)
+            text("Total time:", 0.377 * w, 0.264 * h, 18)
+            text("9H 59M", 0.389 * w, 0.311 * h, 18)
+            text("Finish Upgrade:", 0.763 * w, 0.161 * h, 18)
+            d.rectangle((0.7 * w, 0.2 * h, 0.81 * w, 0.28 * h), (130, 210, 60))
+            text("113", 0.745 * w, 0.238 * h, 24)
+            d.ellipse((0.77 * w, 0.22 * h, 0.79 * w, 0.26 * h), COLOURS["gems"], (0, 0, 0))
+            text("340 000", 0.45 * w, 0.665 * h, 18)
+            return
         text("Upgrade benefits:", 0.586 * w, 0.151 * h, 20)
         text("Damage per second: 80+10", 0.639 * w, 0.537 * h, 18)
         text("Upgrade time", 0.608 * w, 0.757 * h, 18)
         text("10H", 0.679 * w, 0.757 * h, 18)
         d.rectangle((0.67 * w, 0.81 * h, 0.83 * w, 0.93 * h), (130, 210, 60))
-        text("33" if self.under_way else f"{amount:,}".replace(",", " "), 0.73 * w, 0.866 * h, 28)
-        d.ellipse((0.788 * w, 0.843 * h, 0.812 * w, 0.89 * h), COLOURS["gems" if self.under_way else kind], (0, 0, 0))
+        text(f"{amount:,}".replace(",", " "), 0.73 * w, 0.866 * h, 28)
+        d.ellipse((0.788 * w, 0.843 * h, 0.812 * w, 0.89 * h), COLOURS[kind], (0, 0, 0))
 
     def tap_picked(self, x, y):
         """The building that a card has selected, and the window that its button opens."""

@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from cocfarm import comeback, planner, schedule
+from cocfarm import VERSION, comeback, planner, schedule
 from cocfarm.accounts import Accounts
 from cocfarm.comeback import UNDER_WAY, Visit
 from cocfarm.config import Config
@@ -21,7 +21,7 @@ ALONE = dict(auto=True, lab=True, buildings=True)
 
 
 def note(jobs, stored=(0, 0), most=(0, 0), at=NOW, problem=False):
-    return {"at": at, "jobs": jobs, "stored": list(stored), "most": list(most), "problem": problem}
+    return {"at": at, "jobs": jobs, "stored": list(stored), "most": list(most), "problem": problem, "by": VERSION}
 
 
 def test_comes_back_before_the_next_upgrade_is_done():
@@ -152,6 +152,26 @@ def test_finishes_the_bonus_of_the_day_before_it_goes(monkeypatch, day, most, fi
     game.night_gold = game.night_elixir = 700_000
     bot, reason, _ = alone(monkeypatch, game, 0, builder="only", builder_buildings=True, builder_lab=True)
     assert reason == UNDER_WAY and bool(game.battles) == fights and (game.day[0] == 8 or not fights) and len(game.battles) <= 8
+
+
+def test_looks_again_after_an_update():
+    """The laboratory of the other base stood free, because an older version could not open its page."""
+    cfg = Config(auto=True, builder_lab=True)
+    old = comeback.understood({BUILDER: {**note([("Builder Hall", NOW + 9 * HOUR)]), "by": "2.17.8"}})
+    assert [(one.start, one.until) for one in comeback.visits(old, cfg, {}, NOW + 60)] == [(NOW, 0)]
+    new = comeback.understood({BUILDER: comeback.written(old[BUILDER], {"Builder Hall": NOW + 9 * HOUR}, (0, 0), NOW)})
+    assert [one.what for one in comeback.visits(new, cfg, {}, NOW + 60)] == ["Builder Hall"]
+
+
+def test_the_last_builder_starts_before_the_next_battle(monkeypatch):
+    """No wall was left in the last run. One look at the list confirms that, and then nobody waits for a battle."""
+    monkeypatch.setattr(time, "time", lambda: NOW + game.now)
+    accounts = Accounts()
+    accounts.no_wall_left(accounts.meet((50, "n-one")), 500_000)
+    there = {VILLAGE: [Item("Cannon", {"gold": 1_600_000}), Item("Bomb", {"gold": 900_000})], ARMY: [Item("Yeti", busy=True, locked=True, takes=9 * HOUR)]}
+    game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=there, builders=1, lab=0, storages=(9_000_000, 9_000_000), most=9_000_000)
+    bot, reason = play(game, accounts=accounts, visit=NOW, max_minutes=60, **{**ALONE, "walls": True})
+    assert reason == UNDER_WAY and [name for name, _ in game.started] == ["Cannon"] and not game.attacked
 
 
 def test_goes_on_while_the_schedule_says_so(monkeypatch):
