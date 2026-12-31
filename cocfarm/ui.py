@@ -638,6 +638,7 @@ class Window(QMainWindow):
         for farm in self.farms:
             if farm.mode == "running" and not farm.session.last_one and farm not in self.asked:
                 self.asked.append(farm)                 # only once: the player may want it to go on
+                farm.renews = True
                 farm.session.stop_after_battle(True)
         if any(farm.session.busy or farm.due and farm.due - time.time() < SOON for farm in self.farms):
             return

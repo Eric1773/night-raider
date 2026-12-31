@@ -22,6 +22,7 @@ class Account:
     window: str = ""            # who plays in the window of the game in which it was last open
     last_wall: int = 0          # what its last walls cost, once none was left to upgrade. 0: there are some, or nobody knows
     notes: dict = field(default_factory=dict)       # by base, when the upgrades are done that are under way: see comeback.py
+    quiet: float = 0.0          # the player has stopped it, so it does not come back by itself before that
 
     def __post_init__(self):
         self.notes = comeback.understood(self.notes)
@@ -119,6 +120,12 @@ class Accounts:
         """What is under way in this base."""
         with self.lock:
             account.notes = {**account.notes, base: note}
+            self._save()
+
+    def rest(self, account: Account, until: float) -> None:
+        """The player has stopped it. That counts also after the app was closed."""
+        with self.lock:
+            account.quiet = until
             self._save()
 
     def bring_along(self, before: dict) -> Config:

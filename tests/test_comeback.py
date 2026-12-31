@@ -126,6 +126,7 @@ class Quiet:
         self.said.append(message)
 
     def over(self, reason, problem=False):
+        self.ended = time.time()
         self.busy, self.mode, self.reason, self.bot = False, "idle", reason, type("Bot", (), {"problem": problem, "account": None})()
 
 
@@ -182,10 +183,74 @@ def test_does_not_come_back_at_once_after_a_stop(farm, reason, problem, hours):
     assert farm.next_start()[0] == farm.clock[0] + hours * HOUR
 
 
+@pytest.mark.parametrize("reason", ["Stopped by you.", "Stopped after the battle, as you wished."])
+def test_a_stop_counts_for_a_run_that_the_player_has_started(farm, reason):
+    farm.use(auto=True)
+    farm.start()
+    farm.on_time()
+    farm.session.over(reason)
+    farm.on_time()
+    farm.clock[0] += HOUR - 10
+    farm.on_time()
+    assert len(farm.session.runs) == 1
+    again = Farm(farm.session, farm.cfg)                                    # also after the app was closed
+    farm.clock[0] -= HOUR - 100
+    again.on_time()
+    assert again.account is farm.account and len(farm.session.runs) == 1
+    farm.clock[0] += HOUR
+    farm.on_time()
+    assert len(farm.session.runs) == 2
+
+
+def test_a_new_version_of_the_app_is_no_stop_by_the_player(farm):
+    farm.use(auto=True)
+    farm.start()
+    farm.on_time()
+    farm.renews = True
+    farm.session.over("Stopped after the battle, as you wished.")
+    farm.on_time()
+    farm.clock[0] += 61
+    farm.on_time()
+    assert len(farm.session.runs) == 2 and not farm.renews
+
+
 def test_the_schedule_comes_first(farm):
+    """It is there late, as the app was closed. Then the player stops it, and it does not come back in that time."""
+    farm.use(auto=True, plan=((schedule.WEEK, 0, 0, BUILDER),))
+    farm.on_time()
+    assert not farm.session.runs
+    farm.clock[0] += 61
+    farm.on_time()
+    assert farm.session.runs == [("only", None)]
+    farm.on_time()
+    farm.session.over("Stopped by you.")
+    farm.on_time()
+    end = schedule.on(farm.cfg.plan, farm.clock[0]).end
+    farm.clock[0] = end - 5
+    farm.on_time()
+    assert len(farm.session.runs) == 1 and farm.next_start()[0] >= end - 1
+    farm.clock[0] = end + 5
+    farm.on_time()
+    assert len(farm.session.runs) == 2
+
+
+def test_in_a_time_of_the_schedule_it_stays_in_that_base(farm):
     farm.use(auto=True, plan=((schedule.WEEK, 0, 0, BUILDER),))
     farm.clock[0] += 61
-    assert not farm.come_back(farm.clock[0])
+    farm.times = farm.clock[0] - 50, farm.clock[0] - 5                      # it has farmed since then
+    farm.session.accounts.note(farm.account, BUILDER, note([("Crusher", farm.clock[0] + 90 * HOUR)]))
+    farm.on_time()
+    assert not farm.session.runs                                            # the village would be next, but not now
+    farm.session.accounts.note(farm.account, BUILDER, note([("Crusher", farm.clock[0] + 60)]))
+    farm.on_time()
+    assert farm.session.runs == [("only", farm.clock[0] + 60)]
+
+
+def test_without_playing_by_itself_a_missed_time_stays_missed(farm):
+    farm.use(plan=((schedule.WEEK, 0, 0, BUILDER),))
+    farm.clock[0] += 61
+    farm.on_time()
+    assert not farm.session.runs
 
 
 def test_the_week_shows_when_it_comes_back(farm):

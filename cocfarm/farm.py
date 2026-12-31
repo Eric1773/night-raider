@@ -66,6 +66,7 @@ class Farm:
         self.edition, self.looked, self.due = 0, 0.0, None      # `due`: when it starts by itself the next time
         self.leaves = None                              # the start for which it leaves the other base
         self.quiet = time.time() + SOON                 # it does not come back for upgrades before that
+        self.ran = self.renews = False                  # it farmed a moment ago; it ends for a new version of the app
         self.visiting, self.began, self.paces, self.paced = False, 0.0, {}, None    # it farms for such a visit; what an hour brings, and when it saw that
         self.past: list[tuple[str, str]] = []           # what happened there: (time, message)
         self.raids, self.carts, self.night_walls = [], 0, 0     # its attacks in the Builder Base, the elixir from the cart there, walls
@@ -167,7 +168,9 @@ class Farm:
         its limits count from now on. So a run that was started in the afternoon does not end in the middle of the night. If it
         farms in the other base, it stops there after its battle, and then starts where it is to be now."""
         now, s = time.time(), self.session
-        if self.visiting and not s.busy:
+        if s.busy:
+            self.ran = True
+        elif self.ran or self.visiting:
             self._has_left(now)
         if s.until and now >= s.until and not s.busy:
             self._until()                               # it has stopped, or there was nothing to stop
@@ -197,7 +200,8 @@ class Farm:
         """When it comes back by itself for upgrades, the next time first."""
         if not self.cfg.auto or not self.account:
             return []
-        return [one._replace(start=max(one.start, self.quiet)) for one in comeback.visits(self.account.notes, self.cfg, self.paces, time.time())]
+        quiet = max(self.quiet, self.account.quiet)
+        return [one._replace(start=max(one.start, quiet)) for one in comeback.visits(self.account.notes, self.cfg, self.paces, time.time())]
 
     def next_start(self) -> tuple[float, str] | None:
         """(when it starts by itself the next time, in which base)"""
@@ -207,10 +211,18 @@ class Farm:
         return min(comes, default=None)
 
     def come_back(self, now: float) -> bool:
-        """Start for an upgrade that is done soon. The times of the schedule come first."""
-        if self.session.busy or schedule.on(self.cfg.plan, now) or self.due and self.due <= now or not (coming := self.visits()):
+        """Start for an upgrade that is done soon. The times of the schedule come first: then only in the base where it is to be."""
+        time_ = schedule.on(self.cfg.plan, now)
+        if self.session.busy or self.due and self.due <= now or not (coming := self.visits()):
             return False
-        one = coming[0]
+        if time_ and self.missed(time_, now):
+            self.session.log("It is time by your schedule, so I start now.")
+            self.use(builder="only" if time_.base == schedule.BUILDER else "never")
+            self.start(on_time=True)
+            return True
+        one = next((one for one in coming if not time_ or one.base == time_.base), None)
+        if not one:
+            return False
         if one.start > now:
             return False
         self.use(builder="only" if one.base == schedule.BUILDER else "never")
@@ -220,14 +232,24 @@ class Farm:
         self.start(on_time=True, visit=one.until)
         return True
 
+    def missed(self, time_, now: float) -> bool:
+        """Its game or the app was not open when this time of the schedule began, and it has not farmed since then."""
+        return now >= max(self.quiet, self.account.quiet) and max(self.session.started, self.times[1]) < time_.start
+
     def _has_left(self, now: float) -> None:
-        """Such a visit is over. If the player has ended it, or something went wrong, it does not come back at once."""
-        s, self.visiting = self.session, False
+        """It has ended. If the player has ended it, or something went wrong, it does not come back at once."""
+        s, came, renews = self.session, self.visiting, self.renews
+        self.visiting = self.ran = self.renews = False
         self.quiet = now + SOON
-        if s.reason in (STOPPED, ENOUGH) or s.started == self.began:
-            self.quiet = now + HOUR
+        if s.reason == ENOUGH and renews:
+            return
+        if s.reason in (STOPPED, ENOUGH) or came and s.started == self.began:
+            time_ = schedule.on(self.cfg.plan, now)     # who stops it while it is to farm does not want it back in that time
+            self.quiet = max(now + HOUR, time_.end if time_ else 0)
+            if self.account and self.cfg.auto:
+                s.accounts.rest(self.account, self.quiet)
         elif s.reason != comeback.UNDER_WAY:
-            if self.account and (s.bot is None or s.bot.problem):
+            if self.account and self.cfg.auto and (s.bot is None or s.bot.problem):
                 note = self.account.notes.get(self.cfg.base)
                 s.accounts.note(self.account, self.cfg.base, comeback.written(note, {}, None, now, problem=True))
             return
