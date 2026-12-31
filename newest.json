@@ -1,7 +1,7 @@
 {
-  "version": "2.17.11",
-  "commit": "ab4281e0a3567f4868a269a89c8c0f512d3a3592",
-  "checksum": "cd595b8325b608c4a4ef60e1a95565f40b904fdaec46b266002d8baafab20e75",
+  "version": "2.17.12",
+  "commit": "57558cb7ac62bdb1f6c76b4396f97594a35b272d",
+  "checksum": "b2c08f9819eca980451c6ac4c6c96187c62a188641dcc28946d0010a46e23447",
   "libraries": 1,
-  "says": "New in 2.17.11: when it plays by itself, it sees from their bars how much the storages of gold and elixir hold. It comes back in time to fill them, also where they were never full before."
+  "says": "New in 2.17.12: the hours of a remaining time no longer get lost, so it comes back at the right time. The ores on the page of the equipment no longer count as gold and elixir."
 }
