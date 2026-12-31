@@ -1,7 +1,7 @@
 {
-  "version": "2.17.10",
-  "commit": "f3aa18ef8e4424bfe7ab03da952085ec39907193",
-  "checksum": "942db62c05b97e6bbee3c241296ef5158428336311f6a62e5287589c5c6e6c26",
+  "version": "2.17.11",
+  "commit": "ab4281e0a3567f4868a269a89c8c0f512d3a3592",
+  "checksum": "cd595b8325b608c4a4ef60e1a95565f40b904fdaec46b266002d8baafab20e75",
   "libraries": 1,
-  "says": "New in 2.17.10: in the Builder Base it presses a troop card far away from the arrows that change the army, drops armies with small and large troops completely, and stays away after three attacks without a star. A free builder first spends the loot whose storage is full."
+  "says": "New in 2.17.11: when it plays by itself, it sees from their bars how much the storages of gold and elixir hold. It comes back in time to fill them, also where they were never full before."
 }
