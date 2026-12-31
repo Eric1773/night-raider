@@ -4,8 +4,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from cocfarm import buildlist, screen
+from cocfarm import buildlist, comeback, screen
+from cocfarm.accounts import Accounts
 from cocfarm.buildlist import BuildList, Card
+from cocfarm.schedule import HOME
 from cocfarm.screen import Word
 from tests.fake_game import FakeGame
 from tests.fake_menu import ARMY, EQUIPMENT, PETS, VILLAGE, Item
@@ -133,6 +135,19 @@ def test_starts_what_the_player_wants_first(first, started):
 def test_the_only_builder_spends_the_loot_that_has_no_room_any_more(gold, most, started):
     game = FakeGame([RICH], menu=menu(), builders=2, storages=(gold, 8_000_000), most=most)
     play(game, max_attacks=1, **ALL | dict(lab=False, pets=False, equipment=False))
+    assert names(game) == started
+
+
+@pytest.mark.parametrize("busy, started", [(True, ["Inferno Tower x 2"]), (False, ["Archer Queen"])])
+def test_heroes_and_buildings_take_turns_if_both_storages_are_full(busy, started):
+    """Else all gold and elixir is lost as long as there are heroes for dark elixir."""
+    those = menu()
+    those[VILLAGE] = [Item("Archer Queen", {DARK: 112_000}, busy=busy, takes=9_000), *(one for one in those[VILLAGE][5:] if one.name != "Archer Queen")]
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    accounts.note(account, HOME, comeback.written(None, {"Archer Queen": time.time() + 9_000} if busy else {}, (0, 0), time.time()))
+    game = FakeGame([RICH], menu=those, builders=2, storages=(24_000_000, 24_000_000), most=24_000_000, dark_elixir=120_000, players=[(50, "n-one")])
+    play(game, max_attacks=1, accounts=accounts, **ALL | dict(lab=False, pets=False, equipment=False))
     assert names(game) == started
 
 

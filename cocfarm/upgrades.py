@@ -11,6 +11,7 @@ from difflib import SequenceMatcher
 
 from . import buildlist, screen
 from .buildlist import ARMY, EQUIPMENT, KINDS, PETS, SCROLLS, SIDE, STEP, VILLAGE, Unsure
+from .schedule import HOME
 
 USES = {"heroes": KINDS[1:], "lab": KINDS[1:], "buildings": KINDS[:2], "walls": KINDS[:2], "pets": KINDS[1:]}  # the loot they take
 PAGES = {"heroes": VILLAGE, "lab": ARMY, "buildings": VILLAGE, "pets": PETS, "equipment": EQUIPMENT}
@@ -127,7 +128,7 @@ class Upgrades:
         self.brim = set()                           # of what its bar is full
         self.unread = set()                         # what is being upgraded, but nobody can read how long
         self.told = {}
-        self.only = ""                              # while it looks for upgrades that cost this kind of loot
+        self.only = ()                              # while it looks for upgrades that cost one of these kinds of loot
         self.spilled = {}                           # {page: the visit of the last such look, and how many were free}
         self.have = dict.fromkeys(KINDS, 0)
         self.still = dict.fromkeys(KINDS, 0)        # battles in a row that brought no more of it
@@ -197,29 +198,37 @@ class Upgrades:
 
     def _spill(self, steps) -> bool:
         """The storage of one kind of loot is full, and the other one is not: what costs that kind gets a builder first, before one
-        goes to something for the other kind and all further loot of this one is lost. Walls would take it, too."""
+        goes to something for the other kind and all further loot of this one is lost. Walls would take it, too. With both full, that is
+        so for dark elixir, too: heroes come first as always, but one after the other, and a building between them."""
         full = [kind for kind in KINDS[:2] if self.full(kind)]
-        if len(full) != 1 or self.cfg.first.strip() or "walls" in steps and not self.walls.finished:
+        if not full or self.cfg.first.strip() or "walls" in steps and not self.walls.finished:
+            return False
+        if len(full) == 2 and ("heroes" not in steps or not self._hero_at_work()):
             return False
         for step in steps:
-            if WORKERS.get(step) != "builders" or full[0] not in USES[step] or self.visits < self.missing.get(step, 0):
+            if WORKERS.get(step) != "builders" or not {*full} & {*USES[step]} or len(full) == 2 and step == "heroes" or self.visits < self.missing.get(step, 0):
                 continue
             free, (last, had) = self._free(step), self.spilled.get(step, (-AGAIN, 0))
             if not free or free < 1 or self.visits - last < AGAIN and free <= had:
                 continue
-            self.spilled[step], look, self.only = (self.visits, free), self.looks.get(step), full[0]
-            self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {full[0]}, because its storage is full.")
+            self.spilled[step], look, self.only = (self.visits, free), self.looks.get(step), full
+            self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {" or ".join(full)}, because {"its storage is" if len(full) == 1 else "both storages are"} full.")
             try:
                 started = self._start(step)
             finally:
-                self.only = ""
+                self.only = ()
                 self.looks.pop(step, None)                  # it has looked at one kind of loot only
                 if look:
                     self.looks[step] = look
             if started:
-                self.brim.discard(full[0])
+                self.brim -= {*full}
                 return True
         return False
+
+    def _hero_at_work(self) -> bool:
+        """One of the heroes is being upgraded now, as far as the last look at the Build menu knows."""
+        note = self.bot.account.notes.get(HOME) if self.bot.account and not self.bot.stranger else None
+        return any(done > time.time() and self._is_hero(name) for name, done in [*(note or {"jobs": ()})["jobs"], *self.list.jobs.items()])
 
     def _leave(self, step, problem) -> None:
         """Something is not as it should be. Go back to the village."""
@@ -374,7 +383,7 @@ class Upgrades:
         return None, there
 
     def _wanted(self, step, card) -> bool:
-        if self.only and self.only not in card.costs:
+        if self.only and not {*self.only} & {*card.costs}:
             return False
         if any(self.visits < until and same_name(card.name, name) for name, until in self.avoid.items()):
             return False
