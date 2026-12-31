@@ -1,7 +1,7 @@
 {
-  "version": "2.17.0",
-  "commit": "8d8cee823b68390dde7a4a9715f6d85f70052242",
-  "checksum": "b6a0f60fbad5b533b53d2e6f26c0f0dd44ab43d0c6728b77e7f95c7fdb201b76",
+  "version": "2.17.1",
+  "commit": "fb5df4c47e204c6090f4e1f47e7322f9ab9c8f6f",
+  "checksum": "a2a4a856cf9ac87abf6548ca1c8ac5819b3d951386cc5cd80fa4a2a5ff46a14c",
   "libraries": 1,
-  "says": "New in 2.17.0: a week's schedule for all accounts, accounts that play by themselves and come back for each upgrade, upgrades of buildings and the Star Laboratory in the Builder Base, and 20 settings instead of 55."
+  "says": "New in 2.17.1: accounts that play by themselves stay stopped after you press Stop, and start late if the app was closed when their time began."
 }
