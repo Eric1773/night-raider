@@ -22,6 +22,7 @@ class Account:
     window: str = ""            # who plays in the window of the game in which it was last open
     last_wall: int = 0          # what its last walls cost, once none was left to upgrade. 0: there are some, or nobody knows
     spent: str = ""             # which of gold and elixir its last upgrade in the village took
+    refused: list = field(default_factory=list)     # [price, kind of loot, when]: walls of its Builder Base that cannot be paid with that
     notes: dict = field(default_factory=dict)       # by base, when the upgrades are done that are under way: see comeback.py
     room: dict = field(default_factory=dict)        # how much its storages in the village hold, once that was seen: {"gold": 24000000}
     quiet: float = 0.0          # the player has stopped it, so it does not come back by itself before that
@@ -122,6 +123,12 @@ class Accounts:
             if account.last_wall != price:
                 account.last_wall = price
                 self._save()
+
+    def refuse(self, account: Account, walls: list) -> None:
+        """For the next runs: these walls of the Builder Base cannot be paid with that kind of loot."""
+        with self.lock:
+            account.refused = walls
+            self._save()
 
     def spend(self, account: Account, kind: str) -> None:
         """Next time that both storages are full, it is the turn of the other kind."""

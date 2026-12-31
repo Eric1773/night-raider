@@ -550,6 +550,21 @@ def test_spends_the_elixir_there_although_gold_buys_walls_all_the_time(capsys, g
     assert game.night_gold >= 900_000 and game.night_elixir >= 900_000
 
 
+@pytest.mark.parametrize("days, finds_out", [(0, 0), (3, 1)])
+def test_remembers_for_the_next_visit_which_walls_there_take_no_elixir(monkeypatch, capsys, days, finds_out):
+    """Seen: each visit of auto play tried that again, for two minutes."""
+    accounts, now = of_ember(), time.time()
+    walls = dict(night_walls=([50_000, 60], [400_000, 9]), gold_only=(50_000,))
+    for later, times in ((0, 1), (days * 86400, finds_out)):
+        monkeypatch.setattr(time, "time", lambda: now + later)
+        game = BuilderGame([RICH], starts_there=True, day=(8, 8), hides=True, icons=True, **walls)
+        game.night_gold, game.night_elixir = 20_000, 200_000
+        bot, _ = play(game, builder="only", builder_attacks=2, max_minutes=600, builder_walls=True, accounts=accounts)
+        assert capsys.readouterr().out.count("those for 50,000 take no elixir") == times
+        assert [wall[:2] for wall in accounts.all[0].refused] == [[50_000, "elixir"]]
+        accounts.open = None
+
+
 @pytest.mark.parametrize("gold, elixir", [("BOD 000", "300000"), ("B0D 000", "800000"), ("800 000", "BOO 000"), ("800,000", "600 000")])
 def test_knows_a_button_whose_price_was_misread(gold, elixir):
     """On Dec 31, "BOD 000" and "300000" were read on buttons for 800 000, and no wall was bought with elixir."""

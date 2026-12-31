@@ -5,11 +5,13 @@ Gems are never spent. A price is only pressed with a coin or an elixir drop draw
 the game asks about upgrading walls, for the same price in the same kind of loot.
 """
 import math
+import time
 
 from . import screen
 from .buildlist import ALL, CORNER, GROUND, SCROLLS, SEARCHES, SIDE, STEP, VILLAGE, Unsure
 
 LOOKS = 3                   # a button that is missing so often in a row does not exist
+KNOWN = 2 * 24 * 3600       # seconds: then it finds that out again
 TRIES = 3                   # visits in a row that went wrong before it leaves the walls alone for a while
 PAUSE = 5                   # battles: that while
 SLIPS = 2                   # times in a row that several walls at once went wrong before it upgrades one at a time
@@ -493,13 +495,24 @@ class NightWalls(Walls):
         for price, kind in sorted(sure):
             self.bot.log(f"{self.SAYS}those for {price:,} take no {kind}.")
         self.refuses |= sure
+        if self.bot.account:
+            self.bot.accounts.refuse(self.bot.account, self._known() + [[price, kind, time.time()] for price, kind in sorted(sure)])
         self.bot.tap(GROUND)
         return True
 
     def visit(self, stored, last_look: bool, saved=None) -> bool | None:
-        if self.visits and self.visits % AGAIN == 0:
+        if not self.visits and self.bot.account and not self.bot.stranger:     # else each short visit would find that out again
+            self.refuses |= {(price, kind) for price, kind, _ in self._known()}
+        elif self.visits and self.visits % AGAIN == 0 and self.refuses:
             self.refuses.clear()                                # what it was sure of can still be wrong
+            if self.bot.account:
+                self.bot.accounts.refuse(self.bot.account, [])
         return super().visit(stored, last_look, saved)
+
+    def _known(self) -> list:
+        """What it was sure of in the last days."""
+        return [wall for wall in self.bot.account.refused if len(wall) == 3 and time.time() - KNOWN < wall[2]
+                and (wall[0], wall[1]) not in self.proven]
 
     def _is_full(self, kind: str) -> bool:
         return self.bot.builder.is_full(kind)
