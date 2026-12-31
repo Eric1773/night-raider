@@ -114,7 +114,7 @@ class Upgrades:
         """This is another village than before, or the first one."""
         self.looks: dict[str, Look] = {}
         self.list.jobs = {}
-        self.missing = set()                # pages that this village does not have yet
+        self.missing = {}                   # {page that this village does not have yet: the visit from which on it looks again}
         self.avoid: dict[str, int] = {}     # upgrades that went wrong, and the visit from which on it tries them again
         self.trying = ""                    # the one that it is about to start
         self.visits = self.failures = self.pause = 0
@@ -165,7 +165,7 @@ class Upgrades:
                     if walls is None:
                         return None
                     done = done or walls
-                elif ready and step not in self.missing:
+                elif ready and self.visits >= self.missing.get(step, 0):
                     done = self._visit(step) or done
         except Unsure as problem:                           # the rest has time until after the next battle
             self._leave(step, problem)
@@ -254,9 +254,13 @@ class Upgrades:
         """The first card on this page that can be paid, from its top. The game puts what it suggests first, and then what
         costs the most. If one of those that the player wants first is there, nothing else is started until it is paid."""
         at_top = self.list.show(PAGES[step])
+        if at_top is None:                                  # one bad look must not cost it for the whole run
+            self._close()
+            at_top = self.list.show(PAGES[step])
         if at_top is None:
-            self.missing.add(step)
+            self.missing[step] = self.visits + 2 * AGAIN
             return self._tell(step, "the Build menu has no page for this yet.")
+        self.missing.pop(step, None)
         free = self._free(step)
         if free is not None and free < 1:
             self.looks[step] = Look(self.visits, 0, {}, {})

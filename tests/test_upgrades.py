@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from cocfarm import buildlist, screen
-from cocfarm.buildlist import Card
+from cocfarm.buildlist import BuildList, Card
 from cocfarm.screen import Word
 from tests.fake_game import FakeGame
 from tests.fake_menu import ARMY, EQUIPMENT, PETS, VILLAGE, Item
@@ -275,3 +275,16 @@ def test_never_pays_the_goblin_researcher(reader, capsys, researcher):
     said = capsys.readouterr().out
     assert ("Laboratory: it is busy." in said) == (researcher is True)
     assert ("only the goblin is free for it, and it wants gems" in said) == (researcher == "hidden")
+
+
+def test_one_bad_look_at_the_menu_does_not_cost_a_page(monkeypatch, capsys):
+    """Three presses in a row were lost, and the laboratory stood still for the rest of the run."""
+    show, asked = BuildList.show, []
+
+    def bad(self, page):
+        asked.append(page)
+        return None if page == ARMY and asked.count(page) == 1 else show(self, page)
+    monkeypatch.setattr(BuildList, "show", bad)
+    game = FakeGame([RICH], menu=menu(), builders=1, lab=1, storages=(6_000_000, 9_000_000), dark_elixir=370_000)
+    play(game, max_attacks=1, lab=True, walls=False)
+    assert names(game) and "has no page for this" not in capsys.readouterr().out

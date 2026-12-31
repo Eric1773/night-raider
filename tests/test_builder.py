@@ -1,6 +1,7 @@
 """The Builder Base, against the pretend game."""
 import math
 import time
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -10,7 +11,8 @@ from cocfarm import buildlist, screen
 from cocfarm.accounts import Accounts
 from cocfarm.config import Config
 from cocfarm.marks import Marks
-from cocfarm.walls import BAR
+from cocfarm.screen import Word
+from cocfarm.walls import BAR, NightWalls
 from tests.fake_builder import BuilderGame
 from tests.fake_game import FakeGame
 from tests.fake_menu import ARMY, VILLAGE, Item
@@ -531,6 +533,66 @@ def test_spends_the_elixir_there_although_gold_buys_walls_all_the_time(capsys, g
     assert reason == "7 attacks in the Builder Base done." and (50_000, "gold") in bought and "Left the walls alone" not in out
     assert (bought.count((150_000, "elixir")) > 2) == (150_000 not in gold_only)       # and not only at the first look
     assert game.night_gold >= 900_000 and game.night_elixir >= 900_000
+
+
+@pytest.mark.parametrize("gold, elixir", [("BOD 000", "300000"), ("B0D 000", "800000"), ("800 000", "BOO 000"), ("800,000", "600 000")])
+def test_knows_a_button_whose_price_was_misread(gold, elixir):
+    """On Dec 31, "BOD 000" and "300000" were read on buttons for 800 000, and no wall was bought with elixir."""
+    hall = FakeGame([RICH], walls=[[800_000, 60]], night="question", storages=(5_000_000, 5_000_000))
+    hall.chosen = 800_000
+    image, places = hall.grab(), {name: x for name, x in hall.bar()}
+    words = [Word(text, places[kind], y, 0.05) for kind, price in (("gold", gold), ("elixir", elixir))
+             for text, y in ((price, 0.76), ("Upgrade", 0.83))]
+    found = screen.pay_buttons(image, words, 800_000)
+    assert {kind: round(x, 2) for kind, (x, _) in found.items()} == {kind: round(places[kind], 2) for kind in ("gold", "elixir")}
+
+
+@pytest.mark.parametrize("read, price, same", [
+    (300_000, 800_000, True), (600_000, 800_000, True), (800_000, 800_000, True), (80_000, 800_000, False), (3_000_000, 800_000, False),
+    (500_000, 800_000, False), (640_000, 800_000, False), (None, 800_000, False), (2_400_000, 1_600_000, False), (333_888, 888_333, False)])
+def test_what_can_be_a_bad_look_at_a_price(read, price, same):
+    assert screen.like_price(read, price) == same
+
+
+@pytest.mark.parametrize("lost", ["800,000", "upgrade"])
+def test_reads_a_button_again_from_close_up(reader, lost):
+    """One word of the button for elixir was missed on the whole bar."""
+    hall = FakeGame([RICH], walls=[[800_000, 60]], night="question", storages=(5_000_000, 5_000_000))
+    hall.chosen = 800_000
+    image = hall.grab()
+    words = screen.read_part(reader, image, BAR)
+    whole = screen.pay_buttons(image, words, 800_000)
+    assert set(whole) == {"gold", "elixir"}
+    x = whole["elixir"][0]
+    few = [w for w in words if abs(w.x - x) > 0.03 or screen.plain(lost) not in w.key]
+    assert set(screen.pay_buttons(image, few, 800_000)) == {"gold"}
+    bot = SimpleNamespace(frame=image, list=SimpleNamespace(read=lambda box: screen.read_part(reader, image, box)))
+    found = NightWalls._buttons(SimpleNamespace(bot=bot, list=bot.list, price=800_000), few)
+    assert set(found) == {"gold", "elixir"} and all(abs(found["elixir"][n] - whole["elixir"][n]) < 0.01 for n in (0, 1))
+
+
+@pytest.mark.parametrize("bad_looks", [1, 2, 99])
+def test_one_bad_look_does_not_end_the_walls_for_elixir(capsys, bad_looks):
+    """The button was not seen once, and after that no wall was bought with elixir for the rest of the night."""
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([150_000, 60],))
+    game.most = game.most_gold = 1_250_000
+    game.night_gold, game.night_elixir = 900_000, 1_100_000
+    game.hall.hides_drop = 1 + bad_looks
+    play(game, builder="only", builder_attacks=4, max_minutes=600, builder_walls=True, builder_walls_keep=900_000)
+    out = capsys.readouterr().out
+    assert ((150_000, "elixir") in game.hall.upgraded) == (bad_looks < 9) == ("take no elixir" not in out)
+    assert "Left the walls alone" not in out
+
+
+def test_goes_on_with_elixir_where_it_has_paid_before(capsys):
+    game = BuilderGame([RICH], day=(8, 8), hides=True, icons=True, night_walls=([150_000, 60],))
+    game.most = game.most_gold = 1_250_000
+    game.night_gold, game.night_elixir = 900_000, 1_060_000
+    bought = game.hall.upgraded
+    old = type(game.hall).bar
+    game.hall.bar = lambda: [b for b in old(game.hall) if not (b[0] == "elixir" and len(bought) == 1 and game.hall.hides_drop > -6)]
+    play(game, builder="only", builder_attacks=8, max_minutes=600, builder_walls=True, builder_walls_keep=900_000)
+    assert bought.count((150_000, "elixir")) > 1 and "take no elixir" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("filters", [{"Defense"}, {"gold", "Army", "Resource"}])

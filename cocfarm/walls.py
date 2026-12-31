@@ -9,6 +9,7 @@ import math
 from . import screen
 from .buildlist import ALL, CORNER, GROUND, SCROLLS, SEARCHES, SIDE, STEP, VILLAGE, Unsure
 
+LOOKS = 3                   # a button that is missing so often in a row does not exist
 TRIES = 3                   # visits in a row that went wrong before it leaves the walls alone for a while
 PAUSE = 5                   # battles: that while
 SLIPS = 2                   # times in a row that several walls at once went wrong before it upgrades one at a time
@@ -237,7 +238,7 @@ class Walls:
         self.list.close()                                       # the list covers the buttons of the wall, or moves them
 
         def buttons(words):
-            found = screen.pay_buttons(self.bot.frame, words, self.price)
+            found = self._buttons(words)
             return {kind: at for kind, at in found.items() if budget.get(kind, 0) >= self.price}
 
         found = self.list.until(buttons, BAR)
@@ -285,6 +286,19 @@ class Walls:
             self.bot.tap(GROUND)
             self.bot.wait(0.5)
         return True
+
+    def _buttons(self, words) -> dict[str, tuple[float, float]]:
+        """The buttons that pay for the selected wall. What was missed on one of them is read again from close up, and if all
+        were missed, on the whole screen."""
+        found = screen.pay_buttons(self.bot.frame, words, self.price) \
+            or screen.pay_buttons(self.bot.frame, self.list.read(), self.price)
+        lone = {round(w.x, 2) for w in words if found and 0.7 < w.y < 0.9 and (w.key == "upgrade" or w.key.endswith("000"))
+                and all(abs(w.x - x) > 0.03 for x, _ in found.values())}
+        for x in lone:
+            box = x - 0.045, 0.68, x + 0.045, 0.9
+            again = [v for v in words if not (box[0] < v.x < box[2] and v.y > box[1])] + self.list.read(box)
+            found |= {kind: at for kind, at in screen.pay_buttons(self.bot.frame, again, self.price).items() if kind not in found}
+        return found
 
     def _refused(self, budget) -> bool:
         """The selected wall cannot be paid with the kind of loot of which there is enough. It looks for another one."""
@@ -425,6 +439,8 @@ class NightWalls(Walls):
         self.budget = {}
         self.waits = {}                 # battles for which there was enough of this kind for one wall, but none was bought with it
         self.refuses = set()            # (price, kind): these walls cannot be paid with that. The lower levels cost gold only
+        self.misses = {}                # how often in a row their button for that was missing
+        self.proven = set()             # (price, kind) that has paid for a wall: a missing button is only a bad look then
 
     def _next(self, budget) -> dict[str, int]:
         """What the next wall costs that can be paid with each kind of loot, as far as it has seen the list."""
@@ -460,10 +476,30 @@ class NightWalls(Walls):
             or self.skip("I wait until there is enough loot for several at once, because that saves time.")
 
     def _refused(self, budget) -> bool:
-        shown = screen.pay_buttons(self.bot.frame, self.list.read(BAR), self.price)
+        """One look is not enough to be sure: a button that was missed once must not cost the walls of a whole night."""
+        shown = self._buttons(self.list.read(BAR))
         missing = {(self.price, kind) for kind, much in budget.items() if much >= self.price and kind not in shown}
-        self.refuses |= missing if shown else set()
-        return bool(shown and missing)
+        if not shown or not missing:
+            return False
+        self.bot.keep_picture("walls_button.png", self.bot.frame)
+        for wall in missing:
+            self.misses[wall] = self.misses.get(wall, 0) + 1
+        self.bot.trace(f"{self.SAYS}buttons {shown}, not there {self.misses}")
+        sure = {wall for wall in missing if self.misses[wall] >= LOOKS}
+        for wall in sure:
+            del self.misses[wall]
+        if sure & self.proven:
+            raise Unsure("I did not find its Upgrade button.")
+        for price, kind in sorted(sure):
+            self.bot.log(f"{self.SAYS}those for {price:,} take no {kind}.")
+        self.refuses |= sure
+        self.bot.tap(GROUND)
+        return True
+
+    def visit(self, stored, last_look: bool, saved=None) -> bool | None:
+        if self.visits and self.visits % AGAIN == 0:
+            self.refuses.clear()                                # what it was sure of can still be wrong
+        return super().visit(stored, last_look, saved)
 
     def _is_full(self, kind: str) -> bool:
         return self.bot.builder.is_full(kind)
@@ -518,4 +554,6 @@ class NightWalls(Walls):
 
     def _done(self, what: str, cost: str) -> str:
         much, kind = cost.split()
+        self.proven.add((self.price, kind))
+        self.misses.pop((self.price, kind), None)
         return f"Builder Base: upgraded {what} for {much} builder {kind}."

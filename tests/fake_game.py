@@ -90,6 +90,7 @@ class FakeGame(Menu):
                  reach=0.36, fee=0, most=0, lost=False, bored=0, lag=0.0, slides=0.0, castle="", night="", gold_only=(), picks=False):
         self.picks, self.raised = picks, None
         self.night, self.gold_only = night, gold_only
+        self.hides_drop = 0         # this minus one: how many selected walls more seem to have no button for elixir
         self.castle, self.letter, self.requests, self.presses = castle, False, [], 0
         self.most, self.lost, self.bored, self.last, self.between = most, lost, bored, 0.0, between
         self.lag, self.slides, self.late, self.hasty = lag, slides, -slides, 0
@@ -303,7 +304,7 @@ class FakeGame(Menu):
         if self.many:
             more = self.there() - self.many
             names = ["-1", *["+10"] * (more >= 10), *["+1"] * (more >= 1), "gold", "elixir"]
-        if self.chosen in self.gold_only:
+        if self.chosen in self.gold_only or self.hides_drop > 0:
             names.remove("elixir")
         names += ["rings"] * self.rings
         return [(name, 0.502 + 0.0805 * (i - (len(names) - 1) / 2)) for i, name in enumerate(names)]
@@ -408,6 +409,7 @@ class FakeGame(Menu):
                     assert name.startswith("Wall"), f"pressed {name}"
                     assert not self.many, "the walls from before are still selected"
                     self.chosen = price
+                    self.hides_drop -= 1
             return True
         if x > 0.9 and y > 0.84:
             self.listed, self.scroll = True, 0

@@ -18,7 +18,7 @@ import cv2
 
 from . import schedule, screen
 from .battle import ZOOM
-from .comeback import UNDER_WAY
+from .comeback import CHECKS, UNDER_WAY
 from .marks import HIGH
 from .night_upgrades import NightUpgrades
 from .screen import BATTLE, BUILDER_BASE, BUILDER_MENU, HOME, MENU, UNKNOWN
@@ -357,6 +357,10 @@ class Builder:
                 raise Stop(why)
             bot.log(f"{why} I go back to your village.")
             self.visiting = False
+            return True
+        if bot.notes.look_again(self.upgrades, min(self.full) >= FULL):
+            bot.wait(CHECKS)
+            self.walled = -1
             return True
         if self.pressed == PRESSES and not self.cleared:
             bot.trace("There seems to be a window that I do not know in front of the Builder Base.")

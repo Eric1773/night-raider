@@ -8,7 +8,7 @@ from .battle import Armies, Battle
 from .builder import Builder
 from .buildlist import BuildList
 from .clan import Clan
-from .comeback import UNDER_WAY, Notes
+from .comeback import CHECKS, UNDER_WAY, Notes
 from .config import Config
 from .dates import time_of
 from .marks import Marks
@@ -211,7 +211,8 @@ class Bot:
         """Nobody may be there to press Start again: wait a little, then go on with what is on the screen."""
         self.builder.trouble(problem)
         self.troubles += 1
-        if problem.lasting or not self.cfg.keep_trying or self.troubles > SOON + LATER:
+        most = SOON + LATER if self.notes.visit is None else SOON       # by itself it had better play the other base meanwhile
+        if problem.lasting or not self.cfg.keep_trying or self.troubles > most:
             raise problem
         minutes = RETRY_MINUTES if self.troubles <= SOON else RETRY_LATER
         message = f"{problem} I try again in {minutes} minutes."
@@ -381,6 +382,10 @@ class Bot:
                 if self.notes.saving and self.upgrades.all_full:
                     self.rest_for_upgrade()
                     self.looks, self.uncollected, last_state, known_at = VILLAGE_LOOKS, True, None, self.clock()
+                    continue
+                if self.notes.look_again(self.upgrades, self.upgrades.all_full):
+                    self.wait(CHECKS)
+                    self.looks, last_state, known_at = VILLAGE_LOOKS, None, self.clock()
                     continue
                 if self.cfg.rest_full and self.upgrades.nothing_to_gain:
                     self._take_a_break()

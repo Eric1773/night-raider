@@ -12,6 +12,7 @@ SPARE = 1.15                                    # by its pace. The next hour can
 LOOK = 24 * HOUR                                # with nothing under way, it looks again after so long
 AGAIN = 3 * HOUR                                # and after a problem
 ENOUGH = 0.97                                   # so much of what a storage has held, and there is nothing to fill any more
+CHECKS = 10                                     # seconds before that look
 WAITS = 600                                     # so many seconds it waits with full storages. For longer it leaves, and the other base can use the time
 KINDS = "heroes", "lab", "buildings", "pets"    # what takes time in the village
 NIGHT_KINDS = "builder_lab", "builder_buildings"
@@ -104,6 +105,7 @@ class Notes:
     def forget(self) -> None:
         self.made = {}                          # {base: (upgrades started, their ends)} at the last note of this run
         self.full_since = None                  # (battles, things bought) when it first saw both storages full
+        self.checked = None                     # battles when it looked once more before a battle for nothing
 
     @property
     def saving(self) -> bool:
@@ -125,6 +127,14 @@ class Notes:
         vain = self.vain(upgrades, full)
         return self.visit is not None and not self.bot.cfg.planned(time.time()) and upgrades.looked > self.visit \
             and (vain or upgrades.settled())
+
+    def look_again(self, upgrades, full: bool) -> bool:
+        """Before a battle that would bring nothing: somebody can have become free since the look, or a number was misread. Once per
+        battle."""
+        if not full or not self.bot.cfg.auto or self.bot.account is None or self.checked == upgrades.battles:
+            return False
+        self.checked = upgrades.battles
+        return True
 
     def early(self, full: bool) -> bool:
         """Both storages are full long before the upgrade is done for which it fills them."""

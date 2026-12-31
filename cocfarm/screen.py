@@ -785,6 +785,21 @@ def _clear(word: Word) -> Word:
     return replace(word, text=text) if len(re.findall(r"\d", word.text)) > 3 and re.fullmatch(r"[\d .,']+", text) else word
 
 
+def _price(word: Word) -> Word:
+    """The same word, but if it can only be a number, without its letters, however many there are: "BOD 000". For places where
+    there is nothing but prices."""
+    text = word.text.translate(LOOKS_LIKE)
+    return replace(word, text=text) if re.fullmatch(r"\d[\d .,']+", text) else word
+
+
+def like_price(number: int | None, price: int) -> bool:
+    """This is the price, or a bad look at it: as many digits, and those that differ are easily taken for each other. Which
+    price is asked for is known, so this only has to tell its button from others."""
+    read, right = str(number), str(price)
+    return len(read) == len(right) and all(a == b or {a, b} <= set("0368") for a, b in zip(read, right)) \
+        and 2 * sum(a == b for a, b in zip(read, right)) >= len(right)
+
+
 def _count(text: str) -> int:
     """A small number in which some digits can look like letters."""
     return int(text.translate(LOOKS_LIKE).replace(" ", ""))
@@ -850,8 +865,9 @@ def pay_buttons(image, words: list[Word], price: int) -> dict[str, tuple[float, 
     """The Upgrade buttons of the selected wall, by what they cost: the price is at the top of each button, with its
     coin or drop on the right, further out behind a long price. Beside the button are golden walls. Upgrade More has no
     price, and the button for a wall ring has neither coin nor drop."""
-    line = _prices([w for w in words if 0.7 < w.y < 0.8 and 0.2 < w.x < 0.8])
-    line = [w for w in line if str(price) in str(_number(w.text))]      # two prices can be read as one word
+    line = _prices([_price(w) for w in words if 0.7 < w.y < 0.8 and 0.2 < w.x < 0.8])
+    line = [w for w in line if str(price) in str(_number(w.text))       # two prices can be read as one word
+            or like_price(_number(w.text), price)]
     y, found = line[0].y if line else 1, {}
     for w in words:
         if w.key == "upgrade" and y < w.y < y + 0.12 and any(abs(p.x - w.x) < p.w / 2 + 0.01 for p in line):
@@ -888,14 +904,15 @@ def night_wall_window(image, words: list[Word], price: int, kind: str) -> tuple[
     if not any(w.key.startswith("wall") and w.x < 0.45 and 0.17 < w.y < 0.3 for w in words):
         return None
     pays = night_payment(image, words)
-    return pays[2] if pays and pays[:2] == (price, kind) else None
+    good = pays and pays[1] == kind and pays[0] <= price and like_price(pays[0], price)     # more than the list says is refused
+    return pays[2] if good else None
 
 
 def night_payment(image, words: list[Word]) -> tuple[int, str, tuple[float, float]] | None:
     """(price, kind of loot, where to pay) in that window, whatever it is about."""
     if not night_window_open(image, words) or "gem" in " ".join(w.key for w in words):
         return None
-    costs = _prices([w for w in words if 0.4 < w.x < 0.6 and 0.77 < w.y < 0.86])
+    costs = _prices([_price(w) for w in words if 0.4 < w.x < 0.6 and 0.77 < w.y < 0.86])
     if len(costs) != 1:
         return None
     cost = costs[0]
