@@ -358,6 +358,38 @@ def test_never_pays_the_goblin_researcher(reader, capsys, researcher):
     assert ("only the goblin is free for it, and it wants gems" in said) == (researcher == "hidden")
 
 
+def test_does_not_count_the_goblin_builder_of_an_event(capsys):
+    """Seen: "1/6" with five builders at work. The sixth was the goblin, and his window came up after each battle."""
+    those = {VILLAGE: [Item("Cannon", {GOLD: 1_000_000}), Item("Mortar", {GOLD: 1_100_000})]}
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    game = FakeGame([RICH], menu=those, builders=1, storages=(6_000_000, 6_000_000), players=[(50, "n-one")])
+    game.helper = True
+    play(game, max_attacks=3, accounts=accounts, **ALL | dict(heroes=False, lab=False, pets=False, equipment=False, builders_free=0))
+    assert names(game) == ["Cannon"] and game.goblins == 1 and account.goblin == 6 and not game.spent_gems
+    game = FakeGame([RICH], menu={VILLAGE: [Item("Mortar", {GOLD: 1_100_000})]}, builders=0, storages=(6_000_000, 6_000_000), players=[(50, "n-one")])
+    game.helper, game.goblins = True, 0
+    play(game, max_attacks=1, accounts=accounts, **ALL | dict(heroes=False, lab=False, pets=False, equipment=False, builders_free=0))
+    assert not game.goblins and not game.started                        # nor in the next run
+    assert "only the goblin is free for it, and it wants gems" in capsys.readouterr().out
+
+
+def test_counts_builders_without_the_goblin():
+    read = lambda says, **known: screen.free_builders([Word(says, 0.925, 0.807)], **known)
+    assert [read("1/6"), read("1/6", goblin=6), read("0/6", goblin=6), read("2/5", goblin=6), read("2/7")] == [1, 0, 0, 2, 1]
+    crew = lambda says, goblin=0: buildlist.crew(SimpleNamespace(line=lambda picture, sure: says), np.zeros((483, 859, 3), np.uint8), goblin=goblin)
+    assert [crew("1/6")["builders"], crew("1/6", 6)["builders"], crew("2/5", 6)["builders"], crew("2/7")["builders"]] == [1, 0, 2, 1]
+
+
+def test_the_goblin_is_forgotten_when_the_event_is_over():
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    accounts.hire(account, 7)                                           # the pretend village says 6 now
+    game = FakeGame([RICH], menu={VILLAGE: [Item("Cannon", {GOLD: 1_000_000})]}, builders=1, storages=(6_000_000, 6_000_000), players=[(50, "n-one")])
+    play(game, max_attacks=1, accounts=accounts, **ALL | dict(heroes=False, lab=False, pets=False, equipment=False, builders_free=0))
+    assert names(game) == ["Cannon"] and account.goblin == 0
+
+
 def test_one_bad_look_at_the_menu_does_not_cost_a_page(monkeypatch, capsys):
     """Three presses in a row were lost, and the laboratory stood still for the rest of the run."""
     show, asked = BuildList.show, []

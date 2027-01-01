@@ -22,6 +22,7 @@ class Account:
     window: str = ""            # who plays in the window of the game in which it was last open
     last_wall: int = 0          # what its last walls cost, once none was left to upgrade. 0: there are some, or nobody knows
     spent: str = ""             # which of gold and elixir its last upgrade in the village took
+    goblin: int = 0             # how many builders its village counts while the goblin of an event is one of them: he works for gems
     refused: list = field(default_factory=list)     # [price, kind of loot, when]: walls of its Builder Base that cannot be paid with that
     notes: dict = field(default_factory=dict)       # by base, when the upgrades are done that are under way: see comeback.py
     room: dict = field(default_factory=dict)        # how much its storages in the village hold, once that was seen: {"gold": 24000000}
@@ -123,6 +124,12 @@ class Accounts:
             if account.last_wall != price:
                 account.last_wall = price
                 self._save()
+
+    def hire(self, account: Account, builders: int) -> None:
+        """One of so many builders is the goblin. 0: he has gone."""
+        with self.lock:
+            account.goblin = builders
+            self._save()
 
     def refuse(self, account: Account, walls: list) -> None:
         """For the next runs: these walls of the Builder Base cannot be paid with that kind of loot."""

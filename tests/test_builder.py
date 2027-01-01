@@ -665,6 +665,18 @@ def test_searches_again_when_the_game_finds_nobody(capsys):
     assert capsys.readouterr().out.count("I cancel that and search again") == 7
 
 
+def test_a_hero_whose_card_turns_grey_has_landed(monkeypatch, capsys):
+    """Seen: it was dropped again from all sides, for 13 seconds in each battle."""
+    times = []
+    for fades in (False, True):
+        monkeypatch.setattr(BuilderGame, "fades", fades)
+        game = BuilderGame([RICH], starts_there=True, day=(8, 8))
+        play(game, builder="only", builder_attacks=1, max_minutes=600, accounts=of_ember())
+        assert game.battles[0]["order"].count("hero") == 1 + (game.battles[0]["half"] == 2)
+        times.append(game.now)
+    assert times[1] < times[0] + 8
+
+
 @pytest.mark.parametrize("faint", [True, "cancel"])
 def test_cancels_a_hanging_search_that_is_hard_to_read(monkeypatch, capsys, faint):
     """Seen: it began to count again with each look that missed the words, and stood there for more than four minutes."""
@@ -855,8 +867,8 @@ def test_reads_the_counter_of_the_laboratory_there_enlarged(says, count):
 @pytest.mark.parametrize("builders", [2, 3])
 def test_counts_along_when_the_counters_in_the_menu_cannot_be_read(monkeypatch, builders):
     crew = buildlist.crew
-    monkeypatch.setattr(buildlist, "crew", lambda reader, image, night=False: dict.fromkeys(("builders", "laboratory"))
-                        if screen.list_open(image) else crew(reader, image, night))
+    monkeypatch.setattr(buildlist, "crew", lambda reader, image, night=False, goblin=0: dict.fromkeys(("builders", "laboratory"))
+                        if screen.list_open(image) else crew(reader, image, night, goblin))
     game, bot, started = upgrading(builders=builders, picks=True)
     assert game.hall.builders == 1 and game.hall.lab == 0 and len(started) == builders
 

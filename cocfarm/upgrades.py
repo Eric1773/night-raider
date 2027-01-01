@@ -128,6 +128,7 @@ class Upgrades:
         self.peak = 0, 0                    # the most gold and elixir that there was at one
         self.holds = [(0, 0), (0, 0)]               # (how full it was, what the whole storage holds by that) of gold and elixir
         self.brim = set()                           # of what its bar is full
+        self.hired = self.builders = 0              # for an account that it does not know, the same as `goblin` there. And how many there are
         self.working = {}                           # {laboratory or pet house: the visit in which it started something there}
         self.idle = {}                              # {page: how many are free there, counted along in case that nobody can read it}
         self.unread = set()                         # what is being upgraded, but nobody can read how long
@@ -318,6 +319,8 @@ class Upgrades:
             self.bot.trace(self.doubt)
             words = self.list.read()
             if screen.wants_gems_for_work(words):
+                if WORKERS.get(step) == "builders":
+                    self.met_goblin()
                 raise Unsure("only the goblin is free for it, and it wants gems.")
             raise Unsure(f"the game says that there is not enough for {nice(offer.name)}." if screen.offers_gems(words)
                          else f"Confirm did nothing for {nice(offer.name)}.")
@@ -435,12 +438,35 @@ class Upgrades:
         has its counter in the menu only."""
         if step == "equipment":
             return 1                                        # it takes nobody, and no time
-        free = buildlist.crew(self.bot.reader, self.bot.frame, self.NIGHT).get(WORKERS[step])
+        free = self._crew().get(WORKERS[step])
         if free is None and step != "pets":             # something can have been in front of it
             self.bot.wait(1)
             self.bot.frame = self.bot.game.grab()
-            free = buildlist.crew(self.bot.reader, self.bot.frame, self.NIGHT).get(WORKERS[step])
+            free = self._crew().get(WORKERS[step])
         return free - self._kept() if free is not None and WORKERS[step] == "builders" else free
+
+    def _crew(self) -> dict[str, int | None]:
+        crew = buildlist.crew(self.bot.reader, self.bot.frame, self.NIGHT, self.goblin)
+        self.builders = crew.get("all") or self.builders
+        if self.goblin and crew.get("all") == self.goblin - 1:
+            self._hire(0)                                   # the event is over
+        return crew
+
+    @property
+    def goblin(self) -> int:
+        """How many builders there are when one of them is the goblin of an event, who works for gems. 0: he is not there."""
+        return 0 if self.NIGHT else self.bot.account.goblin if self.bot.account and not self.bot.stranger else self.hired
+
+    def _hire(self, builders: int) -> None:
+        self.hired = builders
+        if self.bot.account and not self.bot.stranger:
+            self.bot.accounts.hire(self.bot.account, builders)
+
+    def met_goblin(self) -> None:
+        """His window came up instead of an upgrade, so he was the one who was free."""
+        if not self.NIGHT and self.builders:
+            self.bot.trace(f"One of the {self.builders} builders is the goblin. I don't count him.")
+            self._hire(self.builders)
 
     def _kept(self) -> int:
         """Builders that stay free. A wall needs one for a moment, so the player can say that all of them work once no wall is
@@ -482,21 +508,24 @@ class Upgrades:
 
     def next_done(self) -> tuple[str, float] | None:
         """(what is done first of all that is being upgraded, seconds until then), as the Build menu says."""
-        return min(self.under_way().items(), key=lambda job: job[1], default=None)
+        return min((self.under_way() or {}).items(), key=lambda job: job[1], default=None)
 
-    def under_way(self) -> dict[str, int]:
-        """{what is being upgraded: seconds until it is done}"""
+    def under_way(self) -> dict[str, int] | None:
+        """{what is being upgraded: seconds until it is done}. None if the page of the builders could not be seen."""
         jobs, pages = {}, dict.fromkeys(PAGES[step] for step in ("buildings", "lab", "pets")
                                         if getattr(self.cfg, step) or step == "buildings")
+        seen = False
         try:
             for page in pages:
                 if self.list.show(page, self.NIGHT) is not None:
-                    jobs |= buildlist.running(self.list.read(SIDE))
+                    found = buildlist.running(self.list.read(SIDE))
+                    seen = seen or page == PAGES["buildings"] and bool(found or self._crew().get("builders") != 0)   # else somebody has work
+                    jobs |= found
             self._close()
         except Unsure:
             self._close()
         self.unread = {nice(name) for name, left in jobs.items() if not left}
-        return {nice(name): left for name, left in jobs.items() if left}
+        return {nice(name): left for name, left in jobs.items() if left} if seen or jobs else None
 
     @property
     def all_full(self) -> bool:

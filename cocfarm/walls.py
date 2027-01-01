@@ -143,7 +143,7 @@ class Walls:
         if self.pause or not self.wanted or self.bot.stranger:
             self.pause = max(0, self.pause - 1)
             return False
-        builders = screen.free_builders(self.list.read(CORNER))
+        builders = screen.free_builders(self.list.read(CORNER), 0 if self.ONE_WINDOW else self.bot.upgrades.goblin)
         self.bot.trace(f"Walls: stored {stored}, free builders {builders}, cheapest wall {self.price:,}")
         if stored is None or builders is None:
             if not last_look:
@@ -274,6 +274,8 @@ class Walls:
             raise Unsure("the window to confirm looks different.")
         if confirm and not self.list.until(lambda words: self._paid(kind, cost, had), None, 5):
             self.bot.trace(self.doubt)
+            if not self.ONE_WINDOW and screen.wants_gems_for_work(self.list.read()):
+                self.bot.upgrades.met_goblin()
             raise Unsure(f"the game says that there is not enough {kind} for one." if screen.offers_gems(self.list.read())
                          else "Confirm did nothing.")
         budget[kind] -= cost

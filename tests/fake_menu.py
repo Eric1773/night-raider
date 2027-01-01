@@ -37,6 +37,7 @@ class Menu:
     `reduced`: prices are lower for now, and the window also shows the old one.
     `researcher`: the goblin of an event is counted in the laboratory too, or it is there and "hidden": it wants gems."""
     researcher = False
+    helper = False                  # the goblin of an event is one of the builders, and wants gems
     stays = True
 
     def set_up(self, menu, lab, pets, dark_elixir, ores, reduced):
@@ -103,6 +104,9 @@ class Menu:
                 self.missing, self.asking = "goblin", None
                 return
             worker = WORKERS.get(self.page)
+            if worker == "builders" and not self.builders and self.helper:
+                self.missing, self.asking, self.goblins = "goblin", None, getattr(self, "goblins", 0) + 1
+                return
             if worker:
                 assert getattr(self, worker) > 0, f"nobody is free for {item.name}: the game would ask for gems"
                 setattr(self, worker, getattr(self, worker) - 1)
@@ -240,7 +244,7 @@ class Menu:
         d.rectangle((0.73 * w, 0.895 * h, w, h), (90, 75, 65))
         for page, x in (NIGHT_TABS if isinstance(self.night, str) and self.night else TABS).items():
             if page in WORKERS:
-                text(self.laboratory() if page == ARMY else f"{getattr(self, WORKERS[page])}/{6 if page == VILLAGE else 1}", x * w, 0.959 * h, 18)
+                text(self.laboratory() if page == ARMY else f"{getattr(self, WORKERS[page]) + (page == VILLAGE and bool(self.helper))}/{6 if page == VILLAGE else 1}", x * w, 0.959 * h, 18)
 
     def draw_window(self, d, text, price, red_x, font, w, h):
         item = self.asking

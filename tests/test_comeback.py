@@ -11,6 +11,7 @@ from cocfarm.comeback import UNDER_WAY, Visit
 from cocfarm.config import Config
 from cocfarm.farm import Farm
 from cocfarm.schedule import BUILDER, HOME, Pace
+from cocfarm.upgrades import Upgrades
 from tests.fake_builder import BuilderGame
 from tests.fake_game import FakeGame
 from tests.fake_menu import ARMY, VILLAGE, Item
@@ -75,6 +76,24 @@ def test_a_look_that_loses_the_hours_does_not_count():
     days = now + 27.5 * HOUR
     assert see({"Cannon": now + 3 * HOUR}, before=days) == {"Cannon": days}
     assert see({"Cannon": now + 9 * HOUR}, before=days) == {"Cannon": now + 9 * HOUR}
+
+
+@pytest.mark.parametrize("bad, left", [(1, 0), (99, 1)])
+def test_a_look_that_shows_nothing_does_not_count_as_nothing_under_way(monkeypatch, bad, left):
+    """Seen: a window was in front of the Build menu, and the village was to be looked at a day later only."""
+    accounts, looks = Accounts(), [0]
+    account = accounts.meet((50, "n-one"))
+    accounts.note(account, HOME, comeback.written(None, {"Yeti": time.time() + 9000}, (0, 0), time.time()))
+    seen = Upgrades.under_way
+
+    def under_way(self):
+        looks[0] += 1
+        return None if looks[0] <= bad else seen(self)
+    monkeypatch.setattr(Upgrades, "under_way", under_way)
+    game = FakeGame([RICH], menu={VILLAGE: [Item("Cannon", {"gold": 1_000_000}, busy=True, takes=7200)]}, builders=0, players=[(50, "n-one")])
+    play(game, accounts=accounts, visit=0.0, max_attacks=2, **ALONE)
+    note = account.notes[HOME]
+    assert [what for what, _ in note["jobs"]] == (["Yeti"] if left else ["Cannon"]) and note["problem"] == bool(left) and looks[0] <= 4
 
 
 def test_remembers_it_for_the_next_run(tmp_path):

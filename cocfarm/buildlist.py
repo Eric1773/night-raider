@@ -183,9 +183,10 @@ def _counter(reader, image, box):
     return None
 
 
-def crew(reader, image, night=False) -> dict[str, int | None]:
+def crew(reader, image, night=False, goblin=0) -> dict[str, int | None]:
     """How many builders are free, and whether the laboratory and the pet house are: the "1/6" and the "0/1" above the Build
-    button or, while the menu is open, on its tabs. The pet house has one only there."""
+    button or, while the menu is open, on its tabs. The pet house has one only there. `goblin`: with so many builders, one is the goblin
+    of an event. "all": how many builders there are."""
     left, top, bottom = TAB_COUNT
     if screen.list_open(image):
         tabs = NIGHT_PAGES if night else PAGES
@@ -198,8 +199,10 @@ def crew(reader, image, night=False) -> dict[str, int | None]:
     for name, box in places.items():
         counter = _counter(reader, image, box)
         free, there = counter or (1, 0)
-        if name == "laboratory" and there > 1:      # during an event, a goblin is counted there too. It works for gems only
-            free -= free <= there
+        if name == "builders" and counter:
+            found["all"] = there
+        if name == "laboratory" and there > 1 or name == "builders" and there in (goblin or -1, screen.BUILDERS + 1):
+            free -= free <= there                   # during an event, a goblin is counted there too. It works for gems only
         found[name] = max(0, free) if free <= there else None               # else a digit was read wrong
     return found
 

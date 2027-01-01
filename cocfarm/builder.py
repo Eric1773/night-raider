@@ -884,7 +884,7 @@ class Fight:
         self.bot.frame = self.bot.game.grab()
         for card in self.many:
             self._count_again(card)
-        self.machine = self.machine or self.hero and on_map(self.bot.frame, HERO)
+        self.machine = self.machine or self._hero_down()
         self.missing = [x for x, many in self.many.items() if many]
         self.rounds += 1
         self.bot.trace(f"Builder Base: half {self.half}, {total - sum(self.many.values())} of {total} troops landed")
@@ -909,7 +909,7 @@ class Fight:
         # with the strips, one that is only selected and still waits is not taken for one that has landed
         self.missing = [x for x in self.cards if x not in self.down and (card_at(image, x) != "dead" if self.down else changed[x] < enough)]
         # the change alone does not tell for the hero: its card can also be selected and still wait
-        self.machine = self.machine or on_map(image, HERO)
+        self.machine = self.machine or self._hero_down()
         self.rounds += 1
         if len(self.missing) < len(self.cards) or self.machine:
             self._first_landed()
@@ -966,6 +966,10 @@ class Fight:
         best = max(cards, key=changed.get, default=None)
         return best if best is not None and changed[best] > CHOSEN and not on_map(self.bot.frame, best) else None
 
+    def _hero_down(self) -> bool:
+        """It has landed: its health is above its card. On a low level it has no ability yet, and then the card only turns grey."""
+        return self.hero and (on_map(self.bot.frame, HERO) or card_at(self.bot.frame, HERO) == "dead")
+
     def _drop_hero(self, side) -> None:
         """Only until it is down: every further press can drop one of the others there."""
         if not self.hero:
@@ -974,7 +978,7 @@ class Fight:
         for depth in DEPTHS:
             self.tap(self._spot(side, 0.5, depth))
             self._look_again()
-            if on_map(self.bot.frame, HERO):
+            if self._hero_down():
                 break
 
     def _speed(self, words) -> None:

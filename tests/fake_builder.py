@@ -31,6 +31,7 @@ def draw_sign(im, x, y):
 
 
 class BuilderGame(FakeGame):
+    fades = False                               # the card of the hero turns grey once it has landed, as on its first levels
     faint = False                               # the page of the search: its words are there now and then, or "cancel" never is
 
     """`army`: a number for each camp. `small`: these are small troops, and the cards say how many are left, but
@@ -262,7 +263,7 @@ class BuilderGame(FakeGame):
             return
         if self.selected == "hero":
             fight["hero"] = "down"
-            fight["marks"].add("hero")
+            fight["dead" if self.fades else "marks"].add("hero")
             fight["order"].append("hero")
         elif fight["cards"][self.selected]:
             fight["cards"][self.selected] -= 1

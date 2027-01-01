@@ -10,6 +10,7 @@ UNDER_WAY = "All upgrades that can begin now are under way."    # why such a run
 HOUR = 3600
 USUALLY, LEAST, MOST = HOUR, HOUR // 2, 3 * HOUR    # seconds before the end of an upgrade: as long as nobody knows how fast it farms, and
 SPARE = 1.15                                    # by its pace. The next hour can bring a little less than the last ones
+LOOKS = 3                                       # so often in a row it looks for what is under way, if it cannot see it
 LOOK = 24 * HOUR                                # with nothing under way, it looks again after so long
 AGAIN = 3 * HOUR                                # and after a problem
 ENOUGH = 0.97                                   # so much of what a storage has held, and there is nothing to fill any more
@@ -128,6 +129,7 @@ class Notes:
 
     def forget(self) -> None:
         self.made = {}                          # {base: (upgrades started, their ends)} at the last note of this run
+        self.blind = set()                      # where it could not see what is under way
         self.full_since = None                  # (battles, things bought) when it first saw both storages full
         self.checked = None                     # battles when it looked once more before a battle for nothing
 
@@ -179,7 +181,18 @@ class Notes:
         started, ends = self.made.get(base, (-1, ()))
         if started == upgrades.started and all(end > now for end in ends):
             return False
-        jobs = {what: now + left for what, left in upgrades.under_way().items()}
+        for _ in range(LOOKS):
+            found = upgrades.under_way()
+            if found is not None:
+                break
+            bot.trace(f"I could not see what is under way in the {base} base.")
+            bot.wait(3)                         # something was in front of it
+        else:
+            self.made[base] = upgrades.started, ()              # what it knew stays, until something new is started
+            self.blind.add(base)
+            return True
+        self.blind.discard(base)
+        jobs = {what: now + left for what, left in found.items()}
         jobs = steady(jobs, upgrades.unread, dict((bot.account.notes.get(base) or {"jobs": ()})["jobs"]), now)
         self.made[base] = upgrades.started, tuple(jobs.values())
         bot.trace(f"Under way in the {base} base: {({what: round(end - now) for what, end in jobs.items()})}")
@@ -191,7 +204,7 @@ class Notes:
         """What is in the storages when it goes, for the time that it takes to fill them."""
         if self.bot.account:
             note = self.bot.account.notes.get(base) or {"jobs": ()}
-            self._keep(base, dict(note["jobs"]), stored, upgrades, not upgrades.settled() and not self.saving)
+            self._keep(base, dict(note["jobs"]), stored, upgrades, base in self.blind or not upgrades.settled() and not self.saving)
 
     def _keep(self, base, jobs, stored, upgrades, problem=False) -> None:
         self.bot.accounts.note(self.bot.account, base,

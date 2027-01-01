@@ -773,13 +773,17 @@ LAB_X = 0.824, 0.068                                        # of the one for a t
 NIGHT_WINDOW_X, NIGHT_TITLE = (0.782, 0.137), re.compile(r"upgradetolevel")     # of the one for a wall in the Builder Base
 
 
-def free_builders(words: list[Word]) -> int | None:
-    """From the "1/6" above the Build button. The "0/1" to the right of it is the laboratory's: the two can be read
+BUILDERS = 6                # a village has no more than that, so a seventh is the goblin
+
+
+def free_builders(words: list[Word], goblin: int = 0) -> int | None:
+    """Without the goblin of an event, if he is one of so many. From the "1/6" above the Build button. The "0/1" to the right of it is the laboratory's: the two can be read
     as one word, but the laboratory's alone says nothing about builders."""
     for w in words:
-        counter = re.match(r"([\dOo])/\d", w.text)
+        counter = re.match(r"([\dOo])/(\d)", w.text)
         if 0.88 < w.x < 0.955 and 0.75 < w.y < 0.87 and counter:
-            return int(counter[1]) if counter[1].isdigit() else 0
+            free = int(counter[1]) if counter[1].isdigit() else 0
+            return max(0, free - (int(counter[2]) in (goblin, BUILDERS + 1)))
     return None
 
 
