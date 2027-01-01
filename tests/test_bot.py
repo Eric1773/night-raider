@@ -1246,6 +1246,48 @@ def test_gets_out_of_a_page_that_it_has_never_seen(reader, way, words):
     assert not game.wrong or not any(word in " ".join(words) for word in ("Buy", "gems"))      # there it presses nothing but the way out
 
 
+def test_gets_past_the_pages_of_a_new_season(reader):
+    """Seen on January 1: the bot stopped at the first one, and the game waited until somebody looked."""
+    game = FakeGame([RICH])
+    card = {"way": "continue", "words": ("Electro Owl", "New", "Continue")}
+    pack = {"way": "taps", "taps": 3, "words": (), "then": card}
+    helper = {"way": "open pack", "words": ("Take this Starter Pack to", "get things Rolling. Open it", "and see what you get!", "", "", "Open Pack!"),
+              "x": 0.308, "y": 0.564, "step": 0.0245, "size": 15, "then": pack}
+    event = {"way": "the clash", "words": ("The Clash of Cards event", "is Here! Collect Cards and", "trade them with Your Clan", "to complete a collection."),
+             "x": 0.308, "y": 0.606, "step": 0.0225, "size": 15, "then": helper}
+    offer = {"way": "back", "words": ("January Season is HERE!", "Get Gold Pass", "$3.99", "Special Discount!"), "village": True, "then": event}
+    rewards = {"way": "continue", "words": ("Hoggy Bank Rewards", "Bank Rewards Collected", "Any Rewards exceeding inventory will be converted to Gems.",
+                                            "Continue"), "then": offer}
+    game.surprise = {"way": "taps", "taps": 2, "words": (), "then": rewards}
+    _, reason = play(game, reader, max_attacks=2)
+    assert reason == "Reached the attack limit." and game.surprise is None and game.now < 500
+    assert not {("Hoggy Bank Rewards",), ("January Season is HERE!",)} & {*game.missed}     # there it presses only Continue and the back key
+
+
+def test_knows_the_pages_of_a_new_season():
+    """What its reader found on pictures of the real game."""
+    def words(*found):
+        return [Word(text, x, y, w) for text, x, y, w in found]
+    village = ("Calect", .059, .276, .033), ("FREE!", .956, .532, .05), ("Sign Up", .045, .654, .049), ("Build", .946, .959, .048)
+    bank = words(("Hoggy BankRewaRds", .5, .2, .274), ("4000 000", .422, .379, .115), ("Bank Rewards Collected", .506, .641, .158),
+                 ("Any Rewards exceeding inventory will be converted to Gems.", .506, .668, .393), ("4000", .505, .76, .036), ("Continue", .5, .836, .062))
+    seen = screen.classify(bank)
+    assert (seen.state, seen.button) == (screen.DIALOG, (.5, .836))
+    assert screen.classify([*bank, Word("$4.99", .5, .76, .05)]).button is None
+    offer = words(*village, ("Battle", .055, .961, .062), ("January Seasonis HERE!", .502, .105, .15), ("GetGold Pass", .505, .631, .178), ("$3.99", .523, .746, .068),
+                  ("Special Discount!", .501, .854, .115))
+    for some in offer, [w for w in offer if w.text != "$3.99"], [w for w in offer if w.text != "GetGold Pass"]:
+        seen = screen.classify(some)
+        assert (seen.state, seen.button, seen.reason) == (screen.DIALOG, None, screen.NEWS)
+    event = words(*village, ("The ClasH of Cards event", .308, .606, .194), ("is Here! Collect Cards and", .308, .628, .2), ("tRade them wit Your Clan", .308, .651, .205),
+                  ("to complete a collection.", .309, .674, .192))
+    assert screen.classify(event).state == screen.UNKNOWN and screen.dismissal(event) == (.308, .606)
+    pack = words(*village, ("Take this Starter Pack to", .308, .564, .201), ("get tHings Rolling. Open it", .308, .588, .204), ("and see what you get!", .308, .61, .172),
+                 ("Open Pack!", .307, .692, .104))
+    assert screen.dismissal(pack) == (.307, .692) and screen.dismissal([*pack, Word("$1.99", .4, .69, .05)]) is None
+    assert screen.dismissal(words(*village)) is None
+
+
 def test_wakes_a_game_that_ignores_presses(reader):
     """Seen: the right button was pressed thirteen times, and only the back key did something."""
     game = FakeGame([RICH])

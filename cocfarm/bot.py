@@ -37,6 +37,7 @@ RETRY_MINUTES, SOON = 3, 5  # after a problem it waits this long, then starts ag
 RETRY_LATER, LATER = 15, 40     # without a battle in between it calls the player and waits longer, and after so many it stops
 PASSING_LIMIT = 40          # looks at a message that should go away by itself before it stops
 BOAT_LIMIT = 3                              # tries to leave the Builder Base before it stops
+WORDLESS = (0.5, 0.5), (0.5, 0.75)       # where it presses on a page without words
 PUZZLED = 6                 # seconds on a screen that it does not know until it tries to leave it, and looks less often
 BETWEEN = 15                # seconds from one battle to the next, about
 LONGEST = 220               # seconds from the choice of a base to the end of the battle: 30 to look at it and 180 to fight
@@ -415,12 +416,18 @@ class Bot:
         """Get away from a page or a message that nobody knows: by its X, by a word like "Later", with the back key of Android, or
         with a press on what the helper says. One way after the other, each a few seconds after the last one. An X and the back key
         buy nothing, so they also close an offer."""
-        if last_state in (ARMY, SCOUT) or not seen.words:
+        if last_state in (ARMY, SCOUT):
             return False                                # clouds: the game looks for a base
         way = int((seconds - PUZZLED) / 4)
         if way == self.ways:
             return False
         self.ways = way
+        if sum(len(w.key) for w in screen.said(seen.words)) < 4:    # a present without words that opens with some presses, like the bank
+            if last_state != BATTLE and not self.fighting:          # of a season. The game also begins with a page without words
+                self.trace("There is nothing to read on this page. I press in the middle of it.")
+                self.tap(WORDLESS[way % len(WORDLESS)])
+                return True
+            return False
         x, word = screen.any_x(self.frame), screen.dismissal(seen.words)
         press = (x, word, None if seconds < LEAVING / 2 else "back")[way % 3]
         if not press:

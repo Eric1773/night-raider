@@ -114,6 +114,7 @@ class FakeGame(Menu):
         self.quick = 0                              # drags through a list whose rows nobody looks at
         self.upgraded, self.spent_gems = [], False
         self.numb = False                       # presses do nothing until it is activated again, keys do
+        self.missed = []           # the pages on which a press was somewhere else
         self.surprise, self.surprised, self.wrong = None, False, 0      # a page that nobody knows after the first battle: see draw
         self.bases, self.start_troops, self.start_spells, self.blocked, self.popup = bases, troops, spells, blocked, popup
         self.event = False                                  # its chest comes after a battle, before "Return Home"
@@ -224,11 +225,16 @@ class FakeGame(Menu):
                 self.state, self.clouds = "home", self.now + 3
         elif s == "popup" and near(x, y, "confirm"): self.state = "home"
         elif s == "surprise":
-            way = self.surprise["way"]
-            if way == "x" and abs(x - 0.72) < 0.03 and abs(y - 0.21) < 0.05 or way not in ("x", "back") and any(
-                    way in line.lower() and abs(x - 0.5) < 0.2 and abs(y - 0.3 - 0.12 * n) < 0.04 for n, line in enumerate(self.surprise["words"])):
-                self.state, self.home_at = "home", self.now
-            else: self.wrong += 1
+            way, at, step = self.surprise["way"], self.surprise.get("x", 0.5), self.surprise.get("step", 0.12)
+            if way == "taps":
+                self.surprise["taps"] -= abs(x - 0.5) < 0.1 and 0.4 < y < 0.8
+                if not self.surprise["taps"]: self.next_surprise()
+            elif way == "x" and abs(x - 0.72) < 0.03 and abs(y - 0.21) < 0.05 or way not in ("x", "back") and any(
+                    way in line.lower() and abs(x - at) < 0.2 and abs(y - self.surprise.get("y", 0.3) - step * n) < 0.04 for n, line in enumerate(self.surprise["words"])):
+                self.next_surprise()
+            else:
+                self.wrong += 1
+                self.missed.append(self.surprise["words"][:1])
         elif s == "war":
             self.at_war |= abs(y * H - 545) < 50                    # Start War! or Send War Sign-up
             if near(x, y, "war") and self.war != "nameless": self.state, self.war = "home", None
@@ -482,7 +488,7 @@ class FakeGame(Menu):
             pass
         elif k == "back" and self.state == "surprise":
             if self.surprise["way"] == "back":
-                self.state, self.home_at = "home", self.now
+                self.next_surprise()
         elif k == "back" and self.state in ("offer", "raid"):
             self.state, self.bonus = "home", None
         elif k == "back":
@@ -493,6 +499,11 @@ class FakeGame(Menu):
             self.abilities += 1
         elif k in "QWERAS" or (k.isdigit() and int(k) <= len(self.troops)):
             self.selected = k
+
+    def next_surprise(self):
+        self.surprise = self.surprise.get("then")
+        if not self.surprise:
+            self.state, self.home_at = "home", self.now
 
     def zoom_out(self):
         self.my_turn()
@@ -736,7 +747,9 @@ class FakeGame(Menu):
         if self.state == "surprise":
             d.rectangle((0.2 * W, 0.15 * H, 0.8 * W, 0.9 * H), (120, 60, 160))
             for n, line in enumerate(self.surprise["words"]):
-                text(line, 0.5 * W, (0.3 + 0.12 * n) * H, 24)
+                text(line, self.surprise.get("x", 0.5) * W, (self.surprise.get("y", 0.3) + self.surprise.get("step", 0.12) * n) * H, self.surprise.get("size", 24))
+            if self.surprise.get("village"):
+                text(*BUTTONS["home"])
             if self.surprise["way"] == "x":
                 red_x(0.72 * W, 0.21 * H, 40)
         if self.state in ("popup", "offline"):

@@ -41,8 +41,10 @@ SEVERAL = "upgradetheselected"      # in the question about several walls, witho
 ENDING = re.compile("wantto(end|surrender)|endthefight")        # in the question whether to end a battle, without spaces
 MONEY, NO_CONNECTION = "a message about gems or missing resources", "the connection is lost"
 ENDS = "whether to end the battle"
-LEAVES = ("not now", "later", "maybe later", "no thanks", "skip", "close", "dismiss", "got it", "tap to continue", "tap anywhere to continue",
-          "cancel", "back")        # the words that lead away from a message
+LEAVES = ("open pack", "not now", "later", "maybe later", "no thanks", "skip", "close", "dismiss", "got it", "tap to continue", "tap anywhere to continue",
+          "cancel", "back")        # the words that lead away from a message. The pack is a present
+SALE = re.compile(r"[$€£¥]\s?\d+[.,]\d\d|\d[.,]\d\d\s?[€£$]")          # a price in real money
+COLLECTED = "rewardscollected"          # the page that says so has the word "gems", and its Continue costs nothing
 NEWS = "news of the game"         # it only tells something, like the results of the raid weekend on several pages, or asks to be
 #                                 allowed to: whether to turn on notifications
 DAILY = "the reward of the day"          # its window. The back key closes it: its X is grey, and close to the way to the gem shop
@@ -286,6 +288,8 @@ def classify(words: list[Word]) -> Seen:
     if okay and not again and ENDING.search(_together(said(words))):
         return seen(DIALOG, okay, ENDS)         # the bot's own question, which costs nothing, whatever is read behind it
     money = about_money(words)
+    if okay and not again and COLLECTED in _together(said(words)) and not for_sale(words):
+        return seen(DIALOG, okay)
     for phrase in BLOCKED_WORDS:
         if phrase in text:
             return seen(BLOCKED, again or (None if money else okay), phrase)
@@ -296,6 +300,8 @@ def classify(words: list[Word]) -> Seen:
         return seen(DIALOG, cancel)
     if okay:
         return seen(BLOCKED, reason=MONEY) if money else seen(DIALOG, okay)
+    if for_sale(words):                         # the village can be read behind it, and its buttons must not be pressed there
+        return seen(DIALOG, reason=NEWS)
     if at := find(words, "attack", x=(0.6, 1), y=(0.6, 1)):
         return seen(ARMY, at)
     if "attackavail" in _together(words):       # the battle menu, while a battle that was cut off is still going on
@@ -322,6 +328,12 @@ def classify(words: list[Word]) -> Seen:
     if home and stars_of_the_day(words):
         return seen(BUILDER_BASE, home)
     return seen(HOME, home) if home else seen(UNKNOWN)
+
+
+def for_sale(words) -> bool:
+    """An offer for real money, like the Gold Pass at the beginning of a season, fills the middle of the screen."""
+    return any(SALE.search(w.text) for w in words if 0.25 < w.x < 0.75 and 0.15 < w.y < 0.95) \
+        or "getgoldpass" in _together(said(words))
 
 
 def stars_of_the_day(words) -> tuple[int, int] | None:
@@ -1122,7 +1134,18 @@ def dismissal(words: list[Word]) -> tuple[float, float] | None:
     for label in LEAVES:
         if at := find(said(words), label):
             return at
-    return next(((w.x, w.y) for w in said(words) if re.search(r"\bchief\b", w.key) and 0.05 < w.y < 0.95), None)
+    chief = next(((w.x, w.y) for w in said(words) if re.search(r"\bchief\b", w.key) and 0.05 < w.y < 0.95), None)
+    return chief or _helper(words)
+
+
+def _helper(words) -> tuple[float, float] | None:
+    """The first line of what the helper says: some lines close together, to the left of the middle, where the village has no words."""
+    lines = sorted((w for w in words if 0.24 < w.x < 0.4 and 0.4 < w.y < 0.8 and w.w > 0.12 and sum(c.isalpha() for c in w.text) > 8),
+                   key=lambda w: w.y)
+    for first, *more in (lines[n:n + 3] for n in range(len(lines) - 2)):
+        if all(0.01 < b.y - a.y < 0.035 and abs(b.x - a.x) < 0.03 for a, b in zip([first, *more], more)):
+            return first.x, first.y
+    return None
 
 
 def close_button(image, words: list[Word]) -> tuple[float, float] | None:

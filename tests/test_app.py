@@ -692,6 +692,19 @@ def farming(window, one):
         game.taps and game.window == one.session.window for game in window.games)
 
 
+def test_the_pc_stays_awake_for_an_account_that_plays_by_itself(several, monkeypatch):
+    """Seen: it has no set times, the PC went to sleep between two visits, and nobody played for 15 hours."""
+    _, second = several.farms
+    asked = []
+    monkeypatch.setattr(ui, "stay_awake", asked.append)
+    several.awake = None
+    for auto in (False, True, True, False):
+        second.use(auto=auto)
+        several.refresh()
+        several.refresh()
+    assert asked == [False, True, False]
+
+
 def test_each_window_of_the_game_has_its_own_settings_start_and_stop(several, folder):
     first, second = several.farms
     one, two = several.villages[first], several.villages[second]

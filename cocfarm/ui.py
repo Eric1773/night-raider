@@ -175,6 +175,7 @@ class Window(QMainWindow):
         self.planner = Planner(self._players, self._keep_plan, self._let)
         self.remote, self.phone, self.about = Remote(self.app), None, About(self.app, self.updater)
         self.online, self.server, self.tunnel, self.away, self.opened = Online(self.app), None, None, "", 0.0
+        self.awake = None                           # whether the PC was asked not to go to sleep
         self.desk = anywhere.Desk(self.farms, self._changed, self._new_version, lambda: self.updater.says, self.planner)
         for page in (self.control, self.planner, self.table, self.past, self.life, self._reports_page(), self.remote, self.online, self.about):
             self.pages.addWidget(page)
@@ -352,6 +353,14 @@ class Window(QMainWindow):
         if self.isVisible():
             self.refresh()
 
+    def _stay_awake(self) -> None:
+        """The PC does not go to sleep while an account has set times or plays by itself, also between its visits. Its settings can
+        change at many places, and when the game shows who plays, so this is asked again and again."""
+        awake = any(farm.cfg.plan or farm.cfg.auto for farm in self.farms)
+        if awake != self.awake:
+            self.awake = awake
+            stay_awake(awake)
+
     def refresh(self) -> None:
         if time.monotonic() - self.searched >= SEARCH:
             self._find_games()
@@ -359,6 +368,7 @@ class Window(QMainWindow):
             if self.history.read_to % history.PIECE == 0:           # a long log: the rest comes with the next look
                 break
         self.planner.runs = self.history.runs
+        self._stay_awake()
         for farm in self.farms:
             if news := farm.news():
                 self.villages[farm].add_news(news)
@@ -519,7 +529,6 @@ class Window(QMainWindow):
 
     def _changed(self) -> None:
         """The player has changed a setting: all pages show the same."""
-        stay_awake(any(farm.cfg.plan for farm in self.farms))
         for village in self.villages.values():
             village.load()
         self.table.load()
@@ -573,7 +582,6 @@ class Window(QMainWindow):
             switch.put(farm.cfg.reports)
             switch.edited.connect(lambda farm=farm, switch=switch: (farm.use(reports=switch.get()), self._changed()))
             self.reported.addWidget(switch)
-        stay_awake(any(farm.cfg.plan for farm in self.farms))
 
     def _find_games(self) -> None:
         """Each window of the game that is open has a place here."""
