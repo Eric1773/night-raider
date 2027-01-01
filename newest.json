@@ -1,7 +1,7 @@
 {
-  "version": "2.17.20",
-  "commit": "29a3fdda66f3d35497e9678f6962cfdfeeae3828",
-  "checksum": "ea709c9796b3e2f87f9405ebd9f01cb0c7026624e767ba97c62615da31d2b026",
+  "version": "2.17.21",
+  "commit": "d4adaf36059e07f0d8e871bd91f829d26138be3b",
+  "checksum": "71d5b7f5a9fe68534e37e8a670d4afae41949e86bfcde125f7914968f922e8e0",
   "libraries": 1,
-  "says": "New in 2.17.20: waits 45 seconds for an opponent in the Builder Base again, since many searches just take longer than 30."
+  "says": "New in 2.17.21: the PC stays awake while an account plays by itself, and the bot gets past the pages of a new season."
 }
