@@ -1,7 +1,7 @@
 {
-  "version": "2.17.21",
-  "commit": "d4adaf36059e07f0d8e871bd91f829d26138be3b",
-  "checksum": "71d5b7f5a9fe68534e37e8a670d4afae41949e86bfcde125f7914968f922e8e0",
+  "version": "2.17.22",
+  "commit": "e9951645c0318eb771863f6f00ee72c03ceb260c",
+  "checksum": "d28fa36646559b61e08a7d7eaf6e85f1e8e1386ff85cb5bfebf86d3cc8b5d1f4",
   "libraries": 1,
-  "says": "New in 2.17.21: the PC stays awake while an account plays by itself, and the bot gets past the pages of a new season."
+  "says": "New in 2.17.22: does not count the goblin of an event as a free builder, and does not forget a village whose Build menu could not be read."
 }
