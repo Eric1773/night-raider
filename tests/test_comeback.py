@@ -78,6 +78,20 @@ def test_a_look_that_loses_the_hours_does_not_count():
     assert see({"Cannon": now + 9 * HOUR}, before=days) == {"Cannon": now + 9 * HOUR}
 
 
+def test_notes_what_is_under_way_after_the_window_of_the_goblin(monkeypatch, capsys):
+    """Seen: the menu was still open behind it, and the bot looked three times at the picture from before."""
+    looks, seen = [], Upgrades.under_way
+    monkeypatch.setattr(Upgrades, "under_way", lambda self: looks.append(seen(self)) or looks[-1])
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    page = [Item("Cannon", {"gold": 1_000_000}, busy=True, takes=7200), Item("Mortar", {"gold": 1_100_000})]
+    game = FakeGame([RICH], menu={VILLAGE: page}, builders=0, storages=(6_000_000, 6_000_000), players=[(50, "n-one")])
+    game.helper = True
+    play(game, accounts=accounts, visit=0.0, max_attacks=1, **ALONE | dict(lab=False, builders_free=0))
+    assert game.goblins == 1 and [what for what, _ in account.notes[HOME]["jobs"]] == ["Cannon"]
+    assert "Buildings: I stopped here" in capsys.readouterr().out and looks and None not in looks
+
+
 @pytest.mark.parametrize("bad, left", [(1, 0), (99, 1)])
 def test_a_look_that_shows_nothing_does_not_count_as_nothing_under_way(monkeypatch, bad, left):
     """Seen: a window was in front of the Build menu, and the village was to be looked at a day later only."""

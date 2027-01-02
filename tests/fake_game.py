@@ -613,7 +613,7 @@ class FakeGame(Menu):
                     d.rectangle((min(full, edge + 12), y - 14, edge + 12, y + 14), ((214, 170, 20), (190, 40, 210), (60, 30, 90), (90, 90, 90))[i % 4])
                     text(words, edge - d.textlength(words, font_of(22)) / 2, y, 22)
                     text("0", edge + 0.0185 * W, y, 30, (255, 212, 40))
-                text(f"{self.builders + bool(self.helper)}/6", 1186, 581, 22)
+                text(self.crew(), 1186, 581, 22)
                 text(self.laboratory(), 1236, 581, 22)
             text("Build", 1211, 690)
             for level, name in self.players[len(self.attacked):][:1] or self.players[-1:]:

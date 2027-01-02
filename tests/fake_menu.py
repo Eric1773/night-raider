@@ -203,6 +203,10 @@ class Menu:
         text(f"{amount:,}".replace(",", " "), 0.487 * w, 0.813 * h, 28)
         d.ellipse((0.547 * w, 0.79 * h, 0.571 * w, 0.837 * h), COLOURS[kind], (0, 0, 0))
 
+    def crew(self):
+        """The counter of the builders. The goblin is counted while none of the five others is free."""
+        return f"{self.builders}/6" if not self.helper else f"{self.builders}/5" if self.builders else "1/6"
+
     def laboratory(self):
         """What its counter says."""
         return {False: f"{self.lab}/1", True: f"{self.lab + 1}/2", "hidden": "1/1"}[self.researcher]
@@ -244,7 +248,7 @@ class Menu:
         d.rectangle((0.73 * w, 0.895 * h, w, h), (90, 75, 65))
         for page, x in (NIGHT_TABS if isinstance(self.night, str) and self.night else TABS).items():
             if page in WORKERS:
-                text(self.laboratory() if page == ARMY else f"{getattr(self, WORKERS[page]) + (page == VILLAGE and bool(self.helper))}/{6 if page == VILLAGE else 1}", x * w, 0.959 * h, 18)
+                text(self.laboratory() if page == ARMY else self.crew() if page == VILLAGE else f"{getattr(self, WORKERS[page])}/1", x * w, 0.959 * h, 18)
 
     def draw_window(self, d, text, price, red_x, font, w, h):
         item = self.asking

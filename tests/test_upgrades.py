@@ -366,12 +366,39 @@ def test_does_not_count_the_goblin_builder_of_an_event(capsys):
     game = FakeGame([RICH], menu=those, builders=1, storages=(6_000_000, 6_000_000), players=[(50, "n-one")])
     game.helper = True
     play(game, max_attacks=3, accounts=accounts, **ALL | dict(heroes=False, lab=False, pets=False, equipment=False, builders_free=0))
-    assert names(game) == ["Cannon"] and game.goblins == 1 and account.goblin == 6 and not game.spent_gems
+    assert names(game) == ["Cannon"] and not getattr(game, "goblins", 0) and account.goblin == 6 and not game.spent_gems
+    game = FakeGame([RICH], menu={VILLAGE: [Item("Mortar", {GOLD: 1_100_000})]}, builders=0, storages=(6_000_000, 6_000_000), players=[(50, "n-one")])
+    game.helper, game.goblins = True, 0
+    unknown = Accounts()                                                # when the run begins with "1/6", it learns that from his window
+    unknown.meet((50, "n-one"))
+    play(game, max_attacks=2, accounts=unknown, **ALL | dict(heroes=False, lab=False, pets=False, equipment=False, builders_free=0))
+    assert game.goblins == 1 and unknown.all[0].goblin == 6 and not game.started and not game.spent_gems
     game = FakeGame([RICH], menu={VILLAGE: [Item("Mortar", {GOLD: 1_100_000})]}, builders=0, storages=(6_000_000, 6_000_000), players=[(50, "n-one")])
     game.helper, game.goblins = True, 0
     play(game, max_attacks=1, accounts=accounts, **ALL | dict(heroes=False, lab=False, pets=False, equipment=False, builders_free=0))
     assert not game.goblins and not game.started                        # nor in the next run
     assert "only the goblin is free for it, and it wants gems" in capsys.readouterr().out
+
+
+def test_the_goblin_is_not_forgotten_when_a_builder_is_free():
+    """Seen: the counter says 1/5 then. The bot took that for the end of the event, and his window came up after the next upgrade."""
+    accounts = Accounts()
+    account = accounts.meet((50, "n-one"))
+    accounts.hire(account, 6)
+    those = {VILLAGE: [Item("Cannon", {GOLD: 1_000_000}), Item("Mortar", {GOLD: 1_100_000})]}
+    game = FakeGame([RICH], menu=those, builders=1, storages=(6_000_000, 6_000_000), players=[(50, "n-one")])
+    game.helper, game.goblins = True, 0
+    play(game, max_attacks=2, accounts=accounts, **ALL | dict(heroes=False, lab=False, pets=False, equipment=False, builders_free=0))
+    assert names(game) == ["Cannon"] and account.goblin == 6 and not game.goblins
+
+
+@pytest.mark.parametrize("storages, started", [((24_000_000, 24_000_000), "Dragon"), ((24_000_000, 9_000_000), "Skeleton Spell")])
+def test_the_laboratory_takes_elixir_while_that_is_full(storages, started):
+    """Seen: it took dark elixir, and the elixir of the next battles was lost."""
+    those = {ARMY: [Item("Skeleton Spell", {DARK: 40_000}), Item("Dragon", {ELIXIR: 5_000_000})]}
+    game = FakeGame([RICH], menu=those, builders=0, lab=1, storages=storages, most=24_000_000, dark_elixir=120_000)
+    play(game, max_attacks=1, **ALL | dict(heroes=False, buildings=False, pets=False, equipment=False))
+    assert names(game) == [started]
 
 
 def test_counts_builders_without_the_goblin():

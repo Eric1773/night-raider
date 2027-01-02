@@ -129,6 +129,7 @@ class Upgrades:
         self.holds = [(0, 0), (0, 0)]               # (how full it was, what the whole storage holds by that) of gold and elixir
         self.brim = set()                           # of what its bar is full
         self.hired = self.builders = 0              # for an account that it does not know, the same as `goblin` there. And how many there are
+        self.at_step = "buildings"                  # what it is looking for
         self.working = {}                           # {laboratory or pet house: the visit in which it started something there}
         self.idle = {}                              # {page: how many are free there, counted along in case that nobody can read it}
         self.unread = set()                         # what is being upgraded, but nobody can read how long
@@ -194,7 +195,7 @@ class Upgrades:
                 for step in steps:
                     done = WORKERS.get(step) == "builders" and self._visit(step) or done
         except Unsure as problem:                           # the rest has time until after the next battle
-            self._leave(step, problem)
+            self._leave(self.at_step, problem)
             return True
         finally:
             if self.started + self.walls.built > bought:
@@ -238,6 +239,21 @@ class Upgrades:
                 return True
         return False
 
+    def _start_with(self, step, kinds) -> bool:
+        """Start an upgrade that costs this kind of loot, because its storage is full. True if one was started."""
+        before, look, self.only = self.started, self.looks.get(step), kinds
+        self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {" or ".join(kinds)}, because its storage is full.")
+        try:
+            self._start(step)
+        finally:
+            self.only = ()
+            self.looks.pop(step, None)                      # it has looked at one kind of loot only
+            if look:
+                self.looks[step] = look
+        if self.started > before:
+            self.brim -= {*kinds}
+        return self.started > before
+
     def _hero_at_work(self) -> bool:
         """One of the heroes is being upgraded, or was at the last look at the Build menu and is done since then: with a single builder
         for all of it, the next one would always be a hero again."""
@@ -258,10 +274,14 @@ class Upgrades:
         self.bot.log(f"{self.NAMES[step]}: I stopped here, because {problem}"
                      + f" I will look at upgrades again after {PAUSE} more battles." * bool(self.pause))
         if not self._close() and seen.state == screen.UNKNOWN:
-            self.bot.press("back")                          # a new building waits for its place, for example
+            self.bot.press("back")                          # a new building waits for its place, for example, or the goblin asks for
+            self.bot.wait(1)                                # gems: then the menu is still open behind his window
+            self.bot.frame = self.bot.game.grab()
+            self._close()
 
     def _visit(self, step) -> bool:
         """Start what can be paid of this kind, one after the other. True if it looked through its page."""
+        self.at_step = step
         free, last = self._free(step), self.looks.get(step)
         if step != "pets" and free is None:
             self.bot.trace(f"{self.NAMES[step]}: I cannot read how many are free to do the work.")
@@ -281,6 +301,9 @@ class Upgrades:
             self._save_for(step)
             return False
         self.idle[step] = 1 if free is None else free
+        if step == "lab" and not self.NIGHT and not self.cfg.first.strip() and self.full("elixir") and self._start_with(step, ["elixir"]):
+            self._save_for(step)
+            return True
         self.bot.log(f"{self.LOOKS}{NAMES[step].lower()}.")
         while self._start(step):
             pass
@@ -289,7 +312,7 @@ class Upgrades:
 
     def _start(self, step) -> bool:
         """Start one upgrade. False if none can be paid, or if nobody is free to do it."""
-        self.trying = ""
+        self.trying, self.at_step = "", step
         card = self._find(step)
         if card is None:
             return False
@@ -447,9 +470,18 @@ class Upgrades:
 
     def _crew(self) -> dict[str, int | None]:
         crew = buildlist.crew(self.bot.reader, self.bot.frame, self.NIGHT, self.goblin)
-        self.builders = crew.get("all") or self.builders
-        if self.goblin and crew.get("all") == self.goblin - 1:
-            self._hire(0)                                   # the event is over
+        there, free, before = crew.get("all"), crew.get("counted"), self.builders
+        if self.NIGHT or not there or crew["builders"] is None:
+            return crew
+        # He is counted only while nobody else is free: "1/6" then, and "1/5" when one of the five has finished.
+        self.builders = there
+        if self.goblin and (there == self.goblin - 1 and free == 0 or there == self.goblin and free != 1):
+            self.bot.trace(f"The goblin has gone: {free}/{there} builders are free.")
+            self._hire(0)
+            crew["builders"] = free
+        elif not self.goblin and before and there == before + 1 and free == 1:
+            self.met_goblin()                               # the last one has just begun to work, and there is one more than before
+            crew["builders"] = 0
         return crew
 
     @property
@@ -463,7 +495,7 @@ class Upgrades:
             self.bot.accounts.hire(self.bot.account, builders)
 
     def met_goblin(self) -> None:
-        """His window came up instead of an upgrade, so he was the one who was free."""
+        """He is the one who is free. His window comes up instead of an upgrade."""
         if not self.NIGHT and self.builders:
             self.bot.trace(f"One of the {self.builders} builders is the goblin. I don't count him.")
             self._hire(self.builders)

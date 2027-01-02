@@ -10,6 +10,7 @@ UNDER_WAY = "All upgrades that can begin now are under way."    # why such a run
 HOUR = 3600
 USUALLY, LEAST, MOST = HOUR, HOUR // 2, 3 * HOUR    # seconds before the end of an upgrade: as long as nobody knows how fast it farms, and
 SPARE = 1.15                                    # by its pace. The next hour can bring a little less than the last ones
+LATE = 65                                       # the game shows whole minutes only: a moment too early, and the builder still works
 LOOKS = 3                                       # so often in a row it looks for what is under way, if it cannot see it
 LOOK = 24 * HOUR                                # with nothing under way, it looks again after so long
 AGAIN = 3 * HOUR                                # and after a problem
@@ -187,12 +188,13 @@ class Notes:
                 break
             bot.trace(f"I could not see what is under way in the {base} base.")
             bot.wait(3)                         # something was in front of it
+            bot.frame = bot.game.grab()
         else:
             self.made[base] = upgrades.started, ()              # what it knew stays, until something new is started
             self.blind.add(base)
             return True
         self.blind.discard(base)
-        jobs = {what: now + left for what, left in found.items()}
+        jobs = {what: now + left + LATE for what, left in found.items()}
         jobs = steady(jobs, upgrades.unread, dict((bot.account.notes.get(base) or {"jobs": ()})["jobs"]), now)
         self.made[base] = upgrades.started, tuple(jobs.values())
         bot.trace(f"Under way in the {base} base: {({what: round(end - now) for what, end in jobs.items()})}")
