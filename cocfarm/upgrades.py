@@ -23,6 +23,7 @@ FULL = 5                    # battles that bring no more of a kind of loot: its 
 SAME = 3                    # the same after so many battles, to the last digit
 BRIM = 0.975                # of its bar at the top right, which is the same in both bases: less room than half a battle brings
 LITTLE = 0.05               # with less than that in it, its bar says nothing about how much the storage holds
+HEAVY = 0.8                 # so much of it, and it gets spent before the other loot
 NEARLY = 0.975              # of what a storage holds, and it counts as full
 DAY = 24 * 3600
 ONE_AT_WORK = "lab", "pets"  # they do one upgrade at a time
@@ -208,7 +209,7 @@ class Upgrades:
         """The storage of one kind of loot is full, and the other one is not: what costs that kind gets a builder first, before one
         goes to something for the other kind and all further loot of this one is lost. Walls would take it, too. With both full, that is
         so for dark elixir, too: heroes come first as always, but one after the other, and a building between them."""
-        full = [kind for kind in KINDS[:2] if self.full(kind)]
+        full = [kind for kind in KINDS[:2] if self._heavy(kind)]
         if not full or self.cfg.first.strip() or "walls" in steps and not self.walls.finished:
             return False
         if len(full) == 2 and ("heroes" not in steps or not self._hero_at_work()):
@@ -220,7 +221,8 @@ class Upgrades:
             if not free or free < 1 or self.visits - last < AGAIN and free <= had:
                 continue
             self.spilled[step], look = (self.visits, free), self.looks.get(step)
-            self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {" or ".join(full)}, because {"its storage is" if len(full) == 1 else "both storages are"} full.")
+            self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {" or ".join(full)}, because {"its storage is" if len(full) == 1 else "both storages are"}"
+                         f"{"" if all(map(self.full, full)) else " nearly"} full.")
             last = self.bot.account.spent if self.bot.account and not self.bot.stranger else ""
             turn = [kind for kind in full if kind != last]
             try:
@@ -242,7 +244,8 @@ class Upgrades:
     def _start_with(self, step, kinds) -> bool:
         """Start an upgrade that costs this kind of loot, because its storage is full. True if one was started."""
         before, look, self.only = self.started, self.looks.get(step), kinds
-        self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {" or ".join(kinds)}, because its storage is full.")
+        self.bot.log(f"{self.LOOKS}{NAMES[step].lower()} for {" or ".join(kinds)}, because its storage is"
+                     f"{"" if all(map(self.full, kinds)) else " nearly"} full.")
         try:
             self._start(step)
         finally:
@@ -301,7 +304,7 @@ class Upgrades:
             self._save_for(step)
             return False
         self.idle[step] = 1 if free is None else free
-        if step == "lab" and not self.NIGHT and not self.cfg.first.strip() and self.full("elixir") and self._start_with(step, ["elixir"]):
+        if step == "lab" and not self.NIGHT and not self.cfg.first.strip() and self._heavy("elixir") and self._start_with(step, ["elixir"]):
             self._save_for(step)
             return True
         self.bot.log(f"{self.LOOKS}{NAMES[step].lower()}.")
@@ -511,6 +514,12 @@ class Upgrades:
         """The storage for this kind of loot is full: battles bring some, and there is as much as before. Or there is as much as when
         it was full the last time, but for what the searches have cost since then."""
         return self.same[kind] >= SAME or kind in self.brim or 0 < NEARLY * self._room().get(kind, 0) <= self.have[kind]
+
+    def _heavy(self, kind) -> bool:
+        """It is full, or so nearly that the next visit could hardly bring any more of it. That counts for an account that plays by itself:
+        it is away for hours, and seen: a raid had taken a little, and the builder went to a hero for dark elixir once more."""
+        room = self._room().get(kind, 0) or self.holds[KINDS.index(kind)][1]
+        return self.full(kind) or self.cfg.auto and 0 < HEAVY * room <= self.have[kind]
 
     def capacity(self) -> list[int]:
         """What the storages of gold and elixir hold, as far as this run has seen it. 0 if it cannot tell."""

@@ -647,6 +647,14 @@ def test_a_wall_with_a_price_that_cannot_be_read_is_still_there(capsys):
     assert "Walls: I found none in the Build list that there is enough loot for." in said
 
 
+@pytest.mark.parametrize("walls, hidden, finished", [([], False, True), ([(3_200_000, 9)], True, False)])
+def test_sees_without_much_loot_that_no_wall_is_left(walls, hidden, finished):
+    """The name of a wall can always be read, its red price not. Else one builder would stay free for a wall that is not there."""
+    game = FakeGame([RICH], walls=walls, storages=(700_000, 700_000), lost=hidden)
+    bot, _ = play(game, max_attacks=2)
+    assert bot.walls.finished == finished
+
+
 def test_stops_when_no_wall_is_left_if_it_shall():
     game = FakeGame([RICH], storages=(16_000_000, 16_000_000), walls=[(3_200_000, 3)])
     bot, reason = play(game, max_attacks=12, stop_walls=True)
@@ -667,7 +675,7 @@ def test_the_next_run_remembers_that_no_wall_was_left(tmp_path):
     assert run([]) == (0, 0, done, 500_000)                     # one look, no battle
     battles, built, _, last = run([(1_000_000, 2)])             # the Town Hall is higher now
     assert built == 2 and last in (0, 1_000_000)
-    assert run([], (1_000_000, 1_000_000))[0] > 0               # too little loot to be sure
+    assert run([], (1_000_000, 1_000_000))[0] == 0              # not even the name of one is in the list, so the loot does not matter
     (tmp_path / "accounts.json").unlink()                       # it never knew the price, only that the storages were full
     battles, built, reason, last = run([], (1_400_000, 1_300_000), most=1_500_000)
     assert battles > 0 and built == 0 and reason == done and 100_000 < last < 500_000

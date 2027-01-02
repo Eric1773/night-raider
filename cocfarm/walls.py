@@ -60,6 +60,7 @@ class Walls:
         self.paid = set()               # the kinds of loot that walls were bought with
         self.visits = self.failures = self.pause = 0
         self.none = 0                   # looks in a row that found no wall, although there was plenty of loot
+        self.unpriced = False           # the last look found the name of a wall, but not its price
         self.enough = 0                 # it looks again when there is so much loot
         self.told = ""
         self.stored = 0, 0              # gold and elixir, as last read
@@ -173,6 +174,11 @@ class Walls:
         except NoWall:
             self.failures = 0
             self._none_there(budget)
+            if 0 < self.none < SURE and self.bot.notes.visit is not None:       # it only looks in, so there may be no next battle
+                self.list.close()                               # it covers the number of the free builders
+                self.bot.wait(0.5)
+                self.bot.frame = self.bot.game.grab()
+                return self.visit(stored, last_look, saved)
         except Unsure as problem:
             seen = screen.classify(self.list.read())
             if seen.state in (screen.LOST, screen.BLOCKED) and seen.reason != screen.MONEY:
@@ -196,7 +202,9 @@ class Walls:
         return min(AT_ONCE, self.counts.get(self.price, AT_ONCE))       # there can be fewer at this level
 
     def _can_pay(self, budget) -> bool:
-        """There is loot for the next walls. If not, the player hears why."""
+        """There is loot for the next walls. If not, the player hears why. To be sure that none is left, it looks without any."""
+        if self.none:
+            return True
         if max(budget.values()) < self.price:
             return self.too_poor()
         return max(budget.values()) >= self.least * self.price \
@@ -207,17 +215,17 @@ class Walls:
         return all(map(self._is_full, self._payable(self.stored)))
 
     def _none_there(self, budget) -> None:
-        """No wall was in the list. The price of one that costs more than there is gets lost in it, since it is red. So it
-        looks again when there is more loot, and only with plenty of it, or full storages, this means that none is left."""
+        """No wall was in the list. The price of one that costs more than there is gets lost in it, since it is red. If its name is
+        there, or this run has seen some, it looks again when there is more loot, and only with plenty of it, or full storages, this means that none is left."""
         best = max(budget.values())
-        if not (best >= PLENTY * self.price > PLENTY * LEAST or self._full()):
+        if (self.unpriced or self.counts) and not (best >= PLENTY * self.price > PLENTY * LEAST or self._full()):
             self.enough = best * 5 // 4
             self.skip("I found none in the Build list that there is enough loot for.")
             return
         self.none = min(self.none + 1, SURE)
         self.pause = LATER if self.none == SURE else 0
         if self.pause:
-            self._remember(self.price if self.price > LEAST else best // PLENTY)    # or so much that this is plenty again
+            self._remember(self.price if self.price > LEAST else max(LEAST, best // PLENTY))    # or so much that this is plenty again
         self.skip(f"none is left to upgrade. I look again after {LATER} battles." if self.pause else
                   "I found none in the Build list, so I look once more after the next battle.")
 
@@ -384,6 +392,7 @@ class Walls:
         they were the last time with more of that kind, so it goes there first without reading what is above. If they are not
         there, it looks down to the end of the list, and then up to its start."""
         step, prices, deep, pink = STEP, set(), 0.0, self.stored[1] > self.stored[0]
+        self.unpriced = False
         if from_top and self.visits % ALL_OF_IT and self.deep.get(pink, 0) >= 2 * STEP:
             deep, from_top = self.list.skip(int(self.deep[pink] / STEP) - 1), False
         for _ in range(SCROLLS):
@@ -392,6 +401,7 @@ class Walls:
             words = self.list.read(SIDE)
             rows = screen.wall_rows(words)
             self.bot.trace(f"Walls: in the list {[(price, round(y, 2), many) for price, (_, y), many in rows]}")
+            self.unpriced |= not rows and screen.names_wall(words)
             prices.update(price for price, *_ in rows)
             self.counts.update({price: many for price, _, many in rows})
             if rows:

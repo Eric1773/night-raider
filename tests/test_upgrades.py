@@ -138,6 +138,15 @@ def test_the_only_builder_spends_the_loot_that_has_no_room_any_more(gold, most, 
     assert names(game) == started
 
 
+@pytest.mark.parametrize("auto, gold, started", [(True, 20_000_000, ["Inferno Tower x 2"]), (False, 20_000_000, ["Grand Warden"]),
+                                                 (True, 15_000_000, ["Grand Warden"])])
+def test_what_is_nearly_full_counts_as_full_when_it_plays_by_itself(auto, gold, started):
+    """Seen: a raid had taken a little, a hero for dark elixir came first, and the next visit could bring hardly any more gold."""
+    game = FakeGame([RICH], menu=menu(), builders=2, storages=(gold, 8_000_000), most=24_000_000)
+    play(game, max_attacks=1, **ALL | dict(lab=False, pets=False, equipment=False, auto=auto))
+    assert names(game) == started
+
+
 @pytest.mark.parametrize("busy, was, started", [(True, 9_000, ["Inferno Tower x 2"]), (False, -60, ["Inferno Tower x 2"]), (False, 0, ["Archer Queen"])])
 def test_heroes_and_buildings_take_turns_if_both_storages_are_full(busy, was, started):
     """Else all gold and elixir is lost as long as there are heroes for dark elixir."""

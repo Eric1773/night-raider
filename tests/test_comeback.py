@@ -174,7 +174,7 @@ def test_knows_at_once_that_the_storages_are_full(monkeypatch, tmp_path):
     monkeypatch.setattr(time, "time", lambda: NOW + game.now)
     path, fought = tmp_path / "a.json", []
     for most, stored in ((2_000_000, 200_000), (2_000_000, 1_985_000), (2_400_000, 2_100_000)):         # then a storage was upgraded
-        game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=1, lab=0, storages=(stored, stored), most=most)
+        game = FakeGame([RICH], players=[(50, "n-one")], alone=True, menu=menu(), builders=0, lab=0, storages=(stored, stored), most=most)
         _, reason = play(game, accounts=Accounts(path), max_attacks=12, **ALONE)
         assert reason == UNDER_WAY
         fought.append(len(game.attacked))
@@ -208,7 +208,7 @@ def test_the_same_run_in_the_builder_base(monkeypatch):
     game = BuilderGame([RICH], players=[(50, "n-one")], day=(8, 8), hides=True, icons=True, night_menu=there, night_builders=1)
     game.most, game.most_gold = 1_300_000, 700_000
     bot, reason, notes = alone(monkeypatch, game, None, builder="only", builder_buildings=True, builder_lab=True, builder_cart=True, builder_walls=True)
-    assert reason == UNDER_WAY and not game.hall.started and {"Archer Tower", "Bomber"} <= set(dict(notes[BUILDER]["jobs"]))
+    assert reason == UNDER_WAY and [name for name, _ in game.hall.started] == ["Crusher"] and {"Archer Tower", "Bomber"} <= set(dict(notes[BUILDER]["jobs"]))
 
 
 @pytest.mark.parametrize("day, most, fights", [((3, 8), 9_000_000, True), ((8, 8), 9_000_000, False), ((3, 8), 700_000, False)])

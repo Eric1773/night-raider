@@ -791,6 +791,11 @@ def list_rows(words: list[Word]) -> list[Word]:
     return [w for w in words if w.x > 0.76 and 0.1 < w.y < 0.87]
 
 
+def names_wall(words: list[Word]) -> bool:
+    """There is a wall in the Build list, with or without a price that can be read."""
+    return any(re.match("[wv]+ ?a", name.key) for name in list_rows(words))
+
+
 def wall_rows(words: list[Word]) -> list[tuple[int, tuple[float, float], int]]:
     """(price, place, how many) of every wall level in the Build list: "Wall x 137", or just "Wall" for one."""
     rows = []
