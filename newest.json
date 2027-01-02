@@ -1,7 +1,7 @@
 {
-  "version": "2.17.22",
-  "commit": "e9951645c0318eb771863f6f00ee72c03ceb260c",
-  "checksum": "d28fa36646559b61e08a7d7eaf6e85f1e8e1386ff85cb5bfebf86d3cc8b5d1f4",
+  "version": "2.17.23",
+  "commit": "671c97b29a9b25ff8c5b252e12cf3c133f1a90de",
+  "checksum": "ad5ada8f88bdd9a5055fdd896d1625ee92dc6630a02dd23dae5994315435ac9c",
   "libraries": 1,
-  "says": "New in 2.17.22: does not count the goblin of an event as a free builder, and does not forget a village whose Build menu could not be read."
+  "says": "New in 2.17.23: the goblin builder of an event is no longer taken for a free one when a builder gets done, upgrades are noted after that, it comes back when the builder is really free, and with full elixir the laboratory uses elixir first."
 }
