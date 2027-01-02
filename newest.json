@@ -1,7 +1,7 @@
 {
-  "version": "2.17.23",
-  "commit": "671c97b29a9b25ff8c5b252e12cf3c133f1a90de",
-  "checksum": "ad5ada8f88bdd9a5055fdd896d1625ee92dc6630a02dd23dae5994315435ac9c",
+  "version": "2.17.24",
+  "commit": "48c859697da08b4a472dc533f6ab182dfebce18b",
+  "checksum": "8674def00b1787fcde058eb00e9bb29e88c88ecc7cb5cb709c32b551a3340ca7",
   "libraries": 1,
-  "says": "New in 2.17.23: the goblin builder of an event is no longer taken for a free one when a builder gets done, upgrades are noted after that, it comes back when the builder is really free, and with full elixir the laboratory uses elixir first."
+  "says": "New in 2.17.24: when no wall is left, the last builder gets to work at once, and a storage that is nearly full is spent before the other loot."
 }
